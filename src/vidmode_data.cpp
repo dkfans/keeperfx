@@ -61,11 +61,6 @@ struct TbLoadFiles testfont_load_files[] = {
 };
 #endif
 
-struct TbLoadFiles gui_load_files_320[] = {
-  {"data/slab0-0.dat",   (unsigned char **)&gui_slab,           NULL,                                           0, 0, 0},
-  {"",                    NULL,                                 NULL,                                           0, 0, 0},
-};
-
 struct TbLoadFiles gui_load_files_640[] = {
   {"data/slab0-1.dat",   (unsigned char **)&gui_slab,           NULL,                                           0, 0, 0},
   {"*B_SCREEN",          (unsigned char **)&hires_parchment,    NULL,                                     640*480, 0, 0},

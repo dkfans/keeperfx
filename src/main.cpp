@@ -2133,7 +2133,6 @@ static short resolve_startup_config(void)
     features_enabled |= Ft_HiResCreatr;
     // Enable features that require more than 16 megs of memory
     features_enabled |= Ft_EyeLens;
-    features_enabled |= Ft_HiResVideo;
     features_enabled |= Ft_BigPointer;
     features_enabled |= Ft_AdvAmbSound;
 

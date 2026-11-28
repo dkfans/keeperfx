@@ -164,7 +164,6 @@ void screen_assets_register_listeners(void);
 /** ALT+R and the options button: cycles the resolution and shows why when it can't. */
 void cycle_resolution_with_hint(void);
 
-short LoadMcgaData(void);
 TbBool update_screen_mode_data(long width, long height);
 void load_pointer_file(short hi_res);
 TbBool load_testfont_fonts(void);

@@ -90,7 +90,6 @@ unsigned char red_pal[256];
 extern struct TbLoadFiles testfont_load_files[];
 #endif
 
-extern struct TbLoadFiles gui_load_files_320[];
 extern struct TbLoadFiles gui_load_files_640[];
 extern struct TbLoadFiles front_load_files_minimal_640[];
 /******************************************************************************/
@@ -159,55 +158,6 @@ void FreeVResMinimal(void)
     free_spritesheet(&button_sprites);
     free_spritesheet(&gui_panel_sprites);
     LbDataFreeAll(front_load_files_minimal_640);
-    LbTextInvalidateFontGeneration();
-}
-
-/**
- * Loads MCGA graphics files, for low resolution mode.
- * It is modified version of LbDataLoadAll, optimized for maximum
- * game speed on very slow machines.
- * @return Returns true if all files were loaded, false otherwise.
- */
-short LoadMcgaData(void)
-{
-    int ferror = 0;
-    int i = 0;
-    struct TbLoadFiles* t_lfile = &gui_load_files_320[i];
-    while (t_lfile->Start != NULL)
-    {
-        // Don't allow loading flags
-        t_lfile->Flags = 0;
-        int ret_val = LbDataLoad(t_lfile, NULL, NULL);
-        if (ret_val == -100)
-        {
-            ERRORLOG("Can't allocate memory for MCGA files element \"%s\".", t_lfile->FName);
-            ferror++;
-        }
-        else if (ret_val == -101)
-        {
-            ERRORLOG("Can't load MCGA file \"%s\".", t_lfile->FName);
-            ferror++;
-        }
-        i++;
-        t_lfile = &gui_load_files_320[i];
-  }
-  button_sprites = load_spritesheet("data/gui1-32.dat", "data/gui1-32.tab");
-  winfont = load_font("data/font2-32.dat", "data/font2-32.tab");
-  font_sprites = load_font("data/font1-32.dat", "data/font1-32.tab");
-  gui_panel_sprites = load_spritesheet("data/gui2-32.dat", "data/gui2-32.tab");
-  // gui_slab was just (re)loaded by the LbDataLoad() loop above --
-  // notify the active renderer so GL can (re)upload its cached slab texture.
-  RendererUpdateSlabTexture(gui_slab, GUI_SLAB_DIMENSION);
-  return button_sprites && winfont && font_sprites && gui_panel_sprites && (ferror == 0);
-}
-
-void FreeMcgaData(void)
-{
-    LbDataFreeAll(gui_load_files_320);
-    free_font(&winfont);
-    free_font(&font_sprites);
-    free_spritesheet(&button_sprites);
-    free_spritesheet(&gui_panel_sprites);
     LbTextInvalidateFontGeneration();
 }
 
