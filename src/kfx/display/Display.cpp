@@ -1,0 +1,301 @@
+#include "pre_inc.h"
+#include "kfx/display/Display.h"
+#include "kfx/display/DisplaySettings.h"
+#include "kfx/display/DisplayLog.h"
+#include "kfx/platform/PlatformManager.h"
+#include "kfx/renderer/RendererManager.h"
+#include "bflib_video.h"
+#include "front_simple.h"         // engine_palette
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include "post_inc.h"
+
+namespace {
+const char *kind_name(enum DisplayWindowKind kind)
+{
+    switch (kind) {
+        case DWK_Windowed:   return "windowed";
+        case DWK_Borderless: return "borderless";
+        case DWK_Fullscreen: return "fullscreen";
+        case DWK_SpanAll:    return "span all";
+    }
+    return "unknown";
+}
+
+struct Resolved { DisplayRequest req; int32_t pos_x, pos_y; unsigned int window_flags; };
+
+unsigned int flags_for(enum DisplayWindowKind kind)
+{
+    switch (kind) {
+        case DWK_Windowed:   return 0;
+        case DWK_Borderless: return KFX_WF_FULLSCREEN_DESKTOP;   // DESKTOP / DESKTOP_FULL
+        case DWK_Fullscreen: return KFX_WF_FULLSCREEN_EXCLUSIVE;
+        case DWK_SpanAll:    return KFX_WF_BORDERLESS;           // ALL
+    }
+    return 0;
+}
+
+/** LbHwCheckIsModeAvailable re-expressed for a request: desktop sizes, span bounds, clamps, mode check. */
+bool resolve(const DisplayRequest &in, Resolved *out)
+{
+    Resolved r = {};
+    r.req = in;
+    LbDisplayCentredPos((uint16_t)in.display, &r.pos_x, &r.pos_y);
+    r.window_flags = flags_for(in.kind);
+    const uint32_t sdl_id = LbDisplaySdlIdFromIndex((uint16_t)in.display);
+    if (in.kind == DWK_SpanAll) {
+        // Union of all display bounds, as bflib_video.c did for ALL.
+        int top = 0, left = 0, bottom = 0, right = 0;
+        const int n = PlatformManager_GetNumVideoDisplays();
+        if (n <= 0) {
+            DISPLAYWARN("Can't count the monitors");
+            return false;
+        }
+        for (int d = 0; d < n; d++) {
+            int x = 0, y = 0, w = 0, h = 0;
+            if (PlatformManager_GetDisplayBounds(d, &x, &y, &w, &h) != 0) {
+                DISPLAYWARN("Can't read the bounds of monitor %d", d);
+                return false;
+            }
+            left = std::min(left, x); top = std::min(top, y);
+            right = std::max(right, x + w); bottom = std::max(bottom, y + h);
+        }
+        r.req.width = std::abs(left - right); r.req.height = std::abs(top - bottom);
+        if (r.req.width == 0 || r.req.height == 0) {
+            DISPLAYWARN("No monitor has a usable size for span all");
+            return false;
+        }
+        r.pos_x = left; r.pos_y = top;
+        *out = r;
+        return true;
+    }
+    int dw = 0, dh = 0;
+    if (PlatformManager_GetDesktopDisplayMode((int)sdl_id, &dw, &dh) != 0) {
+        DISPLAYWARN("Can't read the desktop size of monitor %d", (int)in.display);
+        return false;
+    }
+    if (in.kind == DWK_Borderless || in.width == 0 || in.height == 0) {
+        r.req.width = dw; r.req.height = dh;
+    }
+    if (r.req.kind == DWK_Windowed) {
+        r.req.width  = std::max<int32_t>(640, std::min<int32_t>(r.req.width, dw));
+        r.req.height = std::max<int32_t>(480, std::min<int32_t>(r.req.height, dh));
+    }
+    if (r.req.kind == DWK_Fullscreen && !PlatformManager_ForcesAllModesAvailable()) {
+        int cw = 0, ch = 0;
+        if (PlatformManager_GetClosestDisplayMode((int)sdl_id, r.req.width, r.req.height, &cw, &ch) == 0
+            || cw != r.req.width || ch != r.req.height) {
+            DISPLAYWARN("Monitor %d has no %dx%d fullscreen mode", (int)in.display, (int)r.req.width, (int)r.req.height);
+            return false;
+        }
+    }
+    *out = r;
+    return true;
+}
+
+/** The window half of LbScreenSetup, with the mode info replaced by r. */
+bool apply_window(const Resolved &r)
+{
+    if (PlatformManager_HasWindow()) {
+        const unsigned int fs_mask = KFX_WF_FULLSCREEN_EXCLUSIVE | KFX_WF_FULLSCREEN_DESKTOP;
+        const unsigned int cur = PlatformManager_GetWindowFlags() & fs_mask;
+        const unsigned int want = r.window_flags & fs_mask;
+        if (want == KFX_WF_FULLSCREEN_EXCLUSIVE) {
+            if (PlatformManager_SetWindowDisplayMode(r.req.width, r.req.height) != 0) {
+                DISPLAYWARN("Can't set the %dx%d video mode", (int)r.req.width, (int)r.req.height);
+                return false;
+            }
+            PlatformManager_SetWindowSize(r.req.width, r.req.height);
+        }
+        if (cur != want && PlatformManager_SetWindowFullscreen(want) != 0) {
+            DISPLAYWARN("Can't change the window's fullscreen state");
+            return false;
+        }
+        PlatformManager_SetWindowBordered((r.window_flags & KFX_WF_BORDERLESS) ? 0 : 1);
+        if (want == 0) {
+            PlatformManager_SetWindowSize(r.req.width, r.req.height);
+            PlatformManager_SetWindowPosition(r.pos_x, r.pos_y);
+        }
+        return true;
+    }
+    // The renderer's required flags (e.g. KFX_WF_OPENGL) are baked in at creation.
+    const unsigned int flags = r.window_flags | RendererGetRequiredWindowFlags((RendererType)requested_renderer_type);
+    if (PlatformManager_CreateWindow(lbDrawAreaTitle, r.pos_x, r.pos_y, r.req.width, r.req.height, flags) == 0) {
+        DISPLAYWARN("Can't create the game window");
+        return false;
+    }
+    // A new exclusive-fullscreen window starts as desktop fullscreen.
+    if (r.window_flags & KFX_WF_FULLSCREEN_EXCLUSIVE)
+        PlatformManager_SetWindowDisplayMode(r.req.width, r.req.height);
+    return true;
+}
+}
+
+namespace kfx::display {
+
+class Display {
+public:
+    bool Startup();
+    bool Apply(const DisplayRequest &req);
+    void CycleResolution();
+    void ToggleFullscreen();
+    const DisplayInfo &Current() const { return m_current; }
+    void Subscribe(DisplayStage stage, DisplayListener fn) { (stage == DS_Before ? m_before : m_after).push_back(fn); }
+
+private:
+    void Notify(const std::vector<DisplayListener> &list, bool startup) const;
+    bool ApplyResolved(const Resolved &r, bool startup);
+    bool ApplyWithChain(const DisplayRequest &req, bool startup);
+
+    DisplayInfo m_current = {};
+    std::vector<DisplayListener> m_before;
+    std::vector<DisplayListener> m_after;
+};
+
+void Display::Notify(const std::vector<DisplayListener> &list, bool startup) const
+{
+    for (DisplayListener fn : list)
+        fn(&m_current, startup ? 1 : 0);
+}
+
+bool Display::ApplyResolved(const Resolved &r, bool startup)
+{
+    if (!startup)
+        Notify(m_before, false);
+    const unsigned short draw_flags = RendererGetDrawFlags();
+    if (!apply_window(r))
+        return false;
+    unsigned char *palette = startup ? engine_palette : NULL;
+    if (startup)
+        LbPaletteDataFillBlack(engine_palette);
+    if (LbScreenSetupSurface(r.req.width, r.req.height, palette) != Lb_SUCCESS)
+        return false;
+    RendererClearScreen(0);
+    RendererPresentFrame();
+    RendererSetDrawFlags(draw_flags);
+    m_current.kind = r.req.kind;
+    m_current.width = r.req.width;
+    m_current.height = r.req.height;
+    m_current.display = r.req.display;
+    m_current.generation++;
+    Notify(m_after, startup);
+    DISPLAYLOG("Display is %dx%d (%s) on monitor %d", (int)m_current.width, (int)m_current.height,
+               kind_name(m_current.kind), (int)m_current.display + 1);
+    return true;
+}
+
+/** Startup only: requested -> borderless desktop -> 640x480 windowed. */
+bool Display::ApplyWithChain(const DisplayRequest &req, bool startup)
+{
+    const DisplayRequest chain[3] = {
+        req,
+        {DWK_Borderless, 0, 0, req.display},
+        {DWK_Windowed, 640, 480, req.display},
+    };
+    for (int i = 0; i < 3; i++) {
+        Resolved r;
+        if (resolve(chain[i], &r) && ApplyResolved(r, startup))
+            return true;
+        DISPLAYWARN("Couldn't set %s %dx%d; trying the next fallback", kind_name(chain[i].kind),
+                    (int)chain[i].width, (int)chain[i].height);
+    }
+    return false;
+}
+
+bool Display::Startup()
+{
+    const DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (!ApplyWithChain(req, true)) {
+            if (requested_renderer_type != RENDERER_SOFTWARE) {
+                PlatformManager_DestroyWindow();
+                RendererReportSoftwareFallback("the game window could not be created for OpenGL");
+                requested_renderer_type = RENDERER_SOFTWARE;
+                continue;
+            }
+            return false;
+        }
+        // RendererStartup's order: init, and on a hardware failure tear down and go again as software.
+        const RendererType type = RendererResolveType((RendererType)requested_renderer_type);
+        if (RendererInit(type))
+            return true;
+        if (type == RENDERER_SOFTWARE)
+            return false;
+        const char *failed = RendererGetInitFailureReason();
+        const std::string reason = failed ? failed : "the graphics driver could not start it";
+        RendererShutdown();
+        LbScreenReset(false);
+        PlatformManager_DestroyWindow();
+        // Shown while no window exists, so it can't open behind a fullscreen one.
+        RendererReportSoftwareFallback(reason.c_str());
+        requested_renderer_type = RENDERER_SOFTWARE;
+    }
+    return false;
+}
+
+bool Display::Apply(const DisplayRequest &req)
+{
+    const DisplayInfo previous = m_current;
+    DisplayRequest want = req;
+    // Follow the monitor the window is on, except when spanning all of them.
+    if (PlatformManager_HasWindow() && want.kind != DWK_SpanAll)
+        want.display = (int32_t)LbGetCurrentDisplayIndex();
+    Resolved r;
+    if (resolve(want, &r) && ApplyResolved(r, false))
+        return true;
+    // Runtime failures restore the previous display; they never walk the fallback chain.
+    DISPLAYWARN("Couldn't switch to %s %dx%d; restoring the previous display", kind_name(want.kind),
+                (int)want.width, (int)want.height);
+    const DisplayRequest back = {previous.kind, previous.width, previous.height, previous.display};
+    return resolve(back, &r) && ApplyResolved(r, false);
+}
+
+void Display::CycleResolution()
+{
+    const enum DisplayWindowKind configured = DisplaySettings_Kind();
+    if (configured == DWK_Borderless || configured == DWK_SpanAll) {
+        DISPLAYLOG("ALT+R has no effect in %s mode; set DISPLAY_MODE to WINDOWED or FULLSCREEN to cycle RESOLUTION",
+                   kind_name(configured));
+        return;
+    }
+    const int32_t next = (DisplaySettings_ListPosition() + 1) % DisplaySettings_ListCount();
+    DisplayRequest req = DisplaySettings_RequestAt(next);
+    req.kind = m_current.kind;                    // keep a toggled windowed/fullscreen state
+    if (Apply(req))
+        DisplaySettings_SetListPosition(next);
+}
+
+void Display::ToggleFullscreen()
+{
+    const enum DisplayWindowKind configured = DisplaySettings_Kind();
+    const enum DisplayWindowKind full = (configured == DWK_Windowed) ? DWK_Borderless : configured;
+    DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+    req.kind = (m_current.kind == DWK_Windowed) ? full : DWK_Windowed;
+    Apply(req);
+}
+
+static Display &Instance()
+{
+    static Display display;
+    return display;
+}
+
+}
+
+using kfx::display::Instance;
+
+extern "C" TbBool Display_Startup(void) { return Instance().Startup() ? 1 : 0; }
+extern "C" TbBool Display_Apply(const struct DisplayRequest *req) { return Instance().Apply(*req) ? 1 : 0; }
+extern "C" void Display_CycleResolution(void) { Instance().CycleResolution(); }
+extern "C" void Display_ToggleFullscreen(void) { Instance().ToggleFullscreen(); }
+extern "C" const struct DisplayInfo *Display_Current(void) { return &Instance().Current(); }
+extern "C" void Display_Subscribe(enum DisplayStage stage, DisplayListener fn) { Instance().Subscribe(stage, fn); }
+
+extern "C" void Display_Describe(char *buf, size_t len)
+{
+    const DisplayInfo &cur = Instance().Current();
+    snprintf(buf, len, "%dx%d %s", (int)cur.width, (int)cur.height, kind_name(cur.kind));
+}

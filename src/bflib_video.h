@@ -295,6 +295,7 @@ extern unsigned short display_id;
 extern TbBool vsync_enabled;
 
 extern int requested_renderer_type;
+extern char lbDrawAreaTitle[128];
 
 extern TbDisplayStruct lbDisplay;
 /******************************************************************************/
