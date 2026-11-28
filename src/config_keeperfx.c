@@ -42,6 +42,7 @@
 #include "scrcapt.h"
 #include "sounds.h"
 #include "vidmode.h"
+#include "kfx/display/DisplaySettings.h"
 #include "moonphase.h"
 #include "keeperfx.hpp"
 #include "net_matchmaking.h"
@@ -186,6 +187,8 @@ const struct NamedCommand conf_commands[] = {
   {"CHAT_FONT_SIZE"                , 55},
   {"REPLAY_REWIND_BUFFER_SIZE"     , 56},
   {"MAX_SOUND_VOICES"              , 57},
+  {"DISPLAY_MODE"                  , 58},
+  {"RESOLUTION"                    , 59},
   {NULL,                   0},
   };
 
@@ -465,54 +468,12 @@ static void load_string_configuration(const char *buf, int32_t len, const char *
           }
           screenshot_format = i;
           break;
-      case 6: // FRONTEND_RES
-          for (i=0; i<3; i++)
-          {
-            if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
-              k = LbRegisterVideoModeString(word_buf);
-            else
-              k = -1;
-            if (k<=0)
-            {
-                CONFWRNLOG("Couldn't recognize video mode %d in \"%s\" command of %s file.",
-                   i+1,COMMAND_TEXT(cmd_num),config_textname);
-               continue;
-            }
-            switch (i)
-            {
-            case 0:
-                set_failsafe_vidmode((TbScreenMode)k);
-                break;
-            case 1:
-                set_movies_vidmode((TbScreenMode)k);
-                break;
-            case 2:
-                set_frontend_vidmode((TbScreenMode)k);
-                break;
-            }
-          }
+      case 6: // FRONTEND_RES (replaced by one window for menus, movies and play)
+          DisplaySettings_NoteLegacyFrontendRes();
           break;
-      case 7: // INGAME_RES
-          for (i=0; i<MAX_GAME_VIDMODE_COUNT; i++)
-          {
-            if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
-            {
-              k = LbRegisterVideoModeString(word_buf);
-              if (k > 0)
-                set_game_vidmode((uint)i,(TbScreenMode)k);
-              else
-                  CONFWRNLOG("Couldn't recognize video mode %d in \"%s\" command of %s file.",
-                    i+1,COMMAND_TEXT(cmd_num),config_textname);
-            } else
-            {
-              if (i > 0)
-                set_game_vidmode((uint)i,Lb_SCREEN_MODE_INVALID);
-              else
-                  CONFWRNLOG("Video modes list empty in \"%s\" command of %s file.",
-                    COMMAND_TEXT(cmd_num),config_textname);
-              break;
-            }
-          }
+      case 7: // INGAME_RES (translated once when DISPLAY_MODE/RESOLUTION are absent)
+          while (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
+              DisplaySettings_AddLegacyModeWord(word_buf);
           break;
       case 8: // CENSORSHIP
           i = recognize_conf_parameter(buf,&pos,len,logicval_type);
@@ -803,6 +764,7 @@ static void load_string_configuration(const char *buf, int32_t len, const char *
           }
           if ((i >= 0) && (i <= 32768)) {
               display_id = ((i == 0) ? 0 : (i - 1));
+              DisplaySettings_SetMonitor(display_id);
           } else {
               CONFWRNLOG("Couldn't recognize \"%s\" command parameter in %s file.",COMMAND_TEXT(cmd_num),config_textname);
           }
@@ -1176,6 +1138,17 @@ static void load_string_configuration(const char *buf, int32_t len, const char *
           else {
               CONFWRNLOG("Invalid \"%s\" value in %s file.", COMMAND_TEXT(cmd_num), config_textname);
           }
+          break;
+      case 58: // DISPLAY_MODE
+          if ((get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) <= 0)
+              || !DisplaySettings_SetKindWord(word_buf))
+              CONFWRNLOG("Expected WINDOWED, BORDERLESS, FULLSCREEN or SPAN_ALL for \"%s\" in %s file.",
+                  COMMAND_TEXT(cmd_num), config_textname);
+          break;
+      case 59: // RESOLUTION
+          DisplaySettings_ClearResolutions();
+          while (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
+              DisplaySettings_AddResolutionWord(word_buf);
           break;
       case ccr_comment:
           break;

@@ -2,6 +2,7 @@
 #include "kfx/display/Display.h"
 #include "kfx/display/DisplaySettings.h"
 #include "kfx/display/DisplayLog.h"
+#include "config_settings.h"
 #include "kfx/platform/PlatformManager.h"
 #include "kfx/renderer/RendererManager.h"
 #include "bflib_video.h"
@@ -278,8 +279,11 @@ void Display::CycleResolution()
     const int32_t next = (DisplaySettings_ListPosition() + 1) % DisplaySettings_ListCount();
     DisplayRequest req = DisplaySettings_RequestAt(next);
     req.kind = m_current.kind;                    // keep a toggled windowed/fullscreen state
-    if (Apply(req))
+    if (Apply(req)) {
         DisplaySettings_SetListPosition(next);
+        settings.display_resolution_index = next;
+        save_settings();
+    }
 }
 
 void Display::ToggleFullscreen()

@@ -942,7 +942,7 @@ TbScreenMode setup_screen_mode_zero(TbScreenMode nmode)
  */
 TbScreenMode reenter_video_mode(void)
 {
-  TbScreenMode scrmode = get_game_vidmode(settings.switching_vidmodes_index);
+  TbScreenMode scrmode = get_game_vidmode(settings.display_resolution_index);
   scrmode = setup_screen_mode(scrmode, false);
   if (scrmode == Lb_SCREEN_MODE_INVALID)
   {
@@ -966,7 +966,7 @@ TbScreenMode reenter_video_mode(void)
  */
 TbBool switch_to_next_video_mode(void)
 {
-  uint current = settings.switching_vidmodes_index;
+  uint current = settings.display_resolution_index;
   uint i = current;
   TbBool failsafe = false;
   TbScreenMode scrmode;
@@ -1015,7 +1015,7 @@ TbBool switch_to_next_video_mode(void)
     {
       // we managed to switch to a new mode
       show_onscreen_msg(turns_per_second * 6, "%s", get_vidmode_name(scrmode));
-      settings.switching_vidmodes_index = i;
+      settings.display_resolution_index = i;
       save_settings();
     }
   }
