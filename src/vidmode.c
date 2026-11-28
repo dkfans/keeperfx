@@ -965,6 +965,9 @@ static TbBool load_frontend_assets(TbBool force)
     frontend_load_data_from_cd();
     if (!LoadVResMinimal()) {
         ERRORLOG("Unable to load VRes256 front_load minimal files");
+        screen_assets = SAS_None;
+        FatalError = 1;
+        exit_keeper = 1;
         return false;
     }
     frontend_load_data_reset();
@@ -986,6 +989,9 @@ static TbBool load_game_assets(TbBool force)
     screen_assets = SAS_Game;
     if (!LoadVRes256Data((long)d->width * (long)d->height)) {
         ERRORLOG("Unable to load VRes256 data files");
+        screen_assets = SAS_None;
+        FatalError = 1;
+        exit_keeper = 1;
         return false;
     }
     load_pointer_file(true);
