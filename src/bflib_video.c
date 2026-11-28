@@ -211,7 +211,7 @@ TbResult LbScreenWaitVbi(void)
   return Lb_SUCCESS;
 }
 
-static SDL_DisplayID display_id_from_index(unsigned short index)
+uint32_t LbDisplaySdlIdFromIndex(uint16_t index)
 {
     int count = 0;
     SDL_DisplayID id = 0;
@@ -227,6 +227,13 @@ static SDL_DisplayID display_id_from_index(unsigned short index)
     if (id == 0)
         id = SDL_GetPrimaryDisplay();
     return id;
+}
+
+void LbDisplayCentredPos(uint16_t index, int32_t *x, int32_t *y)
+{
+    const SDL_DisplayID id = (SDL_DisplayID)LbDisplaySdlIdFromIndex(index);
+    *x = SDL_WINDOWPOS_CENTERED_DISPLAY(id);
+    *y = SDL_WINDOWPOS_CENTERED_DISPLAY(id);
 }
 
 static unsigned short display_index_from_id(SDL_DisplayID id)
@@ -269,7 +276,7 @@ unsigned short LbGetCurrentDisplayIndex()
 static TbBool LbHwCheckIsModeAvailable(TbScreenMode mode, unsigned short display)
 {
     TbScreenModeInfo* mdinfo = LbScreenGetModeInfo(mode);
-    SDL_DisplayID display_sdlid = display_id_from_index(display);
+    SDL_DisplayID display_sdlid = (SDL_DisplayID)LbDisplaySdlIdFromIndex(display);
     mdinfo->Available = false;
     mdinfo->window_pos_x = SDL_WINDOWPOS_CENTERED_DISPLAY(display_sdlid);
     mdinfo->window_pos_y = SDL_WINDOWPOS_CENTERED_DISPLAY(display_sdlid);
@@ -438,20 +445,7 @@ TbResult LbScreenInitialize(void)
 TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
     unsigned char *palette, short buffers_count, TbBool wscreen_vid)
 {
-    int32_t hot_x;
-    int32_t hot_y;
-    const struct TbSprite* msspr = NULL;
     LbExeReferenceNumber();
-    if (lbDisplay.MouseSprite != NULL)
-    {
-        msspr = lbDisplay.MouseSprite;
-        GetPointerHotspot(&hot_x,&hot_y);
-    }
-    LbMouseChangeSprite(NULL);
-
-    SwDisplaySurfaceDestroy();
-    lbScreenInitialised = false;
-
     TbScreenModeInfo* mdinfo = LbScreenGetModeInfo(mode); // The desired mode has already been checked
 
     if (PlatformManager_HasWindow())
@@ -505,9 +499,29 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
         }
     }
 
-    struct SDL_Surface *draw_surface = SwDisplaySurfaceCreate(mdinfo->Width, mdinfo->Height);
+    lbDisplay.ScreenMode = mode;
+    return LbScreenSetupSurface(mdinfo->Width, mdinfo->Height, palette);
+}
+
+/** Creates the indexed draw surface and applies the mouse setup for the given size. */
+TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigned char *palette)
+{
+    int32_t hot_x;
+    int32_t hot_y;
+    const struct TbSprite* msspr = NULL;
+    if (lbDisplay.MouseSprite != NULL)
+    {
+        msspr = lbDisplay.MouseSprite;
+        GetPointerHotspot(&hot_x,&hot_y);
+    }
+    LbMouseChangeSprite(NULL);
+
+    SwDisplaySurfaceDestroy();
+    lbScreenInitialised = false;
+
+    struct SDL_Surface *draw_surface = SwDisplaySurfaceCreate(width, height);
     if (draw_surface == NULL) {
-        ERRORLOG("Can't create draw surface for mode %d (%s): %s", (int)mode, mdinfo->Desc, SDL_GetError());
+        ERRORLOG("Can't create draw surface %dx%d: %s", (int)width, (int)height, SDL_GetError());
         LbScreenReset(false);
         return Lb_FAIL;
     }
@@ -515,14 +529,13 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
     RendererSetDrawFlags(0);
     RendererSetDrawColour(0);
     lbDisplayEx.ShadowColour = 0;
-    lbDisplay.PhysicalScreenWidth = mdinfo->Width;
-    lbDisplay.PhysicalScreenHeight = mdinfo->Height;
-    PlatformManager_SetGameSurfaceSize(mdinfo->Width, mdinfo->Height);
-    lbDisplay.ScreenMode = mode;
+    lbDisplay.PhysicalScreenWidth = width;
+    lbDisplay.PhysicalScreenHeight = height;
+    PlatformManager_SetGameSurfaceSize(width, height);
     lbDisplay.PhysicalScreen = NULL;
     // The graphics screen size should be really taken after screen is locked, but it seem just getting in now will work too
     lbDisplay.GraphicsScreenWidth = draw_surface->pitch;
-    lbDisplay.GraphicsScreenHeight = mdinfo->Height;
+    lbDisplay.GraphicsScreenHeight = height;
     lbDisplay.WScreen = NULL;
     lbDisplay.GraphicsWindowPtr = NULL;
     lbScreenInitialised = true;
@@ -531,8 +544,8 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
     {
         RendererPaletteSet(palette);
     }
-    LbScreenSetGraphicsWindow(0, 0, mdinfo->Width, mdinfo->Height);
-    LbTextSetWindow(0, 0, mdinfo->Width, mdinfo->Height);
+    LbScreenSetGraphicsWindow(0, 0, width, height);
+    LbTextSetWindow(0, 0, width, height);
     SYNCDBG(8,"Done filling display properties struct");
     if ( LbMouseIsInstalled() )
     {
@@ -543,7 +556,7 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
         }
         if (!IsMouseInsideWindow())
         {
-            PlatformManager_WarpCursor(mdinfo->Width / 2, mdinfo->Height / 2);
+            PlatformManager_WarpCursor(width / 2, height / 2);
         }
     }
 

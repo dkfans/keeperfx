@@ -302,6 +302,7 @@ TbResult LbScreenInitialize(void);
 TbResult LbScreenSetDoubleBuffering(TbBool state);
 TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
     unsigned char *palette, short buffers_count, TbBool wscreen_vid);
+TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigned char *palette);
 TbResult LbScreenReset(TbBool exiting_application);
 
 TbBool LbScreenIsModeAvailable(TbScreenMode mode, unsigned short display);
@@ -316,6 +317,8 @@ unsigned short LbGraphicsScreenBPP(void);
 
 TbResult LbScreenWaitVbi(void);
 unsigned short LbGetCurrentDisplayIndex();
+uint32_t LbDisplaySdlIdFromIndex(uint16_t index);
+void LbDisplayCentredPos(uint16_t index, int32_t *x, int32_t *y);
 
 long LbPaletteFade(unsigned char *pal, long n, enum TbPaletteFadeFlag flg);
 TbResult LbPaletteStopOpenFade(void);
