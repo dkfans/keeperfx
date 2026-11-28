@@ -306,12 +306,6 @@ void RendererApplyPossessionPalette(long step, const unsigned char *main_palette
     RendererPaletteSet(palette);
 }
 
-TbResult RendererSetupScreen(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid)
-{
-    return LbScreenSetup(mode, width, height, palette, buffers_count, wscreen_vid);
-}
-
 TbResult RendererResetScreen(TbBool exiting_application)
 {
     return LbScreenReset(exiting_application);

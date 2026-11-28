@@ -57,41 +57,6 @@ extern "C" {
 /** Pixel definition - represents value of one point on the graphics screen. */
 typedef unsigned char TbPixel;
 
-/** Standard video modes, registered by LbScreenInitialize().
- * These are standard VESA modes, indexed this way in all Bullfrog games.
- */
-enum ScreenMode {
-    Lb_SCREEN_MODE_INVALID      = 0x00,
-    Lb_SCREEN_MODE_320_200_8    = 0x01,
-    Lb_SCREEN_MODE_320_200_16   = 0x02,
-    Lb_SCREEN_MODE_320_200_24   = 0x03,
-    Lb_SCREEN_MODE_512_384_16   = 0x08,
-    Lb_SCREEN_MODE_512_384_24   = 0x09,
-    Lb_SCREEN_MODE_640_400_8    = 0x0A,
-    Lb_SCREEN_MODE_640_400_16   = 0x0B,
-    Lb_SCREEN_MODE_320_240_8    = 0x04,
-    Lb_SCREEN_MODE_320_240_16   = 0x05,
-    Lb_SCREEN_MODE_320_240_24   = 0x06,
-    Lb_SCREEN_MODE_512_384_8    = 0x07,
-    Lb_SCREEN_MODE_640_400_24   = 0x0C,
-    Lb_SCREEN_MODE_640_480_8    = 0x0D,
-    Lb_SCREEN_MODE_640_480_16   = 0x0E,
-    Lb_SCREEN_MODE_640_480_24   = 0x0F,
-    Lb_SCREEN_MODE_800_600_8    = 0x10,
-    Lb_SCREEN_MODE_800_600_16   = 0x11,
-    Lb_SCREEN_MODE_800_600_24   = 0x12,
-    Lb_SCREEN_MODE_1024_768_8   = 0x13,
-    Lb_SCREEN_MODE_1024_768_16  = 0x14,
-    Lb_SCREEN_MODE_1024_768_24  = 0x15,
-    Lb_SCREEN_MODE_1200_1024_8  = 0x16,
-    Lb_SCREEN_MODE_1200_1024_16 = 0x17,
-    Lb_SCREEN_MODE_1200_1024_24 = 0x18,
-    Lb_SCREEN_MODE_1600_1200_8  = 0x19,
-    Lb_SCREEN_MODE_1600_1200_16 = 0x1A,
-    Lb_SCREEN_MODE_1600_1200_24 = 0x1B,
-};
-
-typedef unsigned short TbScreenMode;
 typedef long TbScreenCoord;
 
 enum TbPaletteFadeFlag {
@@ -119,17 +84,6 @@ enum TbDrawFlags {
     Lb_SPRITE_ALPHA_75 = 0x8000,
 };
 
-enum TbVideoModeFlags {
-    Lb_VF_DEFAULT     = 0x0000, // dummy flag
-    Lb_VF_RGBCOLOR    = 0x0001,
-    Lb_VF_TRUCOLOR    = 0x0002,
-    Lb_VF_PALETTE     = 0x0004,
-    Lb_VF_WINDOWED    = 0x0010,
-    Lb_VF_BORDERLESS  = 0x0020,
-    Lb_VF_DESKTOP     = 0x0040,
-    Lb_VF_FILLALL     = 0x0080,
-};
-
 struct GraphicsWindow {
     long x;
     long y;
@@ -138,28 +92,6 @@ struct GraphicsWindow {
     TbPixel *ptr;
 };
 typedef struct GraphicsWindow TbGraphicsWindow;
-
-struct ScreenModeInfo {
-    /** Hardware driver screen width. */
-    TbScreenCoord Width;
-    /** Hardware driver screen height. */
-    TbScreenCoord Height;
-    /** Hardware driver color depth. */
-    unsigned short BitsPerPixel;
-    /** Is the mode currently available for use. */
-    int Available;
-    /** Video mode flags. */
-    unsigned long VideoFlags;
-     /** Window position X. */
-    int window_pos_x;
-     /** Window position Y. */
-    int window_pos_y;
-    /** Window-mode flags (KfxWindowFlags). */
-    Uint32 windowFlags;
-    /** Text description of the mode. */
-    char Desc[23];
-};
-typedef struct ScreenModeInfo TbScreenModeInfo;
 
 struct DisplayStruct {
         /** Pointer to physical screen buffer, if locked. */
@@ -219,7 +151,6 @@ struct DisplayStruct {
         /** Mouse position during button release, Y coordinate. */
         int32_t RMouseY;
         short MouseMoveRatio; // was ushort OldVideoMode; but wasn't needed
-        ushort ScreenMode;
         /** VESA set-up flag, used only with VBE video modes. */
         uchar VesaIsSetUp;
         uchar LeftButton;
@@ -301,19 +232,9 @@ extern TbDisplayStruct lbDisplay;
 /******************************************************************************/
 TbResult LbScreenInitialize(void);
 TbResult LbScreenSetDoubleBuffering(TbBool state);
-TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid);
 TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigned char *palette);
 TbResult LbScreenReset(TbBool exiting_application);
 
-TbBool LbScreenIsModeAvailable(TbScreenMode mode, unsigned short display);
-TbScreenMode LbRecogniseVideoModeString(const char *desc);
-TbScreenMode LbRegisterVideoMode(const char *desc, TbScreenCoord width, TbScreenCoord height,
-    unsigned short bpp, unsigned long flags);
-TbScreenMode LbRegisterVideoModeString(const char *desc);
-TbScreenModeInfo *LbScreenGetModeInfo(TbScreenMode mode);
-
-TbScreenMode LbScreenActiveMode(void);
 unsigned short LbGraphicsScreenBPP(void);
 
 TbResult LbScreenWaitVbi(void);

@@ -31,8 +31,6 @@
 extern "C" {
 #endif
 
-#define MAX_GAME_VIDMODE_COUNT 6 /**< the size of the switching_vidmodes array. */
-
 enum MousePointerGraphics {
     MousePG_Invisible = 0,
     MousePG_Arrow,
@@ -158,24 +156,7 @@ extern struct TbAlphaTables alpha_sprite_table;
 extern unsigned char white_pal[256];
 extern unsigned char red_pal[256];
 
-extern TbBool MinimalResolutionSetup;
 /******************************************************************************/
-void switch_to_next_video_mode_wrapper(void);
-TbBool switch_to_next_video_mode(void);
-void set_game_vidmode(uint i, TbScreenMode nmode);
-TbScreenMode get_game_vidmode(uint i);
-TbScreenMode reenter_video_mode(void);
-TbScreenMode get_failsafe_vidmode(void);
-TbScreenMode get_movies_vidmode(void);
-TbScreenMode get_frontend_vidmode(void);
-void set_failsafe_vidmode(TbScreenMode nmode);
-void set_movies_vidmode(TbScreenMode nmode);
-void set_frontend_vidmode(TbScreenMode nmode);
-char *get_vidmode_name(TbScreenMode mode);
-
-TbScreenMode setup_screen_mode(TbScreenMode nmode, TbBool failsafe);
-TbScreenMode setup_screen_mode_minimal(TbScreenMode nmode);
-TbScreenMode setup_screen_mode_zero(TbScreenMode nmode);
 
 TbBool frontend_assets_enter(void);
 TbBool game_assets_enter(void);

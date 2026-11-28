@@ -2,7 +2,7 @@
 #define RENDERER_RENDERERMANAGER_H
 
 #include "bflib_basics.h"  // TbResult
-#include "bflib_video.h"   // TbScreenMode, TbScreenCoord
+#include "bflib_video.h"   // TbScreenCoord
 #include "kfx/renderer/DrawState.h" // TbDrawFlagsMask
 
 // RendererType/OverlayCaptureKind are C++ enums; C translation units see
@@ -43,7 +43,7 @@ RendererType RendererResolveType(RendererType requested);
 
 // Window flags (KfxWindowFlags, bflib_video.h) required by a given backend --
 // e.g. KFX_WF_OPENGL for RENDERER_OPENGL. Queried by
-// LbScreenSetup() before the one-and-only SDL_CreateWindow() call, so the
+// Display before the one-and-only SDL_CreateWindow() call, so the
 // window is born with the correct flags instead of being destroyed and
 // recreated later to add them.
 unsigned int RendererGetRequiredWindowFlags(RendererType type);
@@ -182,8 +182,6 @@ int  RendererConsumeForceUIFlip(void);
 void RendererApplyPossessionPalette(long step, const unsigned char *main_palette);
 
 // Screen lifecycle (window + draw surface).
-TbResult RendererSetupScreen(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid);
 TbResult RendererResetScreen(TbBool exiting_application);
 TbResult RendererScreenInitialize(void);
 TbResult RendererSetDoubleBuffering(TbBool state);

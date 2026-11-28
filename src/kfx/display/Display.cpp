@@ -46,7 +46,7 @@ unsigned int flags_for(enum DisplayWindowKind kind)
     return 0;
 }
 
-/** LbHwCheckIsModeAvailable re-expressed for a request: desktop sizes, span bounds, clamps, mode check. */
+/** Resolves a request into window state: desktop sizes, span bounds, clamps, mode check. */
 bool resolve(const DisplayRequest &in, Resolved *out)
 {
     Resolved r = {};
@@ -106,7 +106,7 @@ bool resolve(const DisplayRequest &in, Resolved *out)
     return true;
 }
 
-/** The window half of LbScreenSetup, with the mode info replaced by r. */
+/** Applies the resolved window state: fullscreen, border, size, position, or creates the window. */
 bool apply_window(const Resolved &r)
 {
     if (PlatformManager_HasWindow()) {
