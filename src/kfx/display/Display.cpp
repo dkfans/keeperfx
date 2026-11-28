@@ -27,6 +27,13 @@ const char *kind_name(enum DisplayWindowKind kind)
 
 struct Resolved { DisplayRequest req; int32_t pos_x, pos_y; unsigned int window_flags; };
 
+/** No size under 640x480 is ever made. */
+void raise_to_minimum(DisplayRequest *req)
+{
+    req->width = std::max<int32_t>(640, req->width);
+    req->height = std::max<int32_t>(480, req->height);
+}
+
 unsigned int flags_for(enum DisplayWindowKind kind)
 {
     switch (kind) {
@@ -69,6 +76,7 @@ bool resolve(const DisplayRequest &in, Resolved *out)
             return false;
         }
         r.pos_x = left; r.pos_y = top;
+        raise_to_minimum(&r.req);
         *out = r;
         return true;
     }
@@ -80,6 +88,7 @@ bool resolve(const DisplayRequest &in, Resolved *out)
     if (in.kind == DWK_Borderless || in.width == 0 || in.height == 0) {
         r.req.width = dw; r.req.height = dh;
     }
+    raise_to_minimum(&r.req);
     if (r.req.kind == DWK_Windowed) {
         r.req.width  = std::max<int32_t>(640, std::min<int32_t>(r.req.width, dw));
         r.req.height = std::max<int32_t>(480, std::min<int32_t>(r.req.height, dh));
@@ -163,8 +172,6 @@ void Display::Notify(const std::vector<DisplayListener> &list, bool startup) con
 
 bool Display::ApplyResolved(const Resolved &r, bool startup)
 {
-    if (!startup)
-        Notify(m_before, false);
     const unsigned short draw_flags = RendererGetDrawFlags();
     if (!apply_window(r))
         return false;
@@ -240,11 +247,18 @@ bool Display::Apply(const DisplayRequest &req)
 {
     const DisplayInfo previous = m_current;
     DisplayRequest want = req;
-    // Follow the monitor the window is on, except when spanning all of them.
-    if (PlatformManager_HasWindow() && want.kind != DWK_SpanAll)
+    // Follow the monitor the window is on, except when it currently spans all of them.
+    if (PlatformManager_HasWindow() && m_current.kind != DWK_SpanAll)
         want.display = (int32_t)LbGetCurrentDisplayIndex();
     Resolved r;
-    if (resolve(want, &r) && ApplyResolved(r, false))
+    if (!resolve(want, &r)) {
+        DISPLAYWARN("Can't switch to %s %dx%d; keeping the current display", kind_name(want.kind),
+                    (int)want.width, (int)want.height);
+        return false;
+    }
+    // Exactly one after per before, unless both attempts fail.
+    Notify(m_before, false);
+    if (ApplyResolved(r, false))
         return true;
     // Runtime failures restore the previous display; they never walk the fallback chain.
     DISPLAYWARN("Couldn't switch to %s %dx%d; restoring the previous display", kind_name(want.kind),
