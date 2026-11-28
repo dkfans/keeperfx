@@ -43,8 +43,10 @@ void finalise()
         s.kind = s.legacy_kind;
         s.list = s.legacy_list;
         DISPLAYWARN("INGAME_RES/FRONTEND_RES are replaced by DISPLAY_MODE and RESOLUTION; using INGAME_RES this time");
-    } else if (s.legacy_seen || s.frontend_res_seen) {
+    } else if (s.legacy_seen) {
         DISPLAYWARN("INGAME_RES/FRONTEND_RES are ignored because DISPLAY_MODE or RESOLUTION is set");
+    } else if (s.frontend_res_seen) {
+        DISPLAYWARN("FRONTEND_RES is no longer used; menus and movies share the game window");
     }
     if (s.list.empty()) s.list.push_back({0, 0});
     if (s.pos < 0 || s.pos >= (int32_t)s.list.size()) s.pos = 0;
@@ -75,6 +77,13 @@ extern "C" TbBool DisplaySettings_AddResolutionWord(const char *word)
 }
 
 extern "C" void DisplaySettings_SetMonitor(int32_t index) { s.monitor = index < 0 ? 0 : index; }
+
+extern "C" void DisplaySettings_ClearLegacyModes(void)
+{
+    s.legacy_list.clear();
+    s.legacy_kind = DWK_Borderless;
+    s.legacy_seen = false;
+}
 
 /** One INGAME_RES token: WxHxBPP fullscreen, WxHwBPP windowed, DESKTOP/DESKTOP_FULL borderless, ALL span. */
 extern "C" TbBool DisplaySettings_AddLegacyModeWord(const char *word)

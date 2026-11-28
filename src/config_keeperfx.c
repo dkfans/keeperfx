@@ -472,6 +472,7 @@ static void load_string_configuration(const char *buf, int32_t len, const char *
           DisplaySettings_NoteLegacyFrontendRes();
           break;
       case 7: // INGAME_RES (translated once when DISPLAY_MODE/RESOLUTION are absent)
+          DisplaySettings_ClearLegacyModes();
           while (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
               DisplaySettings_AddLegacyModeWord(word_buf);
           break;

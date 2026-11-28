@@ -901,7 +901,7 @@ static short get_screen_control_inputs(void)
     if (!is_game_key_pressed(Gkey_SwitchScreenRes, true, false)) {
         return false;
     }
-    Display_CycleResolution();
+    cycle_resolution_with_hint();
     return true;
 }
 

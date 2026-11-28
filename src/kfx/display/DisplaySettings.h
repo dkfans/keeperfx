@@ -19,6 +19,8 @@ void   DisplaySettings_ClearResolutions(void);
 TbBool DisplaySettings_AddResolutionWord(const char *word);
 /** 0-based monitor index. */
 void   DisplaySettings_SetMonitor(int32_t index);
+/** Called per INGAME_RES line, so a later cfg replaces the list instead of adding to it. */
+void   DisplaySettings_ClearLegacyModes(void);
 /** One INGAME_RES token, translated only if the new keys are absent. */
 TbBool DisplaySettings_AddLegacyModeWord(const char *word);
 void   DisplaySettings_NoteLegacyFrontendRes(void);

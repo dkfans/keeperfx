@@ -43,12 +43,19 @@ enum DisplayStage {
 
 typedef void (*DisplayListener)(const struct DisplayInfo *info, TbBool startup);
 
+/** What ALT+R did; callers turn the failures into an on-screen hint. */
+enum DisplayCycleResult {
+    DCR_Changed = 0,   ///< moved to another RESOLUTION entry
+    DCR_NotInThisMode, ///< borderless or span all; the size is the desktop's
+    DCR_NoOtherSize,   ///< no other entry could be applied
+};
+
 /** Makes the first window from the settings, then starts the renderer (falls back to software). */
 TbBool Display_Startup(void);
 /** Runtime change; on failure restores the previous display. */
 TbBool Display_Apply(const struct DisplayRequest *req);
-/** ALT+R: next entry in the RESOLUTION list. */
-void   Display_CycleResolution(void);
+/** ALT+R: next RESOLUTION entry that can be applied. */
+enum DisplayCycleResult Display_CycleResolution(void);
 /** ALT+ENTER: windowed <-> the configured fullscreen kind. */
 void   Display_ToggleFullscreen(void);
 const struct DisplayInfo *Display_Current(void);

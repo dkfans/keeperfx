@@ -329,7 +329,7 @@ void gui_video_cluedo_maintain(struct GuiButton *gbtn)
 
 void gui_switch_video_mode(struct GuiButton *gbtn)
 {
-    Display_CycleResolution();
+    cycle_resolution_with_hint();
 }
 
 void gui_display_current_resolution(struct GuiButton *gbtn)

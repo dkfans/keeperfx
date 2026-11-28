@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "post_inc.h"
@@ -82,7 +83,10 @@ bool resolve(const DisplayRequest &in, Resolved *out)
         return true;
     }
     int dw = 0, dh = 0;
-    if (PlatformManager_GetDesktopDisplayMode((int)sdl_id, &dw, &dh) != 0) {
+    const bool have_desktop = PlatformManager_GetDesktopDisplayMode((int)sdl_id, &dw, &dh) == 0;
+    // A sized window doesn't need the desktop size, so the last startup fallback can't fail on it.
+    const bool sized_window = in.kind == DWK_Windowed && in.width != 0 && in.height != 0;
+    if (!have_desktop && !sized_window) {
         DISPLAYWARN("Can't read the desktop size of monitor %d", (int)in.display);
         return false;
     }
@@ -90,7 +94,7 @@ bool resolve(const DisplayRequest &in, Resolved *out)
         r.req.width = dw; r.req.height = dh;
     }
     raise_to_minimum(&r.req);
-    if (r.req.kind == DWK_Windowed) {
+    if (r.req.kind == DWK_Windowed && have_desktop) {
         r.req.width  = std::max<int32_t>(640, std::min<int32_t>(r.req.width, dw));
         r.req.height = std::max<int32_t>(480, std::min<int32_t>(r.req.height, dh));
     }
@@ -142,6 +146,32 @@ bool apply_window(const Resolved &r)
         PlatformManager_SetWindowDisplayMode(r.req.width, r.req.height);
     return true;
 }
+
+/** Window size for ALT+ENTER to windowed: a RESOLUTION entry smaller than the desktop, else 3/4 of it. */
+void windowed_size(DisplayRequest *req)
+{
+    int dw = 0, dh = 0;
+    if (PlatformManager_GetDesktopDisplayMode((int)LbDisplaySdlIdFromIndex((uint16_t)req->display), &dw, &dh) != 0) {
+        req->width = 640; req->height = 480;
+        return;
+    }
+    const auto fits = [dw, dh](const DisplayRequest &e) {
+        return e.width != 0 && e.height != 0 && e.width < dw && e.height < dh;
+    };
+    // The current entry first, so a configured window keeps its size.
+    if (fits(*req))
+        return;
+    const int32_t count = DisplaySettings_ListCount();
+    for (int32_t i = 0; i < count; i++) {
+        const DisplayRequest e = DisplaySettings_RequestAt(i);
+        if (fits(e)) {
+            req->width = e.width; req->height = e.height;
+            return;
+        }
+    }
+    req->width = std::max<int32_t>(640, (dw * 3 / 4) & ~7);
+    req->height = std::max<int32_t>(480, (dh * 3 / 4) & ~7);
+}
 }
 
 namespace kfx::display {
@@ -150,7 +180,7 @@ class Display {
 public:
     bool Startup();
     bool Apply(const DisplayRequest &req);
-    void CycleResolution();
+    DisplayCycleResult CycleResolution();
     void ToggleFullscreen();
     const DisplayInfo &Current() const { return m_current; }
     void Subscribe(DisplayStage stage, DisplayListener fn) { (stage == DS_Before ? m_before : m_after).push_back(fn); }
@@ -161,6 +191,9 @@ private:
     bool ApplyWithChain(const DisplayRequest &req, bool startup);
 
     DisplayInfo m_current = {};
+    // Set by a successful ALT+ENTER; until then ALT+R uses the configured kind, not a startup fallback.
+    DisplayWindowKind m_toggled_kind = DWK_Windowed;
+    bool m_has_toggled = false;
     std::vector<DisplayListener> m_before;
     std::vector<DisplayListener> m_after;
 };
@@ -174,11 +207,19 @@ void Display::Notify(const std::vector<DisplayListener> &list, bool startup) con
 bool Display::ApplyResolved(const Resolved &r, bool startup)
 {
     const unsigned short draw_flags = RendererGetDrawFlags();
+    // The new surface's palette starts white; at runtime carry over the current one (it may be a fade).
+    unsigned char kept[PALETTE_SIZE];
+    unsigned char *palette = engine_palette;
+    if (startup) {
+        LbPaletteDataFillBlack(engine_palette);
+    } else {
+        const unsigned char *current = LbPaletteGetReadonly();
+        palette = current ? kept : NULL;
+        if (current)
+            memcpy(kept, current, PALETTE_SIZE);
+    }
     if (!apply_window(r))
         return false;
-    unsigned char *palette = startup ? engine_palette : NULL;
-    if (startup)
-        LbPaletteDataFillBlack(engine_palette);
     if (LbScreenSetupSurface(r.req.width, r.req.height, palette) != Lb_SUCCESS)
         return false;
     RendererClearScreen(0);
@@ -268,22 +309,30 @@ bool Display::Apply(const DisplayRequest &req)
     return resolve(back, &r) && ApplyResolved(r, false);
 }
 
-void Display::CycleResolution()
+DisplayCycleResult Display::CycleResolution()
 {
-    const enum DisplayWindowKind configured = DisplaySettings_Kind();
-    if (configured == DWK_Borderless || configured == DWK_SpanAll) {
+    const enum DisplayWindowKind kind = m_has_toggled ? m_toggled_kind : DisplaySettings_Kind();
+    if (kind == DWK_Borderless || kind == DWK_SpanAll) {
         DISPLAYLOG("ALT+R has no effect in %s mode; set DISPLAY_MODE to WINDOWED or FULLSCREEN to cycle RESOLUTION",
-                   kind_name(configured));
-        return;
+                   kind_name(kind));
+        return DCR_NotInThisMode;
     }
-    const int32_t next = (DisplaySettings_ListPosition() + 1) % DisplaySettings_ListCount();
-    DisplayRequest req = DisplaySettings_RequestAt(next);
-    req.kind = m_current.kind;                    // keep a toggled windowed/fullscreen state
-    if (Apply(req)) {
-        DisplaySettings_SetListPosition(next);
-        settings.display_resolution_index = next;
-        save_settings();
+    // Skip entries this monitor can't do; a failed one restores the previous display.
+    const int32_t count = DisplaySettings_ListCount();
+    const int32_t pos = DisplaySettings_ListPosition();
+    for (int32_t k = 1; k < count; k++) {
+        const int32_t next = (pos + k) % count;
+        DisplayRequest req = DisplaySettings_RequestAt(next);
+        req.kind = kind;
+        if (Apply(req)) {
+            DisplaySettings_SetListPosition(next);
+            settings.display_resolution_index = next;
+            save_settings();
+            return DCR_Changed;
+        }
     }
+    DISPLAYWARN("No other RESOLUTION entry can be applied");
+    return DCR_NoOtherSize;
 }
 
 void Display::ToggleFullscreen()
@@ -292,7 +341,15 @@ void Display::ToggleFullscreen()
     const enum DisplayWindowKind full = (configured == DWK_Windowed) ? DWK_Borderless : configured;
     DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
     req.kind = (m_current.kind == DWK_Windowed) ? full : DWK_Windowed;
-    Apply(req);
+    if (req.kind == DWK_Windowed) {
+        if (PlatformManager_HasWindow() && m_current.kind != DWK_SpanAll)
+            req.display = (int32_t)LbGetCurrentDisplayIndex();
+        windowed_size(&req);
+    }
+    if (Apply(req)) {
+        m_toggled_kind = req.kind;
+        m_has_toggled = true;
+    }
 }
 
 static Display &Instance()
@@ -307,7 +364,7 @@ using kfx::display::Instance;
 
 extern "C" TbBool Display_Startup(void) { return Instance().Startup() ? 1 : 0; }
 extern "C" TbBool Display_Apply(const struct DisplayRequest *req) { return Instance().Apply(*req) ? 1 : 0; }
-extern "C" void Display_CycleResolution(void) { Instance().CycleResolution(); }
+extern "C" enum DisplayCycleResult Display_CycleResolution(void) { return Instance().CycleResolution(); }
 extern "C" void Display_ToggleFullscreen(void) { Instance().ToggleFullscreen(); }
 extern "C" const struct DisplayInfo *Display_Current(void) { return &Instance().Current(); }
 extern "C" void Display_Subscribe(enum DisplayStage stage, DisplayListener fn) { Instance().Subscribe(stage, fn); }

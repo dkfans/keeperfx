@@ -714,6 +714,20 @@ static void ui_after_display_change(const struct DisplayInfo *info, TbBool start
     show_onscreen_msg(turns_per_second * 6, "%s", desc);
 }
 
+void cycle_resolution_with_hint(void)
+{
+    switch (Display_CycleResolution()) {
+        case DCR_NotInThisMode:
+            show_onscreen_msg(turns_per_second * 6, "%s", "Set DISPLAY_MODE to WINDOWED or FULLSCREEN to change resolution");
+            break;
+        case DCR_NoOtherSize:
+            show_onscreen_msg(turns_per_second * 6, "%s", "No other resolution available");
+            break;
+        case DCR_Changed:
+            break;
+    }
+}
+
 void screen_assets_register_listeners(void)
 {
     Display_Subscribe(DS_Before, ui_before_display_change);
