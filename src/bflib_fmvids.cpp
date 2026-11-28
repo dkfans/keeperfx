@@ -2,6 +2,7 @@
 #include "bflib_fmvids.h"
 #include "bflib_video.h"
 #include "kfx/renderer/RendererManager.h"
+#include "kfx/display/DisplayPlacement.h"
 #include "bflib_inputctrl.h"
 #include "bflib_keybrd.h"
 #include "bflib_fileio.h"
@@ -30,77 +31,6 @@ extern "C" {
 #include "post_inc.h"
 
 namespace {
-
-static void compute_scaled_video_rect(const AVFrame & frame, const int flags,
-	const int scanline, const int nlines,
-	int * out_spw, int * out_sph, int * out_dst_width, int * out_dst_height)
-{
-	int spw = 0;
-	int sph = 0;
-	int dst_width = 0;
-	int dst_height = 0;
-
-	if ((flags & SMK_FullscreenStretch) && !(flags & SMK_FullscreenFit)) {
-		// Use full screen resolution and fill the whole canvas by "stretching"
-		dst_width = scanline;
-		dst_height = nlines;
-	} else {
-		// Calculate the correct output size
-		int in_width = frame.width;
-		int in_height = frame.height;
-		float units_per_px = 0;
-		// relative aspect ratio difference between the source frame and destination frame
-		const float relative_ar_difference = (in_width * 1.0 / in_height * 1.0) / (scanline * 1.0 / nlines * 1.0);
-		// when keeping aspect ratio, instead of stretching, this is inverted depending on if we want to crop or fit
-		float comparison_ratio = 1;
-		if ((flags & SMK_FullscreenStretch) && (flags & SMK_FullscreenFit)) {
-			// stretch source from 320x200(16:10) to 320x240 (4:3) (i.e. vertical x 1.2) - "preserve *original* aspect ratio mode"
-			if (frame.width == 320 && frame.height == 200) {
-				in_height = (int)(in_height * 1.2);
-			}
-		}
-		if ((flags & SMK_FullscreenCrop) && !(flags & SMK_FullscreenFit)) {
-			// fill screen (will crop)
-			comparison_ratio = relative_ar_difference;
-		} else {
-			// fit to full screen, preserve aspect ratio (pillar/letter boxed)
-			comparison_ratio = 1.0 / relative_ar_difference;
-		}
-		// take either the destination width or height, depending on whether
-		// the destination is wider or narrower than the source
-		// (same aspect ratio is treated the same as wider),
-		// and also if we want to crop or fit
-		if (comparison_ratio <= 1.0) {
-			units_per_px = (scanline>nlines?scanline:nlines)/((in_width>in_height?in_width:in_height)/16.0);
-		} else {
-			units_per_px = (scanline>nlines?nlines:scanline)/((in_width>in_height?in_height:in_width)/16.0);
-		}
-		if ((flags & SMK_FullscreenCrop) && (flags & SMK_FullscreenFit)) {
-			// Find the highest integer scale possible
-			if (flags & SMK_FullscreenStretch) {
-				//4:3 stretch mode (crop off to the nearest 5x/6x scale
-				if (frame.width == 320 && frame.height == 200) {
-					// make sure the multiple is integer divisible by 5. Use 5x as a minimum,
-					// otherwise there will be no video (resolutions smaller than 1600x1200
-					// will have a cropped image from a buffer of that size).
-					units_per_px = (max(5, (int)(units_per_px / 16.0 / 5.0) * 5) * 16);
-				}
-			}
-			// scale to the nearest integer multiple of the source resolution.
-			units_per_px = ((int)(units_per_px / 16.0) * 16);
-		}
-		// Starting point coords and width for the destination buffer (based on desired aspect ratio)
-		spw = (int)((scanline - in_width * units_per_px / 16.0) / 2.0);
-		sph = (int)((nlines - in_height * units_per_px / 16.0) / 2.0);
-		dst_width = (int)(in_width * units_per_px / 16.0);
-		dst_height = (int)(in_height * units_per_px / 16.0);
-	}
-
-	*out_spw = spw;
-	*out_sph = sph;
-	*out_dst_width = dst_width;
-	*out_dst_height = dst_height;
-}
 
 struct movie_t {
 
@@ -444,8 +374,10 @@ struct movie_t {
 		present_desc.palette = PRESENT_PALETTE_EMBEDDED;
 		present_desc.embedded_palette = m_frame->data[1];
 		if (scaling_mode) {
-			compute_scaled_video_rect(*m_frame, m_flags, RendererScreenWidth(), RendererScreenHeight(),
-				&present_desc.dst_x, &present_desc.dst_y, &present_desc.dst_w, &present_desc.dst_h);
+			const DisplayRect r = DisplayPlace_Movie(m_frame->width, m_frame->height, m_flags,
+				RendererScreenWidth(), RendererScreenHeight());
+			present_desc.dst_x = r.x; present_desc.dst_y = r.y;
+			present_desc.dst_w = r.w; present_desc.dst_h = r.h;
 		} else {
 			const int dst_w = (m_flags & SMK_PixelDoubleWidth) ? 2 * m_frame->width : m_frame->width;
 			const int dst_h = (m_flags & (SMK_PixelDoubleLine | SMK_InterlaceLine)) ? 2 * m_frame->height : m_frame->height;
