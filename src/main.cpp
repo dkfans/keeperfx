@@ -61,6 +61,8 @@
 #include "gui_msgs.h"
 #include "scrcapt.h"
 #include "vidmode.h"
+#include "kfx/display/Display.h"
+#include "kfx/display/DisplaySettings.h"
 #include "kjm_input.h"
 #include "packets.h"
 #include "observer.h"
@@ -382,6 +384,11 @@ short setup_game(void)
   if (!init_sound())
     WARNMSG("Sound system disabled.");
   load_settings();
+  if (DisplaySettings_ListPosition() != 0)
+  {
+      const struct DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+      Display_Apply(&req);
+  }
   // Note: for some reason, signal handlers must be installed AFTER
   // init_sound(). This will probably change when we'll move sound
   // to SDL - then we'll put that line earlier, before setup_game().
@@ -410,15 +417,6 @@ short setup_game(void)
     }
 
   result = 1;
-  // Setup the intro video mode
-  if (result && (!start_params.no_intro) )
-  {
-      if (!setup_screen_mode_zero(get_movies_vidmode()))
-      {
-        ERRORLOG("Can't enter movies screen mode to play intro");
-        result=0;
-      }
-  }
 
   if (result == 1)
   {
@@ -2229,22 +2227,13 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     // Setup polyscans
     setup_bflib_render();
     // View the legal screen
-    TbBool display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    if (!display_ok && requested_renderer_type != RENDERER_SOFTWARE)
+    if (!Display_Startup())
     {
-        PlatformManager_DestroyWindow();
-        RendererReportSoftwareFallback("the game window could not be created for OpenGL");
-        requested_renderer_type = RENDERER_SOFTWARE;
-        display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    }
-    if (!display_ok)
-    {
-        ERRORLOG("Unable to set display mode for legal screen");
+        ERRORLOG("Unable to set up the display");
         LbErrorLogClose();
         return 0;
     }
-
-    retval &= (RendererStartup((RendererType)requested_renderer_type) != 0);
+    update_screen_mode_data(Display_Current()->width, Display_Current()->height);
     RendererSettings_Load();
     PlatformManager_SetWindowTitle(PROGRAM_NAME);
     LbSetIcon(1);
