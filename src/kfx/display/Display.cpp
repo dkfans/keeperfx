@@ -226,7 +226,7 @@ bool Display::Startup()
             }
             return false;
         }
-        // RendererStartup's order: init, and on a hardware failure tear down and go again as software.
+        // Same order the old renderer startup used: on a hardware failure tear down and retry as software.
         const RendererType type = RendererResolveType((RendererType)requested_renderer_type);
         if (RendererInit(type))
             return true;

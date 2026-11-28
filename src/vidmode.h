@@ -177,6 +177,10 @@ TbScreenMode setup_screen_mode(TbScreenMode nmode, TbBool failsafe);
 TbScreenMode setup_screen_mode_minimal(TbScreenMode nmode);
 TbScreenMode setup_screen_mode_zero(TbScreenMode nmode);
 
+TbBool frontend_assets_enter(void);
+TbBool game_assets_enter(void);
+void screen_assets_register_listeners(void);
+
 short LoadMcgaData(void);
 TbBool update_screen_mode_data(long width, long height);
 void load_pointer_file(short hi_res);

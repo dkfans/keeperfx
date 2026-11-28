@@ -302,8 +302,6 @@ void init_keeper(void)
 TbBool initial_setup(void)
 {
     SYNCDBG(6,"Starting");
-    // setting this will force video mode change, even if previous one is same
-    MinimalResolutionSetup = true;
     if (LbDataLoadAllV2(game_load_files))
     {
         ERRORLOG("Unable to load game_load_files");
@@ -2227,13 +2225,14 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     // Setup polyscans
     setup_bflib_render();
     // View the legal screen
+    screen_assets_register_listeners();
     if (!Display_Startup())
     {
         ERRORLOG("Unable to set up the display");
+        error_dialog_fatal(__func__, 1, "Basic engine initialization failed.\n");
         LbErrorLogClose();
         return 0;
     }
-    update_screen_mode_data(Display_Current()->width, Display_Current()->height);
     RendererSettings_Load();
     PlatformManager_SetWindowTitle(PROGRAM_NAME);
     LbSetIcon(1);

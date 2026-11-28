@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "kfx/renderer/RendererManager.h"
+#include "kfx/display/Display.h"
 #include "vidmode.h"
 
 #include "globals.h"
@@ -933,6 +934,96 @@ TbScreenMode setup_screen_mode_zero(TbScreenMode nmode)
   update_screen_mode_data(new_mdinfo->Width, new_mdinfo->Height);
   force_video_mode_reset = true;
   return nmode;
+}
+
+enum ScreenAssetSet { SAS_None = 0, SAS_Frontend, SAS_Game };
+static enum ScreenAssetSet screen_assets = SAS_None;
+
+static void release_current_assets(void)
+{
+    if (screen_assets == SAS_Game) {
+        reset_eye_lenses();
+        reset_heap_manager();
+        RendererClearKeeperSpriteAtlas();
+        FreeVRes256Data();
+    } else if (screen_assets == SAS_Frontend) {
+        FreeVResMinimal();
+    }
+}
+
+static TbBool load_frontend_assets(TbBool force)
+{
+    if (!force && (screen_assets == SAS_Frontend))
+        return true;
+    const struct DisplayInfo *d = Display_Current();
+    const unsigned int flg_mem = RendererGetDrawFlags();
+    // Coming from the game the pointer sheet stays loaded, as the old minimal setup did.
+    if (screen_assets != SAS_Game)
+        unload_pointer_file(true);
+    release_current_assets();
+    screen_assets = SAS_Frontend;
+    frontend_load_data_from_cd();
+    if (!LoadVResMinimal()) {
+        ERRORLOG("Unable to load VRes256 front_load minimal files");
+        return false;
+    }
+    frontend_load_data_reset();
+    update_screen_mode_data(d->width, d->height);
+    RendererSetDrawFlags(flg_mem);
+    return true;
+}
+
+static TbBool load_game_assets(TbBool force)
+{
+    if (!force && (screen_assets == SAS_Game))
+        return true;
+    const struct DisplayInfo *d = Display_Current();
+    const unsigned int flg_mem = RendererGetDrawFlags();
+    set_pointer_graphic_none();
+    if (screen_assets == SAS_Game)
+        unload_pointer_file(true);
+    release_current_assets();
+    screen_assets = SAS_Game;
+    if (!LoadVRes256Data((long)d->width * (long)d->height)) {
+        ERRORLOG("Unable to load VRes256 data files");
+        return false;
+    }
+    load_pointer_file(true);
+    update_screen_mode_data(d->width, d->height);
+    if (parchment_loaded)
+        reload_parchment_file(true);
+    RendererSetDrawFlags(flg_mem);
+    setup_heap_manager();
+    return true;
+}
+
+TbBool frontend_assets_enter(void)
+{
+    return load_frontend_assets(false);
+}
+
+TbBool game_assets_enter(void)
+{
+    return load_game_assets(false);
+}
+
+static void assets_after_display_change(const struct DisplayInfo *info, TbBool startup)
+{
+    if (startup) {
+        update_screen_mode_data(info->width, info->height);
+        return;
+    }
+    if (screen_assets == SAS_Game)
+        load_game_assets(true);
+    else if (screen_assets == SAS_Frontend)
+        load_frontend_assets(true);
+    else
+        update_screen_mode_data(info->width, info->height);
+}
+
+void screen_assets_register_listeners(void)
+{
+    Display_Subscribe(DS_After, assets_after_display_change);
 }
 
 /**
