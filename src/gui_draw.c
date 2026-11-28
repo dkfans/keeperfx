@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "kfx/renderer/RendererManager.h"
+#include "kfx/display/Display.h"
 #include "gui_draw.h"
 
 #include "globals.h"
@@ -887,11 +888,11 @@ long get_frontmenu_background_area_rect(int rect_x, int rect_y, int rect_w, int 
 void draw_frontmenu_background(int rect_x,int rect_y,int rect_w,int rect_h)
 {
     // Validate parameters with video mode
-    TbScreenModeInfo *mdinfo = LbScreenGetModeInfo(LbScreenActiveMode());
+    const struct DisplayInfo *d = Display_Current();
     if (rect_w == POS_AUTO)
-      rect_w = mdinfo->Width-rect_x;
+      rect_w = d->width - rect_x;
     if (rect_h == POS_AUTO)
-      rect_h = mdinfo->Height-rect_y;
+      rect_h = d->height - rect_y;
     if (rect_w<0) rect_w=0;
     if (rect_h<0) rect_h=0;
     // Get background area rectangle

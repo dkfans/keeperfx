@@ -1027,9 +1027,53 @@ static void assets_after_display_change(const struct DisplayInfo *info, TbBool s
         update_screen_mode_data(info->width, info->height);
 }
 
+static char display_ui_percent_x, display_ui_percent_y;
+
+static void ui_before_display_change(const struct DisplayInfo *info, TbBool startup)
+{
+    display_ui_percent_x = ((float)lbDisplay.MMouseX / (float)(lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth)) * 100;
+    display_ui_percent_y = ((float)lbDisplay.MMouseY / (float)(lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight)) * 100;
+}
+
+static void ui_after_display_change(const struct DisplayInfo *info, TbBool startup)
+{
+    if (startup)
+        return;
+    if (screen_assets == SAS_None)
+        return;
+    TbBool reload_video = (menu_is_active(GMnu_VIDEO));
+    if (menu_is_active(GMnu_CREATURE_QUERY1))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY1;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY2))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY2;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY3))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY3;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY4))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY4;
+    }
+    reinit_all_menus();
+    if (reload_video)
+    {
+        turn_on_menu(GMnu_VIDEO);
+    }
+    LbMouseSetPosition(((lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth) / 100) * display_ui_percent_x, ((lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight) / 100) * display_ui_percent_y);
+    char desc[64];
+    Display_Describe(desc, sizeof(desc));
+    show_onscreen_msg(turns_per_second * 6, "%s", desc);
+}
+
 void screen_assets_register_listeners(void)
 {
+    Display_Subscribe(DS_Before, ui_before_display_change);
     Display_Subscribe(DS_After, assets_after_display_change);
+    Display_Subscribe(DS_After, ui_after_display_change);
 }
 
 /**

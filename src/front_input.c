@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "observer.h"
+#include "kfx/display/Display.h"
 #include "front_input.h"
 
 #include "globals.h"
@@ -892,10 +893,15 @@ static short get_minimap_control_inputs(void)
  */
 static short get_screen_control_inputs(void)
 {
+    if (is_key_pressed(KC_RETURN, KMod_ALT)) {
+        clear_key_pressed(KC_RETURN);
+        Display_ToggleFullscreen();
+        return true;
+    }
     if (!is_game_key_pressed(Gkey_SwitchScreenRes, true, false)) {
         return false;
     }
-    switch_to_next_video_mode_wrapper();
+    Display_CycleResolution();
     return true;
 }
 
