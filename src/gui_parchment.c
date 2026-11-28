@@ -182,9 +182,9 @@ TbBool parchment_copy_background_at(const struct TbRect *bkgnd_area, int units_p
     RendererPresentImage(&d);
     // Burning candle flames
     const struct TbSprite* spr = get_button_sprite(GBS_parchment_map_screen_flame_1 + (get_gameturn() & 3));
-    UIRenderer_SubmitScaledSprite(bkgnd_area->left+(36*units_per_px/(pixel_size << shift)),(bkgnd_area->top+0*units_per_px/(16*pixel_size)), spr->SWidth*units_per_px/16, spr->SHeight*units_per_px/16, spr, 0);
+    UIRenderer_SubmitScaledSprite(bkgnd_area->left+(36*units_per_px/(1 << shift)),(bkgnd_area->top+0*units_per_px/16), spr->SWidth*units_per_px/16, spr->SHeight*units_per_px/16, spr, 0);
     spr = get_button_sprite(GBS_parchment_map_screen_flame_5+(get_gameturn() & 3));
-    UIRenderer_SubmitScaledSprite(bkgnd_area->left+(574*units_per_px/(pixel_size << shift)),(bkgnd_area->top+0*units_per_px/(16*pixel_size)), spr->SWidth*units_per_px/16, spr->SHeight*units_per_px/16, spr, 0);
+    UIRenderer_SubmitScaledSprite(bkgnd_area->left+(574*units_per_px/(1 << shift)),(bkgnd_area->top+0*units_per_px/16), spr->SWidth*units_per_px/16, spr->SHeight*units_per_px/16, spr, 0);
     return true;
 }
 
@@ -475,7 +475,7 @@ int draw_overhead_call_to_arms(const struct TbRect *map_area, long block_size, P
             long m = (4 * ((i + get_gameturn()) & 7) * subtile_slab(powerst->strength[dungeon->cta_power_level]));
             long pos_x = map_area->left + block_size * (int)dungeon->cta_stl_x / STL_PER_SLB;
             long pos_y = map_area->top + block_size * (int)dungeon->cta_stl_y / STL_PER_SLB;
-            long radius = (((m & 7) + m) >> 3) / pixel_size;
+            long radius = (((m & 7) + m) >> 3);
             unsigned char col = player_room_colours[get_player_color_idx(i)];
             if (RendererPointInZoomBoxScreenRect((int)pos_x, (int)pos_y)) { n++; continue; }
             UIRenderer_SubmitCircleOutline(pos_x, pos_y, radius, col);
@@ -981,8 +981,8 @@ void draw_zoom_box(void)
     if (scrtop_y < 0)
         scrtop_y = 0;
     // Source map coordinates
-    int stl_x = STL_PER_SLB * (mouse_x / pixel_size - map_area.left) / block_size - draw_tiles_x / 2;
-    int stl_y = STL_PER_SLB * (mouse_y / pixel_size - map_area.top) / block_size - draw_tiles_y / 2;
+    int stl_x = STL_PER_SLB * (mouse_x - map_area.left) / block_size - draw_tiles_x / 2;
+    int stl_y = STL_PER_SLB * (mouse_y - map_area.top) / block_size - draw_tiles_y / 2;
     // Draw only on map area (do not allow zoom box to be empty)
     if ((stl_x < -draw_tiles_x/2) || (stl_x >= game.map_subtiles_x+1-draw_tiles_x/2)
      || (stl_y < -draw_tiles_y/2) || (stl_y >= game.map_subtiles_y+1-draw_tiles_y/2))

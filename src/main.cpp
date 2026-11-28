@@ -528,8 +528,8 @@ TbBool engine_point_to_map(struct Camera *camera, long screen_x, long screen_y, 
     *map_x = 0;
     *map_y = 0;
     if ( (pointer_x >= 0) && (pointer_y >= 0)
-      && (pointer_x < (local_state.engine_window_width/pixel_size))
-      && (pointer_y < (local_state.engine_window_height/pixel_size)) )
+      && (pointer_x < (local_state.engine_window_width))
+      && (pointer_y < (local_state.engine_window_height)) )
     {
         if ( players_cursor_is_at_top_of_view() )
         {
@@ -566,7 +566,7 @@ TbBool screen_to_map(struct Camera *camera, int32_t screen_x, int32_t screen_y, 
     if (camera != NULL)
     {
       if (get_local_view_type() == PVT_MapScreen)
-          result = point_to_overhead_map(camera,screen_x/pixel_size,screen_y/pixel_size,&x,&y);
+          result = point_to_overhead_map(camera,screen_x,screen_y,&x,&y);
       else
           result = engine_point_to_map(camera,screen_x,screen_y,&x,&y);
     }
@@ -1567,14 +1567,14 @@ void engine(struct PlayerInfo *player, struct Camera *cam)
     mx = cam->mappos.x.val;
     my = cam->mappos.y.val;
     mz = cam->mappos.z.val;
-    pointer_x = (GetMouseX() - local_state.engine_window_x) / pixel_size;
-    pointer_y = (GetMouseY() - local_state.engine_window_y) / pixel_size;
-    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4) / pixel_size;
+    pointer_x = (GetMouseX() - local_state.engine_window_x);
+    pointer_y = (GetMouseY() - local_state.engine_window_y);
+    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4);
     if (lens_mode == 0)
         update_blocks_pointed();
     update_local_mouse_light();
     LbScreenStoreGraphicsWindow(&grwnd);
-    store_engine_window(&ewnd,pixel_size);
+    store_engine_window(&ewnd,1);
     view_height_over_2 = ewnd.height/2;
     view_width_over_2 = ewnd.width/2;
     LbScreenSetGraphicsWindow(ewnd.x, ewnd.y, ewnd.width, ewnd.height);

@@ -420,7 +420,7 @@ long gui_calculate_box_width(struct GuiBox *gbox)
     struct GuiBoxOption* goptn = gbox->optn_list;
     while (goptn->label[0] != '!')
     {
-        int w = pixel_size * LbTextStringWidth(goptn->label);
+        int w = LbTextStringWidth(goptn->label);
         if (w > maxw)
             maxw = w;
         goptn++;
@@ -437,7 +437,7 @@ long gui_calculate_box_height(struct GuiBox *gbox)
         i++;
         goptn++;
   }
-  return i*(pixel_size*LbTextLineHeight()+2) + 16;
+  return i*(LbTextLineHeight()+2) + 16;
 }
 
 void gui_remove_box_from_list(struct GuiBox *gbox)
@@ -745,13 +745,13 @@ struct GuiBoxOption *gui_get_box_option_point_over(struct GuiBox *gbox, long x, 
     long sx = gbox->pos_x + 8;
     long sy = gbox->pos_y + 8;
     struct GuiBoxOption* gboptn = gbox->optn_list;
-    long lnheight = LbTextLineHeight() * ((long)pixel_size) + 2;
+    long lnheight = LbTextLineHeight() + 2;
     while (gboptn->label[0] != '!')
     {
-        long height = LbTextStringHeight(gboptn->label) * ((long)pixel_size);
+        long height = LbTextStringHeight(gboptn->label);
         if ((y >= sy) && (y < sy + height))
         {
-            long width = LbTextStringWidth(gboptn->label) * ((long)pixel_size);
+            long width = LbTextStringWidth(gboptn->label);
             if ((x >= sx) && (x < sx + width))
             {
                 if ((gboptn->is_enabled == 2) || (gboptn->enabled == 0))
@@ -769,7 +769,7 @@ void gui_draw_box(struct GuiBox *gbox)
 {
     SYNCDBG(6,"Drawing box, first optn \"%s\"",gbox->optn_list->label);
     struct GuiBoxOption *goptn;
-    LbTextSetWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
     long mouse_x = GetMouseX();
     long mouse_y = GetMouseY();
     struct GuiBoxOption* goptn_over = NULL;
@@ -780,20 +780,20 @@ void gui_draw_box(struct GuiBox *gbox)
     }
 
     LbTextSetFont(font_sprites);
-    long lnheight = pixel_size * LbTextLineHeight() + 2;
+    long lnheight = LbTextLineHeight() + 2;
     long pos_y = gbox->pos_y + 8;
     long pos_x = gbox->pos_x + 8;
     if (gbox != gui_get_highest_priority_box())
     {
         RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
-        LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[6][0][0]);
+        LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[6][0][0]);
         if (RendererGetDrawFlags() & Lb_SPRITE_OUTLINE)
         {
-          LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[0][0][0]);
+          LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[0][0][0]);
         } else
         {
           RendererToggleDrawFlags(Lb_SPRITE_OUTLINE);
-          LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[0][0][0]);
+          LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[0][0][0]);
           RendererToggleDrawFlags(Lb_SPRITE_OUTLINE);
         }
         RendererToggleDrawFlags(Lb_SPRITE_TRANSPAR4);
@@ -811,7 +811,7 @@ void gui_draw_box(struct GuiBox *gbox)
             RendererSetDrawColour(colours[3][3][3]);
           if (RendererCanDraw())
           {
-            LbTextDraw(pos_x/pixel_size, pos_y/pixel_size, goptn->label);
+            LbTextDraw(pos_x, pos_y, goptn->label);
           }
           goptn++;
           pos_y += lnheight;
@@ -819,14 +819,14 @@ void gui_draw_box(struct GuiBox *gbox)
     } else
     {
         RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
-        LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[12][0][0]);
+        LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[12][0][0]);
         if (RendererGetDrawFlags() & Lb_SPRITE_OUTLINE)
         {
-            LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[2][0][0]);
+            LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[2][0][0]);
         } else
         {
             RendererToggleDrawFlags(Lb_SPRITE_OUTLINE);
-            LbDrawBox(gbox->pos_x/pixel_size, gbox->pos_y/pixel_size, gbox->width/pixel_size, gbox->height/pixel_size, colours[2][0][0]);
+            LbDrawBox(gbox->pos_x, gbox->pos_y, gbox->width, gbox->height, colours[2][0][0]);
             RendererToggleDrawFlags(Lb_SPRITE_OUTLINE);
         }
         RendererToggleDrawFlags(Lb_SPRITE_TRANSPAR4);
@@ -847,7 +847,7 @@ void gui_draw_box(struct GuiBox *gbox)
               RendererSetDrawColour(colours[9][9][9]);
             if (RendererCanDraw())
             {
-              LbTextDraw(pos_x/pixel_size, pos_y/pixel_size, goptn->label);
+              LbTextDraw(pos_x, pos_y, goptn->label);
             }
             goptn++;
             pos_y += lnheight;

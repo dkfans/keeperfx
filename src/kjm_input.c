@@ -318,7 +318,7 @@ TbBool poll_inputs(void)
  */
 int32_t GetMouseX(void)
 {
-    return lbDisplay.MMouseX * pixel_size;
+    return lbDisplay.MMouseX;
 }
 
 /**
@@ -326,7 +326,7 @@ int32_t GetMouseX(void)
  */
 int32_t GetMouseY(void)
 {
-    return lbDisplay.MMouseY * pixel_size;
+    return lbDisplay.MMouseY;
 }
 
 short is_mouse_pressed_lrbutton(void)
@@ -409,15 +409,15 @@ void update_right_button_released(void)
 void update_left_button_clicked(void)
 {
   left_button_clicked = lbDisplay.LeftButton;
-  left_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  left_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  left_button_clicked_x = lbDisplay.MouseX;
+  left_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_right_button_clicked(void)
 {
   right_button_clicked = lbDisplay.RightButton;
-  right_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  right_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  right_button_clicked_x = lbDisplay.MouseX;
+  right_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_wheel_scrolled(void)
@@ -746,7 +746,7 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
     LbTextSetFont(font);
     clear_key_pressed(lbInkey);
 
-    if (pixel_size * LbTextStringWidth(message) >= max_width)
+    if (LbTextStringWidth(message) >= max_width)
         return false;
 
     char text_input[64];
@@ -769,7 +769,7 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
             message[chpos] = '\0';
 
             // Enforce max_width even when multiple characters arrive in one frame.
-            if (pixel_size * LbTextStringWidth(message) >= max_width) {
+            if (LbTextStringWidth(message) >= max_width) {
                 chpos -= seq_len;
                 message[chpos] = '\0';
                 break;

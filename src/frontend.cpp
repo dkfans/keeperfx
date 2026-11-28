@@ -813,7 +813,7 @@ TbBool get_button_area_input(struct GuiButton *gbtn, int modifiers)
     if (LbLocTextStringSize(str) < abs(gbtn->maxval))
     {
         char insert_text[64] = "";
-        if (add_input_text_to_message(insert_text, sizeof(insert_text), winfont, gbtn->width * pixel_size))
+        if (add_input_text_to_message(insert_text, sizeof(insert_text), winfont, gbtn->width))
         {
             if (insert_text[0] != '\0')
             {
@@ -1171,10 +1171,10 @@ void draw_slider64k(long scr_x, long scr_y, int units_per_px, long width)
         cur_x += spr->SWidth*units_per_px/16;
     }
     cur_x = end_x;
-    LbSpriteDrawResized(cur_x/pixel_size, cur_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(cur_x, cur_y, units_per_px, spr);
     cur_x += spr->SWidth*units_per_px/16;
     spr = get_button_sprite(GBS_borders_bar_std_r);
-    LbSpriteDrawResized(cur_x/pixel_size, cur_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(cur_x, cur_y, units_per_px, spr);
 }
 
 void gui_area_slider(struct GuiButton *gbtn)
@@ -1235,8 +1235,8 @@ void frontend_draw_slider(struct GuiButton *gbtn)
     const auto knob_sprite = (gbtn->button_state_left_pressed != 0) ?
         get_frontend_sprite(GFS_slider_indicator_act) : get_frontend_sprite(GFS_slider_indicator_std);
     LbSpriteDrawResized(
-        (gbtn->scr_pos_x + knob_position + (24 * scale)) / pixel_size,
-        (gbtn->scr_pos_y + (3 * scale)) / pixel_size,
+        (gbtn->scr_pos_x + knob_position + (24 * scale)),
+        (gbtn->scr_pos_y + (3 * scale)),
         fs_units_per_px,
         knob_sprite
     );
@@ -1269,7 +1269,7 @@ void frontend_draw_small_slider(struct GuiButton *gbtn)
     } else {
         spr = get_frontend_sprite(GFS_slider_indicator_std);
     }
-    LbSpriteDrawResized((gbtn->scr_pos_x + val + 24*fs_units_per_px/16) / pixel_size, (gbtn->scr_pos_y + 3*fs_units_per_px/16) / pixel_size, fs_units_per_px, spr);
+    LbSpriteDrawResized((gbtn->scr_pos_x + val + 24*fs_units_per_px/16), (gbtn->scr_pos_y + 3*fs_units_per_px/16), fs_units_per_px, spr);
 }
 
 void gui_area_text(struct GuiButton *gbtn)
@@ -1532,7 +1532,7 @@ void draw_scrolling_text_at(long pos_x, long pos_y, long width, long height, str
   // Finally, draw the text
   LbTextDrawResized(0, scrollwnd->start_y, tx_units_per_px, text);
   // And restore default drawing options
-  LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenHeight/pixel_size, MyScreenWidth/pixel_size);
+  LbTextSetWindow(0, 0, MyScreenHeight, MyScreenWidth);
   RendererSetDrawFlags(flg_mem);
 }
 
@@ -2207,9 +2207,9 @@ long compute_menu_position_x(long desired_pos,int menu_width, int units_per_px)
       pos = MyScreenWidth - scaled_width;
       break;
   default: // Desired position have direct coordinates
-      pos = ((desired_pos*(long)units_per_pixel)>>4)*((long)pixel_size);
-      if (pos+scaled_width > RendererPhysicalWidth()*((long)pixel_size))
-        pos = RendererPhysicalWidth()*((long)pixel_size)-scaled_width;
+      pos = ((desired_pos*(long)units_per_pixel)>>4);
+      if (pos+scaled_width > RendererPhysicalWidth())
+        pos = RendererPhysicalWidth()-scaled_width;
 /* Helps not to touch left panel - disabling, as needs additional conditions
       if (pos < status_panel_width)
         pos = status_panel_width;
@@ -2256,9 +2256,9 @@ long compute_menu_position_y(long desired_pos,int menu_height, int units_per_px)
         pos = MyScreenHeight - scaled_height;
         break;
     default: // Desired position have direct coordinates
-        pos = ((desired_pos*((long)units_per_pixel))>>4)*((long)pixel_size);
-        if (pos+scaled_height > lbDisplay.PhysicalScreenHeight*((long)pixel_size))
-          pos = lbDisplay.PhysicalScreenHeight*((long)pixel_size)-scaled_height;
+        pos = ((desired_pos*((long)units_per_pixel))>>4);
+        if (pos+scaled_height > lbDisplay.PhysicalScreenHeight)
+          pos = lbDisplay.PhysicalScreenHeight-scaled_height;
         break;
     }
     // Clipping position Y
@@ -3435,7 +3435,7 @@ void draw_gui(void)
     unsigned int flg_mem;
     LbTextSetFont(winfont);
     flg_mem = RendererGetDrawFlags();
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
     update_fade_active_menus();
     draw_active_menus_buttons();
     if (game.flash_button_index != 0)
@@ -3457,11 +3457,11 @@ void draw_debug_messages() {
     LbTextSetFont(frontend_font[0]);
     LbTextSetWindow(0, 0, 640, 200);
     RendererSetDrawFlags(0);
-    const int x = 8 / pixel_size;
-    int y = 8 / pixel_size;
+    const int x = 8;
+    int y = 8;
     for (auto message = debug_messages_head; message != nullptr; ) {
         LbTextDraw(x, y, message->text);
-        y += 32 / pixel_size;
+        y += 32;
         const auto next = message->next;
         free(message);
         message = next;

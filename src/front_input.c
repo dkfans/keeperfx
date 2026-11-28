@@ -1096,7 +1096,7 @@ static TbBool get_level_lost_inputs(void)
         // Position on the parchment map on which we're doing action
         int32_t map_x;
         int32_t map_y;
-        TbBool map_valid = point_to_overhead_map(camera, mouse_x / pixel_size, mouse_y / pixel_size, &map_x, &map_y);
+        TbBool map_valid = point_to_overhead_map(camera, mouse_x, mouse_y, &map_x, &map_y);
         if (is_game_key_pressed(Gkey_SwitchToMap, true, false))
         {
             zoom_from_parchment_map();
@@ -2166,7 +2166,7 @@ static short get_map_action_inputs(void)
     // Get map coordinates from mouse position on parchment screen
     int32_t map_x;
     int32_t map_y;
-    TbBool map_valid = point_to_overhead_map(camera, mouse_x / pixel_size, mouse_y / pixel_size, &map_x, &map_y);
+    TbBool map_valid = point_to_overhead_map(camera, mouse_x, mouse_y, &map_x, &map_y);
     if  (map_valid)
     {
         MapSubtlCoord stl_x = coord_subtile(map_x);
@@ -2465,8 +2465,8 @@ static TbBool get_player_coords_and_context(struct Coord3d *pos, unsigned char *
   TbBool cursor_locked = local_cursor_is_locked();
   TbBool hand_is_empty = (get_local_user_state_prediction()->num_things_in_hand == 0);
   if ((pointer_x < 0) || (pointer_y < 0)
-   || (pointer_x >= local_state.engine_window_width/pixel_size)
-   || (pointer_y >= local_state.engine_window_height/pixel_size))
+   || (pointer_x >= local_state.engine_window_width)
+   || (pointer_y >= local_state.engine_window_height))
       return false;
   if (top_pointed_at_x <= game.map_subtiles_x)
     x = top_pointed_at_x;
@@ -2666,7 +2666,7 @@ static TbBool get_observer_camera_click_inputs(void)
         if (get_local_view_type() == PVT_MapScreen && left_button_released) {
             int32_t map_x;
             int32_t map_y;
-            if (point_to_overhead_map(get_local_active_camera(), GetMouseX() / pixel_size, GetMouseY() / pixel_size, &map_x, &map_y)) {
+            if (point_to_overhead_map(get_local_active_camera(), GetMouseX(), GetMouseY(), &map_x, &map_y)) {
                 detach_observer_camera();
                 observer_camera_jump(coord_subtile(map_x), coord_subtile(map_y));
             }
@@ -2796,7 +2796,7 @@ static void get_creature_control_nonaction_inputs(void)
     {
         if (!cheat_menu_active && !a_menu_window_is_active())
         {
-            LbMouseSetPositionInitial((MyScreenWidth / pixel_size) >> 1, (MyScreenHeight / pixel_size) >> 1);
+            LbMouseSetPositionInitial((MyScreenWidth) >> 1, (MyScreenHeight) >> 1);
         }
     }
     pckt->pos_x = 0;

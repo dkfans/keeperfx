@@ -58,7 +58,6 @@ TbDisplayStruct lbDisplay;
 // Todo : Replace these with RendererManager calls, and remove them from here.
 unsigned short MyScreenWidth;
 unsigned short MyScreenHeight;
-unsigned short pixel_size;
 unsigned short pixels_per_block;
 unsigned short units_per_pixel;
 

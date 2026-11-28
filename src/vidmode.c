@@ -481,20 +481,9 @@ void init_colours(void)
 
 TbBool update_screen_mode_data(long width, long height)
 {
-  // if ((width >= 640) && (height >= 400))
-  // {
-    pixel_size = 1;
-    /*
-  } else
-  {
-    pixel_size = 2;
-  }
-  */
-  long psize = pixel_size;
-
-  MyScreenWidth = width * psize;
-  MyScreenHeight = height * psize;
-  pixels_per_block = 16 * psize;
+  MyScreenWidth = width;
+  MyScreenHeight = height;
+  pixels_per_block = 16;
 
 
   // Adjust scaling factor (units per pixel) based on window resolution compared to the original DK resolutions
@@ -525,8 +514,8 @@ TbBool update_screen_mode_data(long width, long height)
 
   LbMouseChangeMoveRatio(base_mouse_sensitivity, base_mouse_sensitivity);
   LbMouseSetPointerHotspot(0, 0);
-  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
-  LbTextSetWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth, MyScreenHeight);
+  LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
   LbMouseSetup(NULL);
   return true;
 }
