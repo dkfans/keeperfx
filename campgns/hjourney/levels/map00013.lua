@@ -115,7 +115,7 @@ end
 function BeamUpUnits()
 	local creatures = GetCreatures()
 	for index, creature in ipairs(creatures) do
-		if (creature.owner.playerId == 0) then
+		if (creature.owner.playerId == 0 and creature.model ~= "CAT") then
 			if creature:isValid() then
                 local trigger = RegisterTimerEvent(RemoveUnit, math.random(1, 50), false)
                 trigger.triggerData.creature = creature

@@ -150,15 +150,17 @@ function SetupTriggers()
 
 	-- Initialize the gold counter to 0
 	Game.RedGoldAcquired = 0
+	-- The revenge party always at least has the Horny, and caps out at 30 units
+	Game.RevengePartySize = 1
 
 	DeclareWaves()
 	RedGoldThresholds()
 
 	-- Creates a party that's empty for now, and gets filled with all creatures the player didn't stop. Spawn it when keeper is dead
 	CreateParty("FinalRevengeParty")
+	AddToParty("FinalRevengeParty", "HORNY", 10, 5000, "ATTACK_ENEMIES", 0)
 	RegisterOnConditionEvent(function ()
 		RegisterTimerEvent(function ()
-			AddToParty("FinalRevengeParty", "HORNY", 10, 5000, "ATTACK_ENEMIES", 0)
 			HelperFunctions.LordApproachesMessage()
 			AddPartyToLevel("PLAYER_GOOD", "FinalRevengeParty", -3)
 		end, 200, false)
@@ -450,8 +452,13 @@ function BeamUpUnits()
 						goto continue
 					end
 
-					-- Save this creature for a later party and add the gold to the total
-					AddToParty("FinalRevengeParty", creature.model, creature.level, 0, "ATTACK_ENEMIES", 0)
+					-- Save the creature to the revenge party, unless it's already full
+					if (Game.RevengePartySize < 30) then
+						AddToParty("FinalRevengeParty", creature.model, creature.level, 0, "ATTACK_ENEMIES", 0)	
+						Game.RevengePartySize = Game.RevengePartySize + 1
+					end
+
+					-- Add the gold to the total and delete the unit
 					Game.RedGoldAcquired = Game.RedGoldAcquired + creature.gold_held
 					creature.gold_held = 0
 					CreateEffect("EFFECT_SPANGLE_WHITE", creature.pos, 100)

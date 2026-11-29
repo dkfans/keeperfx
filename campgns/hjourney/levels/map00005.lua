@@ -249,6 +249,13 @@ function SetupTriggers()
 	RegisterOnConditionEvent(function ()
 		-- Add a horny to the last party and spawn it when the heart gets hurt
 		local partyName = Game.LastOnyxWaveSpawned
+
+		-- Prevents errors if the player defeats the enemy without a party having been spawned
+ 		if (partyName == "") then
+ 			partyName = "FinalOnyxWave"
+ 			CreateParty(partyName)
+ 		end
+
 		AddToParty(partyName, "HORNY", 8, 1000, "ATTACK_ENEMIES", 0)
 		AddPartyToLevel("PLAYER6", partyName, -3)
 		HelperFunctions.LordApproachesMessage()

@@ -107,11 +107,10 @@ function Setup()
     end, 10, true)
 end
 
--- Removes the patrolling creatures and adds up their gold
 function BeamUpUnits()
 	local creatures = GetCreatures()
 	for index, creature in ipairs(creatures) do
-		if (creature.owner.playerId == 3 or creature.owner.playerId == 0) then
+		if ((creature.owner.playerId == 3 or creature.owner.playerId == 0) and creature.model ~= "CAT") then
 			if creature:isValid() then
                 local trigger = RegisterTimerEvent(RemoveUnit, math.random(1, 50), false)
                 trigger.triggerData.creature = creature
