@@ -398,24 +398,42 @@ SubtlCodedCoords process_dig_shot_hit_wall(struct Thing *thing, long blocked_fla
     return result;
 }
 
-struct Thing *create_shot_hit_effect(struct Coord3d *effpos, long effowner, EffectOrEffElModel eff_kind, long snd_idx, long snd_range, ThingIndex parent_idx)
+static void create_shot_hit_effect(struct Thing *shotng, const struct ShotHitConfig *hit)
 {
-    struct Thing* efftng = INVALID_THING;
-    if (eff_kind != 0) {
-        efftng = create_used_effect_or_element(effpos, eff_kind, effowner, parent_idx);
-        TRACE_THING(efftng);
+    if (hit->effect_model == 0) {
+        return;
     }
-    if (snd_idx > 0)
-    {
-        if (!thing_is_invalid(efftng))
-        {
-            long i = snd_idx;
-            if (snd_range > 1)
-                i += SOUND_RANDOM(snd_range);
-            thing_play_sample(efftng, i, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
+    struct Thing *efftng = create_used_effect_or_element(&shotng->mappos, hit->effect_model, shotng->owner, shotng->index);
+    TRACE_THING(efftng);
+    if (thing_is_invalid(efftng)) {
+        return;
+    }
+    efftng->shot_effect.hit_type = get_shot_model_stats(shotng->model)->area_hit_type;
+    efftng->shot_effect.parent_class_id = TCls_Shot;
+    efftng->shot_effect.parent_model = shotng->model;
+    if (hit->sndsample_idx > 0) {
+        long smpl_idx = hit->sndsample_idx;
+        if (hit->sndsample_range > 1) {
+            smpl_idx += SOUND_RANDOM(hit->sndsample_range);
         }
+        thing_play_sample(efftng, smpl_idx, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
     }
-    return efftng;
+}
+
+static TbBool shot_hit_solid_at(struct Thing *shotng, struct Coord3d *pos, long blocked_flags, TbBool destroy_shot, uint32_t pierce_flag)
+{
+    if (destroy_shot) {
+        return detonate_shot(shotng, true);
+    }
+    if (flag_is_set(get_shot_model_stats(shotng->model)->model_flags, pierce_flag)) {
+        return false;
+    }
+    if (shotng->bounce_angle <= 0) {
+        slide_thing_against_wall_at(shotng, pos, blocked_flags);
+    } else {
+        bounce_thing_off_wall_at(shotng, pos, blocked_flags);
+    }
+    return false;
 }
 
 short lua_process_shot_hit(struct Thing *shotng, struct Thing *target, MapSubtlCoord next_stl_x, MapSubtlCoord next_stl_y, struct ShotConfigStats *shotst)
@@ -449,15 +467,11 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
     long i;
     SYNCDBG(8,"Starting for %s index %d",thing_model_name(shotng),(int)shotng->index);
 
-    struct Thing* efftng = INVALID_THING;
     TbBool destroy_shot = 0;
     struct ShotConfigStats* shotst = get_shot_model_stats(shotng->model);
     long blocked_flags = get_thing_blocked_flags_at(shotng, pos);
     TbBool digging = (shotst->model_flags & ShMF_Digging);
     HitPoints old_health = 0;
-    EffectOrEffElModel eff_kind;
-    short smpl_idx;
-    unsigned char range;
     struct SlabMap* slb;
     MapSubtlCoord hit_stl_x, hit_stl_y;
     if (digging)
@@ -563,7 +577,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
         long cube_id = get_top_cube_at(pos->x.stl.num, pos->y.stl.num, NULL);
         if (!thing_is_invalid(doortng))
         {
-            efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, shotst->hit_door.effect_model, shotst->hit_door.sndsample_idx, shotst->hit_door.sndsample_range, shotng->index);
+            create_shot_hit_effect(shotng, &shotst->hit_door);
             if (!shotst->hit_door.withstand)
               destroy_shot = 1;
             i = calculate_shot_real_damage_to_door(doortng, shotng);
@@ -572,33 +586,27 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
         } else
         if (cube_is_water(cube_id))
         {
-            efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, shotst->hit_water.effect_model, shotst->hit_water.sndsample_idx, shotst->hit_water.sndsample_range, shotng->index);
+            create_shot_hit_effect(shotng, &shotst->hit_water);
             if (!shotst->hit_water.withstand) {
                 destroy_shot = 1;
             }
         } else
         if (cube_is_lava(cube_id))
         {
-            efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, shotst->hit_lava.effect_model, shotst->hit_lava.sndsample_idx, shotst->hit_lava.sndsample_range, shotng->index);
+            create_shot_hit_effect(shotng, &shotst->hit_lava);
             if (!shotst->hit_lava.withstand) {
                 destroy_shot = 1;
             }
         } else
         {
-            eff_kind = shotst->hit_generic.effect_model;
-            smpl_idx = shotst->hit_generic.sndsample_idx;
-            range = shotst->hit_generic.sndsample_range;
-            if (digging)
-            {
+            const struct ShotHitConfig *hit = &shotst->hit_generic;
+            if (digging) {
                 slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
-                if ((old_health > slb->health) || (slb->kind == SlbT_GEMS))
-                {
-                    smpl_idx = shotst->dig.sndsample_idx;
-                    range = shotst->dig.sndsample_range;
-                    eff_kind = shotst->dig.effect_model;
+                if ((old_health > slb->health) || (slb->kind == SlbT_GEMS)) {
+                    hit = &shotst->dig;
                 }
             }
-            efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, eff_kind, smpl_idx, range, shotng->index);
+            create_shot_hit_effect(shotng, hit);
             if (!shotst->hit_generic.withstand) {
                 destroy_shot = 1;
             }
@@ -623,7 +631,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             }
             if (!thing_is_invalid(doortng))
             {
-                efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, shotst->hit_door.effect_model, shotst->hit_door.sndsample_idx, shotst->hit_door.sndsample_range, shotng->index);
+                create_shot_hit_effect(shotng, &shotst->hit_door);
                 if (!shotst->hit_door.withstand)
                     destroy_shot = 1;
                 i = calculate_shot_real_damage_to_door(doortng, shotng);
@@ -631,20 +639,14 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
                 reveal_secret_door_to_player(doortng,shotng->owner);
             } else
             {
-                eff_kind = shotst->hit_generic.effect_model;
-                smpl_idx = shotst->hit_generic.sndsample_idx;
-                range = shotst->hit_generic.sndsample_range;
-                if (digging)
-                {
+                const struct ShotHitConfig *hit = &shotst->hit_generic;
+                if (digging) {
                     slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
-                    if ((old_health > slb->health) || (slb->kind == SlbT_GEMS))
-                    {
-                        smpl_idx = shotst->dig.sndsample_idx;
-                        range = shotst->dig.sndsample_range;
-                        eff_kind = shotst->dig.effect_model;
+                    if ((old_health > slb->health) || (slb->kind == SlbT_GEMS)) {
+                        hit = &shotst->dig;
                     }
                 }
-                efftng = create_shot_hit_effect(&shotng->mappos, shotng->owner, eff_kind, smpl_idx, range, shotng->index);
+                create_shot_hit_effect(shotng, hit);
 
                 if (!shotst->hit_generic.withstand) {
                     destroy_shot = 1;
@@ -652,27 +654,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             }
         }
     }
-    if (!thing_is_invalid(efftng)) {
-        efftng->shot_effect.hit_type = shotst->area_hit_type;
-        efftng->shot_effect.parent_class_id = TCls_Shot;
-        efftng->shot_effect.parent_model = shotng->model;
-    }
-    if ( destroy_shot )
-    {
-        return detonate_shot(shotng, true);
-    }
-    if (!flag_is_set(shotst->model_flags,ShMF_WallPierce))
-    {
-        if (shotng->bounce_angle <= 0)
-        {
-            slide_thing_against_wall_at(shotng, pos, blocked_flags);
-        }
-        else
-        {
-            bounce_thing_off_wall_at(shotng, pos, blocked_flags);
-        }
-    }
-    return false;
+    return shot_hit_solid_at(shotng, pos, blocked_flags, destroy_shot, ShMF_WallPierce);
 }
 
 /**
@@ -689,7 +671,6 @@ long shot_hit_door_at(struct Thing *shotng, struct Coord3d *pos)
     SYNCDBG(18,"Starting for %s index %d",thing_model_name(shotng),(int)shotng->index);
     TbBool shot_explodes = false;
     struct ShotConfigStats* shotst = get_shot_model_stats(shotng->model);
-    struct Thing* efftng = INVALID_THING;
     long blocked_flags = get_thing_blocked_flags_at(shotng, pos);
     if (blocked_flags != 0)
     {
@@ -702,54 +683,19 @@ long shot_hit_door_at(struct Thing *shotng, struct Coord3d *pos)
             {
                 return lua_ret_val != 0;
             }
-            // If the shot hit is supposed to create effect thing
-            if (shotst->hit_door.effect_model != 0)
-            {
-                efftng = create_used_effect_or_element(&shotng->mappos, shotst->hit_door.effect_model, shotng->owner, shotng->index);
-            }
-            // If the shot hit is supposed to create sound
-            int n = shotst->hit_door.sndsample_idx;
-            int i;
-            if (n > 0)
-            {
-                if (!thing_is_invalid(efftng))
-                {
-                    i = shotst->hit_door.sndsample_range;
-                    thing_play_sample(efftng, n + SOUND_RANDOM(i), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
-                }
-            }
+            create_shot_hit_effect(shotng, &shotst->hit_door);
             // Shall the shot be destroyed on impact
             if (!shotst->hit_door.withstand)
             {
                 shot_explodes = true;
             }
             // Apply damage to the door
-            i = calculate_shot_real_damage_to_door(doortng, shotng);
-            apply_damage_to_thing(doortng, i, -1);
+            HitPoints damage = calculate_shot_real_damage_to_door(doortng, shotng);
+            apply_damage_to_thing(doortng, damage, -1);
             reveal_secret_door_to_player(doortng,shotng->owner);
       }
     }
-    if (!thing_is_invalid(efftng)) {
-        efftng->shot_effect.hit_type = shotst->area_hit_type;
-        efftng->shot_effect.parent_class_id = TCls_Shot;
-        efftng->shot_effect.parent_model = shotng->model;
-    }
-    if ( shot_explodes )
-    {
-        return detonate_shot(shotng, true);
-    }
-    if (!(shotst->model_flags & ShMF_Penetrating))
-    {
-        if (shotng->bounce_angle <= 0)
-        {
-            slide_thing_against_wall_at(shotng, pos, blocked_flags);
-        }
-        else
-        {
-            bounce_thing_off_wall_at(shotng, pos, blocked_flags);
-        }
-    }
-    return false;
+    return shot_hit_solid_at(shotng, pos, blocked_flags, shot_explodes, ShMF_Penetrating);
 }
 
 TbBool apply_shot_experience(struct Thing *shooter, long exp_factor, CrtrExpLevel exp_level, long shot_model)
@@ -834,6 +780,15 @@ static TbBool shot_hit_type_allows_damage(const struct Thing *shotng, const stru
     return thing_is_shootable(target, shotng->owner, hit_type_to_hit_targets(shotng->shot.hit_type));
 }
 
+static TbBool shot_hit_barrier_at(struct Thing *shotng, const struct Thing *barrier, struct Coord3d *pos)
+{
+    long blocked_flags = SlbBloF_None;
+    if (barrier_blocks(barrier, TCF_BlockShots)) {
+        blocked_flags = get_thing_blocked_flags_by_barrier_at(shotng, barrier, pos);
+    }
+    return shot_hit_solid_at(shotng, pos, blocked_flags, !get_shot_model_stats(shotng->model)->hit_generic.withstand, ShMF_WallPierce);
+}
+
 static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struct Coord3d* pos)
 {
     struct ShotConfigStats* shotst = get_shot_model_stats(shotng->model);
@@ -850,8 +805,9 @@ static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struc
     if (shotng->parent_idx != shotng->index) {
         shootertng = thing_get(shotng->parent_idx);
     }
+    TbBool hits_barrier = barrier_blocks(target, TCF_BlockShots);
     int i = shotst->hit_generic.sndsample_idx;
-    if (i > 0) {
+    if ((i > 0) && !hits_barrier) {
         thing_play_sample(target, i, NORMAL_PITCH, 0, 3, 0, 3, FULL_LOUDNESS);
     }
     HitPoints damage_done = 0;
@@ -870,7 +826,11 @@ static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struc
             }
         }
     }
-    create_relevant_effect_for_shot_hitting_thing(shotng, target);
+    if (hits_barrier) {
+        create_shot_hit_effect(shotng, &shotst->hit_generic);
+    } else {
+        create_relevant_effect_for_shot_hitting_thing(shotng, target);
+    }
     if (target->health < 0)
     {
         struct TrapConfigStats* trapst = get_trap_model_stats(target->model);
@@ -892,6 +852,9 @@ static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struc
             }
             process_trap_charge(target);
         }
+    }
+    if (hits_barrier) {
+        return shot_hit_barrier_at(shotng, target, pos);
     }
     if (shotst->destroy_on_first_hit) {
         delete_thing_structure(shotng, 0);
@@ -915,6 +878,7 @@ static TbBool shot_hit_object_at(struct Thing *shotng, struct Thing *target, str
         return false;
     }
     struct Thing* shootertng = get_parent_thing(shotng);
+    TbBool hits_barrier = barrier_blocks(target, TCF_BlockShots);
     if (thing_is_dungeon_heart(target))
     {
         if (shotst->hit_heart.effect_model != 0)
@@ -933,6 +897,9 @@ static TbBool shot_hit_object_at(struct Thing *shotng, struct Thing *target, str
                 controller_rumble(50);
             }
         }
+    } else
+    if (hits_barrier) {
+        create_shot_hit_effect(shotng, &shotst->hit_generic);
     } else
     {
         int i = shotst->hit_generic.sndsample_idx;
@@ -955,9 +922,14 @@ static TbBool shot_hit_object_at(struct Thing *shotng, struct Thing *target, str
             }
         }
     }
-    create_relevant_effect_for_shot_hitting_thing(shotng, target);
+    if (!hits_barrier) {
+        create_relevant_effect_for_shot_hitting_thing(shotng, target);
+    }
     if (target->health < 0) {
         shot_kill_object(shotng, target);
+    }
+    if (hits_barrier) {
+        return shot_hit_barrier_at(shotng, target, pos);
     }
     if (shotst->area_range != 0)
     {
@@ -1015,8 +987,7 @@ void create_relevant_effect_for_shot_hitting_thing(struct Thing *shotng, struct 
             }
         }
     }
-    if (target->class_id == TCls_Trap)
-    {
+    if ((target->class_id == TCls_Trap) || (thing_is_object(target) && !thing_is_dungeon_heart(target))) {
         // TODO for a later PR: introduces trap/object hit, for now it uses the on hit creature sound and effect.
         thing_play_sample(target, shotst->hit_creature.sndsample_idx, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
         if (shotst->hit_creature.effect_model != 0) {

@@ -982,6 +982,33 @@ struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Co
     return barrier;
 }
 
+long get_thing_blocked_flags_by_barrier_at(const struct Thing *thing, const struct Thing *barrier, const struct Coord3d *pos)
+{
+    if (thing_on_thing_at(thing, &thing->mappos, barrier)) {
+        return SlbBloF_None;
+    }
+    struct Coord3d pos_x = thing->mappos;
+    pos_x.x.val = pos->x.val;
+    struct Coord3d pos_y = thing->mappos;
+    pos_y.y.val = pos->y.val;
+    struct Coord3d pos_z = thing->mappos;
+    pos_z.z.val = pos->z.val;
+    long blocked_flags = SlbBloF_None;
+    if (thing_on_thing_at(thing, &pos_x, barrier)) {
+        blocked_flags |= SlbBloF_WalledX;
+    }
+    if (thing_on_thing_at(thing, &pos_y, barrier)) {
+        blocked_flags |= SlbBloF_WalledY;
+    }
+    if (thing_on_thing_at(thing, &pos_z, barrier)) {
+        blocked_flags |= SlbBloF_WalledZ;
+    }
+    if (blocked_flags == SlbBloF_None) {
+        blocked_flags = SlbBloF_WalledX | SlbBloF_WalledY;
+    }
+    return blocked_flags;
+}
+
 long thing_in_wall_at(const struct Thing *thing, const struct Coord3d *pos)
 {
     int radius = thing_collision_radius(thing);
