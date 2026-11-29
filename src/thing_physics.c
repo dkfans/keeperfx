@@ -692,6 +692,37 @@ TbBool creature_can_pass_through_wall_at(const struct Thing *creatng, const stru
     return false;
 }
 
+static TbBool blocked_moving_along(const struct Thing *thing, const struct Coord3d *pos, int32_t axes, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle)
+{
+    struct Coord3d probe_pos = thing->mappos;
+    if (flag_is_set(axes, SlbBloF_WalledX)) {
+        probe_pos.x.val = pos->x.val;
+    }
+    if (flag_is_set(axes, SlbBloF_WalledY)) {
+        probe_pos.y.val = pos->y.val;
+    }
+    if (flag_is_set(axes, SlbBloF_WalledZ)) {
+        probe_pos.z.val = pos->z.val;
+    }
+    return blocked_at(thing, &probe_pos, obstacle);
+}
+
+int32_t get_blocked_flags_at(const struct Thing *thing, const struct Coord3d *pos, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle)
+{
+    const int32_t all_axes = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
+    int32_t blocked_flags = SlbBloF_None;
+    for (int32_t axis = SlbBloF_WalledX; axis <= SlbBloF_WalledZ; axis <<= 1) {
+        if (blocked_moving_along(thing, pos, axis, blocked_at, obstacle)) {
+            blocked_flags |= axis;
+        }
+    }
+    TbBool blocked_on_one_axis_at_most = ((blocked_flags & (blocked_flags - 1)) == 0);
+    if (blocked_on_one_axis_at_most && blocked_moving_along(thing, pos, all_axes & ~blocked_flags, blocked_at, obstacle)) {
+        return all_axes;
+    }
+    return blocked_flags;
+}
+
 struct SubtileArea {
     MapSubtlCoord x_beg;
     MapSubtlCoord y_beg;
@@ -903,12 +934,9 @@ TbBool creature_in_barrier_at(const struct Thing *creatng, const struct Coord3d 
     return !thing_is_invalid(find_barrier_covering_area(&area, barrier_blocks_creature, (void *)pos));
 }
 
-static TbBool barrier_blocks_creature_at(const struct Thing *creatng, MapCoord pos_x, MapCoord pos_y)
+static TbBool barrier_blocks_creature_at(const struct Thing *creatng, const struct Coord3d *pos, const struct Thing *barrier)
 {
-    struct Coord3d pos = creatng->mappos;
-    pos.x.val = pos_x;
-    pos.y.val = pos_y;
-    return !thing_is_invalid(get_barrier_blocking_creature_at(creatng, &pos));
+    return !thing_is_invalid(get_barrier_blocking_creature_at(creatng, pos));
 }
 
 static void sidestep_barrier_at(const struct Thing *creatng, const struct Thing *barrier, struct Coord3d *pos, struct Coord3d wanted_pos, TbBool sidestep_y, int32_t step)
@@ -936,11 +964,11 @@ static void sidestep_barrier_at(const struct Thing *creatng, const struct Thing 
     for (int n = 0; n < 2; n++) {
         int32_t clear_side = clear_sides[(nearest_side + n) % 2];
         *wanted_axis = clear_side;
-        if (barrier_blocks_creature_at(creatng, wanted_pos.x.val, wanted_pos.y.val)) {
+        if (barrier_blocks_creature_at(creatng, &wanted_pos, barrier)) {
             continue;
         }
         *axis = creature_axis + clamp(clear_side - creature_axis, -step, step);
-        if (!barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
+        if (!barrier_blocks_creature_at(creatng, pos, barrier)) {
             return;
         }
         *axis = unchanged_axis;
@@ -955,14 +983,9 @@ struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Co
     }
     int32_t step_x = abs(pos->x.val - creatng->mappos.x.val);
     int32_t step_y = abs(pos->y.val - creatng->mappos.y.val);
-    int32_t blocked_flags = SlbBloF_None;
-    if (barrier_blocks_creature_at(creatng, pos->x.val, creatng->mappos.y.val)) {
-        blocked_flags |= SlbBloF_WalledX;
-    }
-    if (barrier_blocks_creature_at(creatng, creatng->mappos.x.val, pos->y.val)) {
-        blocked_flags |= SlbBloF_WalledY;
-    }
-    if (blocked_flags == SlbBloF_None) {
+    int32_t blocked_flags = get_blocked_flags_at(creatng, pos, barrier_blocks_creature_at, barrier);
+    TbBool blocked_only_diagonally = (blocked_flags == (SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ));
+    if (blocked_only_diagonally) {
         blocked_flags = SlbBloF_WalledY;
         if (step_y > step_x) {
             blocked_flags = SlbBloF_WalledX;
@@ -975,38 +998,11 @@ struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Co
     } else if ((blocked_flags == SlbBloF_WalledY) && (step_x < step_y)) {
         sidestep_barrier_at(creatng, barrier, pos, wanted_pos, false, step_y);
     }
-    if (barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
+    if (barrier_blocks_creature_at(creatng, pos, barrier)) {
         pos->x.val = creatng->mappos.x.val;
         pos->y.val = creatng->mappos.y.val;
     }
     return barrier;
-}
-
-long get_thing_blocked_flags_by_barrier_at(const struct Thing *thing, const struct Thing *barrier, const struct Coord3d *pos)
-{
-    if (thing_on_thing_at(thing, &thing->mappos, barrier)) {
-        return SlbBloF_None;
-    }
-    struct Coord3d pos_x = thing->mappos;
-    pos_x.x.val = pos->x.val;
-    struct Coord3d pos_y = thing->mappos;
-    pos_y.y.val = pos->y.val;
-    struct Coord3d pos_z = thing->mappos;
-    pos_z.z.val = pos->z.val;
-    long blocked_flags = SlbBloF_None;
-    if (thing_on_thing_at(thing, &pos_x, barrier)) {
-        blocked_flags |= SlbBloF_WalledX;
-    }
-    if (thing_on_thing_at(thing, &pos_y, barrier)) {
-        blocked_flags |= SlbBloF_WalledY;
-    }
-    if (thing_on_thing_at(thing, &pos_z, barrier)) {
-        blocked_flags |= SlbBloF_WalledZ;
-    }
-    if (blocked_flags == SlbBloF_None) {
-        blocked_flags = SlbBloF_WalledX | SlbBloF_WalledY;
-    }
-    return blocked_flags;
 }
 
 long thing_in_wall_at(const struct Thing *thing, const struct Coord3d *pos)

@@ -782,11 +782,16 @@ static TbBool shot_hit_type_allows_damage(const struct Thing *shotng, const stru
 
 static TbBool shot_hit_barrier_at(struct Thing *shotng, const struct Thing *barrier, struct Coord3d *pos)
 {
-    long blocked_flags = SlbBloF_None;
-    if (barrier_blocks(barrier, TCF_BlockShots)) {
-        blocked_flags = get_thing_blocked_flags_by_barrier_at(shotng, barrier, pos);
+    struct ShotConfigStats *shotst = get_shot_model_stats(shotng->model);
+    create_shot_hit_effect(shotng, &shotst->hit_generic);
+    int32_t blocked_flags = SlbBloF_None;
+    if (barrier_blocks(barrier, TCF_BlockShots) && !thing_on_thing_at(shotng, &shotng->mappos, barrier)) {
+        blocked_flags = get_blocked_flags_at(shotng, pos, thing_on_thing_at, barrier);
+        if (blocked_flags == SlbBloF_None) {
+            blocked_flags = SlbBloF_WalledX | SlbBloF_WalledY;
+        }
     }
-    return shot_hit_solid_at(shotng, pos, blocked_flags, !get_shot_model_stats(shotng->model)->hit_generic.withstand, ShMF_WallPierce);
+    return shot_hit_solid_at(shotng, pos, blocked_flags, !shotst->hit_generic.withstand, ShMF_WallPierce);
 }
 
 static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struct Coord3d* pos)
@@ -826,9 +831,7 @@ static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struc
             }
         }
     }
-    if (hits_barrier) {
-        create_shot_hit_effect(shotng, &shotst->hit_generic);
-    } else {
+    if (!hits_barrier) {
         create_relevant_effect_for_shot_hitting_thing(shotng, target);
     }
     if (target->health < 0)
@@ -897,11 +900,7 @@ static TbBool shot_hit_object_at(struct Thing *shotng, struct Thing *target, str
                 controller_rumble(50);
             }
         }
-    } else
-    if (hits_barrier) {
-        create_shot_hit_effect(shotng, &shotst->hit_generic);
-    } else
-    {
+    } else if (!hits_barrier) {
         int i = shotst->hit_generic.sndsample_idx;
         if (i > 0) {
             thing_play_sample(target, i, NORMAL_PITCH, 0, 3, 0, 3, FULL_LOUDNESS);

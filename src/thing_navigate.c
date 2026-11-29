@@ -819,57 +819,14 @@ long get_next_gap_creature_can_fit_in_below_point(struct Thing *thing, struct Co
         return lowest_ceiling - 1 - thing->clipbox_size_z;
 }
 
+static TbBool thing_blocked_by_wall_at(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle)
+{
+    return thing_in_wall_at(thing, pos);
+}
+
 long get_thing_blocked_flags_at(struct Thing *thing, struct Coord3d *pos)
 {
-    unsigned short flags = SlbBloF_None;
-    struct Coord3d locpos;
-    locpos.x.val = pos->x.val;
-    locpos.y.val = thing->mappos.y.val;
-    locpos.z.val = thing->mappos.z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledX;
-    locpos.x.val = thing->mappos.x.val;
-    locpos.y.val = pos->y.val;
-    locpos.z.val = thing->mappos.z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledY;
-    locpos.x.val = thing->mappos.x.val;
-    locpos.y.val = thing->mappos.y.val;
-    locpos.z.val = pos->z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledZ;
-    switch ( flags )
-    {
-    case SlbBloF_None:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledX:
-        locpos.x.val = thing->mappos.x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledY:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = thing->mappos.y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledZ:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = thing->mappos.z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    }
-    return flags;
+    return get_blocked_flags_at(thing, pos, thing_blocked_by_wall_at, INVALID_THING);
 }
 
 /**
