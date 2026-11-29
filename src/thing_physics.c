@@ -911,19 +911,38 @@ static TbBool barrier_blocks_creature_at(const struct Thing *creatng, MapCoord p
     return !thing_is_invalid(get_barrier_blocking_creature_at(creatng, &pos));
 }
 
-static void sidestep_barrier_at(const struct Thing *creatng, struct Coord3d *pos, int32_t *axis, int32_t creature_axis, int32_t barrier_axis, int32_t step)
+static void sidestep_barrier_at(const struct Thing *creatng, const struct Thing *barrier, struct Coord3d *pos, struct Coord3d wanted_pos, TbBool sidestep_y, int32_t step)
 {
-    int32_t direction = 1;
-    if (creature_axis < barrier_axis) {
-        direction = -1;
+    struct SubtileArea area = get_subtile_area_around(&barrier->mappos, barrier->solid_size_xy / 2);
+    MapSubtlCoord barrier_beg = area.x_beg;
+    MapSubtlCoord barrier_end = area.x_end;
+    int32_t *axis = &pos->x.val;
+    int32_t *wanted_axis = &wanted_pos.x.val;
+    int32_t creature_axis = creatng->mappos.x.val;
+    if (sidestep_y) {
+        barrier_beg = area.y_beg;
+        barrier_end = area.y_end;
+        axis = &pos->y.val;
+        wanted_axis = &wanted_pos.y.val;
+        creature_axis = creatng->mappos.y.val;
+    }
+    int32_t radius = thing_collision_radius(creatng);
+    int32_t clear_sides[2] = {subtile_coord(barrier_end + 1, 0) + radius, subtile_coord(barrier_beg, 0) - radius};
+    int nearest_side = 0;
+    if (abs(clear_sides[1] - creature_axis) < abs(clear_sides[0] - creature_axis)) {
+        nearest_side = 1;
     }
     int32_t unchanged_axis = *axis;
-    *axis = creature_axis + direction * step;
-    if (!barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
-        return;
-    }
-    *axis = creature_axis - direction * step;
-    if (barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
+    for (int n = 0; n < 2; n++) {
+        int32_t clear_side = clear_sides[(nearest_side + n) % 2];
+        *wanted_axis = clear_side;
+        if (barrier_blocks_creature_at(creatng, wanted_pos.x.val, wanted_pos.y.val)) {
+            continue;
+        }
+        *axis = creature_axis + clamp(clear_side - creature_axis, -step, step);
+        if (!barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
+            return;
+        }
         *axis = unchanged_axis;
     }
 }
@@ -949,11 +968,12 @@ struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Co
             blocked_flags = SlbBloF_WalledX;
         }
     }
+    struct Coord3d wanted_pos = *pos;
     slide_thing_against_wall_at(creatng, pos, blocked_flags);
     if ((blocked_flags == SlbBloF_WalledX) && (step_y < step_x)) {
-        sidestep_barrier_at(creatng, pos, &pos->y.val, creatng->mappos.y.val, barrier->mappos.y.val, step_x);
+        sidestep_barrier_at(creatng, barrier, pos, wanted_pos, true, step_x);
     } else if ((blocked_flags == SlbBloF_WalledY) && (step_x < step_y)) {
-        sidestep_barrier_at(creatng, pos, &pos->x.val, creatng->mappos.x.val, barrier->mappos.x.val, step_y);
+        sidestep_barrier_at(creatng, barrier, pos, wanted_pos, false, step_y);
     }
     if (barrier_blocks_creature_at(creatng, pos->x.val, pos->y.val)) {
         pos->x.val = creatng->mappos.x.val;
