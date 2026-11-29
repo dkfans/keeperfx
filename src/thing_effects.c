@@ -1018,7 +1018,7 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
     }
     TbBool affected = false;
     SYNCDBG(17,"Starting for %s, max damage %d, max blow %d, owner %d",thing_model_name(tngdst),(int)max_damage,(int)blow_strength,(int)owner);
-    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos))
+    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Friendly fire usually causes less damage and at smaller distance
         if ((tngdst->class_id == TCls_Creature) && (tngdst->owner == owner)) {
@@ -1142,7 +1142,7 @@ TbBool explosion_affecting_door(struct Thing *tngsrc, struct Thing *tngdst, cons
         ERRORLOG("%s is trying to damage %s which is not a door",thing_model_name(tngsrc),thing_model_name(tngdst));
         return false;
     }
-    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst))
+    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst) && !barrier_blocks_line_to_thing(&tngsrc->mappos, tngdst, TCF_BlockShots))
     {
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);
         if (distance < max_dist)
@@ -1452,7 +1452,7 @@ TbBool poison_cloud_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, 
     } else {
         return affected;
     }
-    if (line_of_sight_3d(pos, &tngdst->mappos))
+    if (line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Note that gas has no distinction over friendly and enemy fire
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);

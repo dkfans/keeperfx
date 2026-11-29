@@ -828,45 +828,60 @@ static TbBool barrier_blocks_creature(const struct Thing *barrier, void *context
     return barrier_blocks(barrier, TCF_BlockCreatures) && (feet_pos->z.val <= barrier->mappos.z.val + barrier->solid_size_z);
 }
 
-struct SightLine {
-    const struct Thing *viewer;
+struct BarrierLine {
+    struct Coord3d from;
+    struct Coord3d to;
     const struct Thing *target;
+    uint32_t collision_flag;
 };
 
-static TbBool barrier_crosses_sight_line(const struct Thing *barrier, void *context)
+static TbBool pos_in_barrier_hitbox(const struct Thing *barrier, const struct Coord3d *pos)
 {
-    const struct SightLine *line = context;
-    if ((barrier == line->target) || !barrier_blocks(barrier, TCF_BlockSight)) {
+    MapCoordDelta half_size = barrier->solid_size_xy / 2;
+    return (abs(pos->x.val - barrier->mappos.x.val) < half_size) && (abs(pos->y.val - barrier->mappos.y.val) < half_size)
+        && (pos->z.val >= barrier->mappos.z.val) && (pos->z.val <= barrier->mappos.z.val + barrier->solid_size_z);
+}
+
+static TbBool barrier_crosses_line(const struct Thing *barrier, void *context)
+{
+    const struct BarrierLine *line = context;
+    if ((barrier == line->target) || !barrier_blocks(barrier, line->collision_flag) || pos_in_barrier_hitbox(barrier, &line->from)) {
         return false;
     }
-    struct SubtileArea area = get_subtile_area_around(&barrier->mappos, barrier->solid_size_xy / 2);
-    const struct Coord3d *frpos = &line->viewer->mappos;
-    MapCoord eye_z = frpos->z.val + get_creature_eye_height(line->viewer);
-    MapCoordDelta delta_x = line->target->mappos.x.val - frpos->x.val;
-    MapCoordDelta delta_y = line->target->mappos.y.val - frpos->y.val;
-    MapCoordDelta delta_z = line->target->mappos.z.val + line->target->clipbox_size_z - eye_z;
+    MapCoordDelta delta_x = line->to.x.val - line->from.x.val;
+    MapCoordDelta delta_y = line->to.y.val - line->from.y.val;
+    MapCoordDelta delta_z = line->to.z.val - line->from.z.val;
     int32_t steps = max(abs(delta_x), abs(delta_y)) / (COORD_PER_STL / 4) + 1;
-    for (int32_t step = 0; step <= steps; step++) {
-        MapSubtlCoord stl_x = coord_subtile(frpos->x.val + delta_x * step / steps);
-        MapSubtlCoord stl_y = coord_subtile(frpos->y.val + delta_y * step / steps);
-        MapCoord sight_z = eye_z + delta_z * step / steps;
-        if ((stl_x >= area.x_beg) && (stl_x <= area.x_end) && (stl_y >= area.y_beg) && (stl_y <= area.y_end) && (sight_z <= barrier->mappos.z.val + barrier->solid_size_z)) {
+    for (int32_t step = 1; step <= steps; step++) {
+        struct Coord3d step_pos;
+        step_pos.x.val = line->from.x.val + delta_x * step / steps;
+        step_pos.y.val = line->from.y.val + delta_y * step / steps;
+        step_pos.z.val = line->from.z.val + delta_z * step / steps;
+        if (pos_in_barrier_hitbox(barrier, &step_pos)) {
             return true;
         }
     }
     return false;
 }
 
+TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag)
+{
+    struct BarrierLine line = {*frpos, target->mappos, target, collision_flag};
+    line.to.z.val += target->clipbox_size_z;
+    struct SubtileArea area = {
+        min(frpos->x.stl.num, target->mappos.x.stl.num),
+        min(frpos->y.stl.num, target->mappos.y.stl.num),
+        max(frpos->x.stl.num, target->mappos.x.stl.num),
+        max(frpos->y.stl.num, target->mappos.y.stl.num),
+    };
+    return !thing_is_invalid(find_barrier_covering_area(&area, barrier_crosses_line, &line));
+}
+
 TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thing *target)
 {
-    struct SightLine line = {viewer, target};
-    struct SubtileArea area = {
-        min(viewer->mappos.x.stl.num, target->mappos.x.stl.num),
-        min(viewer->mappos.y.stl.num, target->mappos.y.stl.num),
-        max(viewer->mappos.x.stl.num, target->mappos.x.stl.num),
-        max(viewer->mappos.y.stl.num, target->mappos.y.stl.num),
-    };
-    return !thing_is_invalid(find_barrier_covering_area(&area, barrier_crosses_sight_line, &line));
+    struct Coord3d eye_pos = viewer->mappos;
+    eye_pos.z.val += get_creature_eye_height(viewer);
+    return barrier_blocks_line_to_thing(&eye_pos, target, TCF_BlockSight);
 }
 
 static TbBool collect_players_avoiding_barrier(const struct Thing *barrier, void *context)

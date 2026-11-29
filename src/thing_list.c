@@ -2289,7 +2289,7 @@ TbBool electricity_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, c
     MapCoord max_dist, HitPoints max_damage, PlayerNumber owner)
 {
     TbBool affected = false;
-    if (!line_of_sight_3d(pos, &tngdst->mappos)) {
+    if (!line_of_sight_3d(pos, &tngdst->mappos) || barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots)) {
         max_dist /= 3;
     }
     // Friendly fire usually causes less damage and at smaller distance

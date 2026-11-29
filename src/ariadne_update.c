@@ -1652,11 +1652,16 @@ static NavColour get_navigation_colour(long stl_x, long stl_y)
     {
         return get_navigation_colour_for_door(stl_x, stl_y);
     }
+    const NavColour wall_colour = (NAVMAP_FLOORHEIGHT_MAX << NAVMAP_FLOORHEIGHT_BIT);
     if ((mapblk->flags & SlbAtFlg_Blocking) != 0)
     {
-        return (NAVMAP_FLOORHEIGHT_MAX << NAVMAP_FLOORHEIGHT_BIT);
+        return wall_colour;
     }
-    return get_navigation_colour_for_cube(stl_x, stl_y) | (get_players_avoiding_barriers_at(stl_x, stl_y) << NAVMAP_OWNERSELECT_BIT);
+    PlayerBitFlags players_avoiding_barriers = get_players_avoiding_barriers_at(stl_x, stl_y);
+    if (players_avoiding_barriers == (to_flag(PLAYERS_COUNT) - 1)) {
+        return wall_colour;
+    }
+    return get_navigation_colour_for_cube(stl_x, stl_y) | (players_avoiding_barriers << NAVMAP_OWNERSELECT_BIT);
 }
 
 static void init_navigation_map(void)
