@@ -13,8 +13,8 @@ function ExecuteVoidTrap(trap, creature)
     local slabX = math.floor(trap.pos.val_x / 256 / 3)
     local slabY = math.floor(trap.pos.val_y / 256 / 3)
     
-    local sbtlX = CoordToSubtile(trap.pos.val_x)
-    local sbtlY = CoordToSubtile(trap.pos.val_y)
+    local sbtlX = trap.pos.stl_x
+    local sbtlY = trap.pos.stl_y
 
     -- Changes the slab to abyss and spawns an effect
     local destinationSlab = GetSlab(slabX, slabY)
@@ -38,8 +38,8 @@ function ExecuteVoidTrap(trap, creature)
             end
 
             -- Coordinates for the effect
-            local sbtlX = CoordToSubtile(triggerData.pos.val_x)
-            local sbtlY = CoordToSubtile(triggerData.pos.val_y)
+            local sbtlX = triggerData.pos.stl_x
+            local sbtlY = triggerData.pos.stl_y
             CreateEffectAtPos("EFFECT_RUBBLE_WITH_SOUND_VERTICAL", sbtlX, sbtlY, 0)
             CreateEffectAtPos("EFFECT_DIRT_RUBBLE_BIG", sbtlX, sbtlY, 0)
             CreateEffectAtPos("EFFECT_DIRT_RUBBLE", sbtlX, sbtlY, 0)
@@ -55,8 +55,8 @@ function ExecuteVoidTrap(trap, creature)
     trigger.triggerData.pos = trap.pos
 
     -- Coordinates for the effect
-    local sbtlX = CoordToSubtile(creature.pos.val_x)
-    local sbtlY = CoordToSubtile(creature.pos.val_y)
+    local sbtlX = creature.pos.stl_x
+    local sbtlY = creature.pos.stl_y
     CreateEffectAtPos("EFFECT_DIRT_RUBBLE", sbtlX, sbtlY, 100)
     CreateEffectAtPos("EFFECT_DIRT_RUBBLE_BIG", sbtlX, sbtlY, 100)
 end
@@ -64,8 +64,8 @@ end
 -- Levels down an enemy, shows effect
 function ExecuteEnfeebleTrap(trap, creature)
     -- Coordinates for the effect
-    local sbtlX = CoordToSubtile(creature.pos.val_x)
-    local sbtlY = CoordToSubtile(creature.pos.val_y)
+    local sbtlX = creature.pos.stl_x
+    local sbtlY = creature.pos.stl_y
     CreateEffectAtPos("EFFECT_LEVEL_DOWN", sbtlX, sbtlY, 0)
     CreateEffectAtPos("EFFECT_BALL_PUFF_PURPLE", sbtlX, sbtlY, 0)
     creature:level_up(-1)
@@ -74,8 +74,8 @@ end
 -- Temporarily inflicts mad psycho status, shows effect
 function ExecuteMakeAngryTrap(trap, creature)
     -- Coordinates for the effect
-    local sbtlX = CoordToSubtile(creature.pos.val_x)
-    local sbtlY = CoordToSubtile(creature.pos.val_y)
+    local sbtlX = creature.pos.stl_x
+    local sbtlY = creature.pos.stl_y
     CreateEffectAtPos("EFFECT_SPANGLE_RED", sbtlX, sbtlY, 0)
     CreateEffectAtPos("EFFECT_BALL_PUFF_RED", sbtlX, sbtlY, 0)
 
@@ -104,8 +104,8 @@ function ExecuteShakedownTrap(trap, creature)
     local goldLoss = math.floor(goldHeld / 2)
 
     -- Coordinates for the effect on the creature
-    local sbtlX = CoordToSubtile(creature.pos.val_x)
-    local sbtlY = CoordToSubtile(creature.pos.val_y)
+    local sbtlX = creature.pos.stl_x
+    local sbtlY = creature.pos.stl_y
     AddObjectToLevelAtPos("GOLD_CHEST", sbtlX, sbtlY, goldLoss, "PLAYER0", 0)
     CreateEffectAtPos("EFFECT_GOLD_RUBBLE_1", sbtlX, sbtlY, 0)
     CreateEffectAtPos("EFFECT_GOLD_RUBBLE_2", sbtlX, sbtlY, 0)
@@ -163,7 +163,7 @@ end
 -----------------------------------------------------------------------------------------
 
 -- Performs the update function for the speed candle construct
-UpdateSpeedCandle = function (trap)
+function UpdateSpeedCandle(trap)
     -- Trigger speed can be overriden on a per-level basis if desired
     local speedCandleTriggerFrequency = 255
     if (Game.OverrideSpeedcandleFrequency ~= nil) then
@@ -195,7 +195,7 @@ UpdateSpeedCandle = function (trap)
 end
 
 -- Performs heal candle
-UpdateHealCandle = function (trap)
+function UpdateHealCandle(trap)
 
     -- Trigger speed can be overriden on a per-level basis if desired
     local healCandleTriggerFrequency = 215
@@ -246,7 +246,7 @@ UpdateHealCandle = function (trap)
 end
 
 -- Gives flight to creatures in an AoE
-UpdateFlightCandle = function (trap)
+function UpdateFlightCandle(trap)
 
     -- Trigger speed can be overriden on a per-level basis if desired
     local flightCandleTriggerFrequency = 180
@@ -274,11 +274,8 @@ UpdateFlightCandle = function (trap)
 end
 
 function CreatureNaturallyFlies(model)
-    if (model == "FAIRY") then return true end
-    if (model == "FLY") then return true end
-    if (model == "FIREFLY") then return true end
-    if (model == "GHOST") then return true end
-    return false
+    local flyingCreatures = [ "FAIRY", "FLY", "FIREFLY", "GHOST" ]
+    return HelperFunctions.TableContains(flyingCreatures, model)
 end
 
 -------------------------------------------------------
@@ -424,7 +421,7 @@ function CreateFlameEffect(currentTurn, triggerData)
 end
 
 -- Performs the update function for the rebound candle construct
-UpdateReboundCandle = function (trap)
+function UpdateReboundCandle(trap)
 
     if PLAYER0.GAME_TURN % 5 == 0 then
         local spawningEffect = "EFFECT_CANDLE_COLFOUNTN"
@@ -456,11 +453,7 @@ UpdateReboundCandle = function (trap)
     return 1
 end
 
-function CoordToSubtile(coord)
-    return math.floor(coord /256)
-end
-
-AddCurseGlow = function (trap)
+function AddCurseGlow(trap)
     if PLAYER0.GAME_TURN % 5 == 0 then
         CreateEffect("EFFECT_SPANGLE_BLACK", trap.pos, 100)
     end
@@ -469,7 +462,7 @@ AddCurseGlow = function (trap)
     end
 end
 
-VoidBookGlow = function (trap)
+function VoidBookGlow(trap)
     if (PLAYER0.available(PLAYER0, "POWER_VOID_ROD") > 0) then
         return
     end

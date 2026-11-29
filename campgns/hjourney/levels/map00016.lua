@@ -22,7 +22,7 @@ function SetupBaseLevelConfig()
     SetGenerateSpeed(Game.GenerateSpeed)
     MaxCreatures(PLAYER0, Game.PlayerMaxCreatures)
 
-    StartMoney(PLAYER0, 10000)
+    StartMoney(PLAYER0, 15000)
 
     -- Enemy gold determines durability of the midas door
     Game.EnemyTotalGold = 125000
@@ -139,7 +139,7 @@ function SetupTriggers()
     end)
 
     Game.CurrentWaveIndex = 1
-    Game.NextWaveCountdown = 4500
+    Game.NextWaveCountdown = 4750
 
     -- Waves start if player gets creatures or starts farming too much gold
     RegisterOnConditionEvent(function ()
@@ -313,35 +313,35 @@ function BeginRegisteringWaves()
         HelperFunctions.AddMultipleToParty("TunnellersNorth", "FLY", 3, 0, "ATTACK_DUNGEON_HEART", 0, 3)
         HelperFunctions.AddMultipleToParty("TunnellersNorth", "FIREFLY", 4, 0, "ATTACK_DUNGEON_HEART", 0, 3)
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersNorth", -1, "DUNGEON_HEART", 0, 1, 500)
-    end, 3500, false)
+    end, 4000, false)
 
     RegisterTimerEvent(function ()
         CreateParty("TunnellersMiddle")
         HelperFunctions.AddMultipleToParty("TunnellersMiddle", "SPIDER", 3, 0, "ATTACK_DUNGEON_HEART", 0, 3)
         HelperFunctions.AddMultipleToParty("TunnellersMiddle", "SPIDERLING", 3, 0, "ATTACK_DUNGEON_HEART", 0, 3)
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersMiddle", -2, "DUNGEON_HEART", 0, 1, 500)
-    end, 7000, false)
+    end, 8000, false)
 
     RegisterTimerEvent(function ()
         CreateParty("TunnellersSouth")
         HelperFunctions.AddMultipleToParty("TunnellersSouth", "BUG", 2, 0, "ATTACK_DUNGEON_HEART", 0, 4)
         HelperFunctions.AddMultipleToParty("TunnellersSouth", "BUG", 8, 0, "ATTACK_DUNGEON_HEART", 0, 2)
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersSouth", -3, "DUNGEON_HEART", 0, 1, 500)
-    end, 10500, false)
+    end, 12000, false)
     -- Failsafe imps until the bug is fixed
     RegisterTimerEvent(function ()
         AddTunnellerPartyToLevel("PLAYER_GOOD", "EmptyImpParty", -3, "DUNGEON_HEART", 0, 1, 500)
-    end, 10600, false)
+    end, 12100, false)
     RegisterTimerEvent(function ()
         AddTunnellerPartyToLevel("PLAYER_GOOD", "EmptyImpParty", -3, "DUNGEON_HEART", 0, 1, 500)
-    end, 10700, false)
+    end, 12200, false)
 
     -- All at once
     RegisterTimerEvent(function ()
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersNorth", -1, "DUNGEON_HEART", 0, 1, 500)
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersMiddle", -2, "DUNGEON_HEART", 0, 1, 500)
         AddTunnellerPartyToLevel("PLAYER_GOOD", "TunnellersSouth", -3, "DUNGEON_HEART", 0, 1, 500)
-    end, 13000, false)
+    end, 15000, false)
 
     RegisterTimerEvent(function ()
         RegisterTimerEvent(function ()
@@ -350,7 +350,7 @@ function BeginRegisteringWaves()
             -- Increase the wave index after the wave is spawned
             Game.CurrentWaveIndex = Game.CurrentWaveIndex + 1
         end, Game.NextWaveCountdown, true)
-    end, 11000, false)
+    end, 14000, false)
 
     -- Messages if the player survives for a long time
     RegisterOnConditionEvent(function ()
@@ -509,13 +509,13 @@ function GetCreatureWeight(creatureKind)
     local creatureWeight = 1
 
     -- the weight determines how many creatures worth of power a creature has
-    if (creatureKind == "HORNY") then creatureWeight = 2.8 end
-    if (creatureKind == "DARK_MISTRESS") then creatureWeight = 2 end
-    if (creatureKind == "VAMPIRE") then creatureWeight = 2 end
-    if (creatureKind == "MAIDEN") then creatureWeight = 2 end
-    if (creatureKind == "DRAGON") then creatureWeight = 1.8 end
-    if (creatureKind == "ARACHNOMANCER") then creatureWeight = 1.8 end
-    if (creatureKind == "BILE_DEMON") then creatureWeight = 1.8 end
+    if (creatureKind == "HORNY") then creatureWeight = 3 end
+    if (creatureKind == "DARK_MISTRESS") then creatureWeight = 2.5 end
+    if (creatureKind == "VAMPIRE") then creatureWeight = 2.5 end
+    if (creatureKind == "MAIDEN") then creatureWeight = 2.2 end
+    if (creatureKind == "DRAGON") then creatureWeight = 2 end
+    if (creatureKind == "ARACHNOMANCER") then creatureWeight = 2 end
+    if (creatureKind == "BILE_DEMON") then creatureWeight = 2 end
     if (creatureKind == "SPIDER") then creatureWeight = 0.8 end
     if (creatureKind == "FLY") then creatureWeight = 0.5 end
 
@@ -524,13 +524,8 @@ end
 
 -- Scales units based on how much time has passed
 function GetLevelByTurncount()
-    local baseLevel = 3
-    local extraLevel = math.floor(PLAYER0.GAME_TURN / 7500)
-
-    -- Curse makes extra spawned enemies harder
-    if (Game.CurseActivated) then
-        extraLevel = extraLevel + 1
-    end
+    local baseLevel = 2
+    local extraLevel = math.floor(PLAYER0.GAME_TURN / 8250)
 
     local level = baseLevel + extraLevel
     if (level > 10) then

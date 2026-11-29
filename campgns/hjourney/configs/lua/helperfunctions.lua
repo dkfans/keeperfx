@@ -339,33 +339,45 @@ end
 
 function Obj.SlabIsNotWall(slab)
 
-    -- Common
-    if (slab.kind == "PATH") then return true end
-    if (slab.kind == "PRETTY_PATH") then return true end
+    if (slab == nil) then
+        return true
+    end
 
-    -- Maybe?
-    if (slab.kind == "LAVA") then return true end
-    if (slab.kind == "WATER") then return true end
-    if (slab.kind == "ABYSS") then return true end
+    -- These slabs are considered open terrain. Everything else is considered a wall.
+    local nonWallSlabs = {
+        -- Path and terrain
+        "PATH",
+        "PRETTY_PATH",
+        "LAVA",
+        "WATER",
+        "ABYSS",
+        -- Rooms
+        "ENTRANCE_ZONE",
+        "TREASURY_AREA",
+        "PRISON_AREA",
+        "TORTURE_AREA",
+        "TRAINING_AREA",
+        "HEART_PEDESTAL",
+        "WORKSHOP_AREA",
+        "SCAVENGE_AREA",
+        "TEMPLE_POOL",
+        "GRAVE_AREA",
+        "HATCHERY",
+        "LAIR_AREA",
+        "BARRACK_AREA",
+        "BRIDGE_FRAME",
+        "GUARD_AREA"
+    }
 
-    -- Rooms
-    if (slab.kind == "ENTRANCE_ZONE") then return true end
-    if (slab.kind == "TREASURY_AREA") then return true end
-    if (slab.kind == "PRISON_AREA") then return true end
-    if (slab.kind == "TORTURE_AREA") then return true end
-    if (slab.kind == "TRAINING_AREA") then return true end
-    if (slab.kind == "HEART_PEDESTAL") then return true end
-    if (slab.kind == "WORKSHOP_AREA") then return true end
-    if (slab.kind == "SCAVENGE_AREA") then return true end
-    if (slab.kind == "TEMPLE_POOL") then return true end
-    if (slab.kind == "GRAVE_AREA") then return true end
-    if (slab.kind == "HATCHERY") then return true end
-    if (slab.kind == "LAIR_AREA") then return true end
-    if (slab.kind == "BARRACK_AREA") then return true end
-    if (slab.kind == "BRIDGE_FRAME") then return true end
-    if (slab.kind == "GUARD_AREA") then return true end
+    return HelperFunctions.TableContains(nonWallSlabs, slab.kind)
+end
 
-    -- Everything else is treated as a wall
+function Obj.TableContains(tbl, str)
+    for _, value in ipairs(tbl) do
+        if value == str then
+            return true
+        end
+    end
     return false
 end
 

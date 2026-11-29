@@ -166,27 +166,27 @@ function UseEndlessRod(player, power_kind, power_level, stl_x, stl_y, thing, is_
 end
 
 function CanPickupSlab(kind)
-    if (kind == "WATER") then return true end
-    if (kind == "LAVA") then return true end
-    if (kind == "PATH") then return true end
-    if (kind == "PRETTY_PATH") then return true end
+    local slabAllowsPickup = [ 
+        "WATER",
+        "LAVA",
+        "PATH",
+        "PRETTY_PATH",
+        "TREASURY_AREA",
+        "PRISON_AREA",
+        "TORTURE_AREA",
+        "TRAINING_AREA",
+        "WORKSHOP_AREA",
+        "SCAVENGE_AREA",
+        "TEMPLE_POOL",
+        "GRAVE_AREA",
+        "HATCHERY",
+        "LAIR_AREA",
+        "BARRACK_AREA",
+        "GUARD_AREA",
+        "BOOK_SHELVES"
+    ]
 
-    -- Rooms can be picked up too
-    if (kind == "TREASURY_AREA") then return true end
-    if (kind == "PRISON_AREA") then return true end
-    if (kind == "TORTURE_AREA") then return true end
-    if (kind == "TRAINING_AREA") then return true end
-    if (kind == "WORKSHOP_AREA") then return true end
-    if (kind == "SCAVENGE_AREA") then return true end
-    if (kind == "TEMPLE_POOL") then return true end
-    if (kind == "GRAVE_AREA") then return true end
-    if (kind == "HATCHERY") then return true end
-    if (kind == "LAIR_AREA") then return true end
-    if (kind == "BARRACK_AREA") then return true end
-    if (kind == "GUARD_AREA") then return true end
-    if (kind == "BOOK_SHELVES") then return true end
-
-    return false
+    return HelperFunctions.TableContains(slabAllowsPickup, kind)
 end
 
 -- Handles promotion of a Thief to a Knight
@@ -212,8 +212,8 @@ function UpgradeThiefToKnight(player, power_kind, power_level, stl_x, stl_y, thi
     end
 
     if PayForPower(player, power_kind, power_level, true) then
-        local sbtlX = CoordToSubtile(thing.pos.val_x)
-        local sbtlY = CoordToSubtile(thing.pos.val_y)
+        local sbtlX = thing.pos.stl_x
+        local sbtlY = thing.pos.stl_y
 
         local msg = HelperFunctions.GetTranslatedString("TRANSFORM_KNIGHT_SUCCESS", thing.name)
         QuickMessage(msg, "KNIGHT")
@@ -263,8 +263,8 @@ function UpgradeThiefToSamurai(player, power_kind, power_level, stl_x, stl_y, th
         end
 
         -- Add the new knight and give him the same name as the thief
-        local sbtlX = CoordToSubtile(thing.pos.val_x)
-        local sbtlY = CoordToSubtile(thing.pos.val_y)
+        local sbtlX = thing.pos.stl_x
+        local sbtlY = thing.pos.stl_y
 
         local msg = HelperFunctions.GetTranslatedString("TRANSFORM_SAMURAI_SUCCESS", thing.name)
         QuickMessage(msg, "SAMURAI")
@@ -299,7 +299,7 @@ function HandleGlobalMessageDelay(message, icon)
 end
 
 -- Transforms a magical creature into a dragon
-UpdateDragonifyPower = function (player, power_kind, power_level, stl_x, stl_y, thing, is_free)
+function UpdateDragonifyPower(player, power_kind, power_level, stl_x, stl_y, thing, is_free)
 
     if thing.model == "DRAGON" then
         HandleGlobalMessageDelay(GetString("TRANSFORM_DRAGON_ALREADY_DRAGON"), "DRAGON")
@@ -349,8 +349,8 @@ function ValidDragonifyTarget(creature)
 end
 
 function CreateBloodSplatterEffect(currentTurn, triggerData)
-    local x = triggerData.creature.pos.val_x / 256
-    local y = triggerData.creature.pos.val_y / 256
+    local x = triggerData.creature.pos.stl_x
+    local y = triggerData.creature.pos.stl_y
 
     local i = triggerData.effectAmount
 
@@ -361,8 +361,8 @@ function CreateBloodSplatterEffect(currentTurn, triggerData)
 end
 
 function ExecuteDragonify(currentTurn, triggerData)
-    local x = triggerData.creature.pos.val_x / 256
-    local y = triggerData.creature.pos.val_y / 256
+    local x = triggerData.creature.pos.stl_x
+    local y = triggerData.creature.pos.stl_y
     local thing = triggerData.creature
 
     if (triggerData.creature:isValid()) then
@@ -373,8 +373,8 @@ function ExecuteDragonify(currentTurn, triggerData)
         local dragonLevel = math.ceil(level / 2)
         if (dragonLevel < 1) then dragonLevel = 1 end
 
-        local sbtlX = CoordToSubtile(thing.pos.val_x)
-        local sbtlY = CoordToSubtile(thing.pos.val_y)
+        local sbtlX = thing.pos.stl_x
+        local sbtlY = thing.pos.stl_y
 
         -- Effects
         CreateEffectAtPos("EFFECT_SPANGLE_RED", sbtlX, sbtlY, 300)
@@ -477,8 +477,8 @@ function UseAppointAvatarFunction(player, power_kind, power_level, stl_x, stl_y,
         -- Spell no longer usable after used once
         MagicAvailable("PLAYER0", "POWER_APPOINT_AVATAR", false, false)
 
-        local sbtlX = CoordToSubtile(thing.pos.val_x)
-        local sbtlY = CoordToSubtile(thing.pos.val_y)
+        local sbtlX = thing.pos.stl_x
+        local sbtlY = thing.pos.stl_y
 
         -- Spawn the Avatar and play a random lord voice line
         if (creatureIsEvil) then
@@ -508,7 +508,7 @@ end
 --------------------
 
 -- Transforms a magical creature into a dragon
-UseActivatePortalSpell = function (player, power_kind, power_level, stl_x, stl_y, thing, is_free)
+function UseActivatePortalSpell(player, power_kind, power_level, stl_x, stl_y, thing, is_free)
 
     -- Special handling for the very first one
     if (Game.PortalWaveCounter == 0) then
@@ -648,7 +648,7 @@ end
 ------------------------------------------------------------------------------------------
 
 --Performs the update for the Midas spell - this spell effectively has 4 levels
-UpdateMidasTouchPower = function (player, power_kind, power_level, stl_x, stl_y, thing, is_free)
+function UpdateMidasTouchPower(player, power_kind, power_level, stl_x, stl_y, thing, is_free)
 
     -- Different behaviour depending on if the player owns the creature or not. If cast on self-owned creatures, the ability is free
     local isAlliedCreature = thing.owner == player
@@ -690,8 +690,8 @@ UpdateMidasTouchPower = function (player, power_kind, power_level, stl_x, stl_y,
 
     -- Freezes the affected creature
     UseSpellOnCreature(thing, "SPELL_FREEZE_MIDAS", 0)
-    CreateEffectAtPos("EFFECT_GOLD_RUBBLE_1", thing.pos.val_x / 256, thing.pos.val_y / 256, 50)
-    CreateEffectAtPos("EFFECT_GOLD_RUBBLE_2", thing.pos.val_x / 256, thing.pos.val_y / 256, 50)
+    CreateEffectAtPos("EFFECT_GOLD_RUBBLE_1", thing.pos.stl_x, thing.pos.stl_y, 50)
+    CreateEffectAtPos("EFFECT_GOLD_RUBBLE_2", thing.pos.stl_x, thing.pos.stl_y, 50)
 
     -- Determine amount of gold bags and slightly randomize the amount
     if (isAlliedCreature or HelperFunctions.CreatureIsCurrentlyImprisoned(thing)) then
@@ -783,8 +783,8 @@ end
 
 -- Creates the gold spilling out of the creature
 function CreateMidasGoldEffect(currentTurn, triggerData)
-    local x = triggerData.creature.pos.val_x / 256
-    local y = triggerData.creature.pos.val_y / 256
+    local x = triggerData.creature.pos.stl_x
+    local y = triggerData.creature.pos.stl_y
 
     local i = triggerData.effectAmount
 
@@ -798,8 +798,8 @@ end
 
 function MidasExplosion(currentTurn, triggerData)
 
-    local x = triggerData.creature.pos.val_x / 256
-    local y = triggerData.creature.pos.val_y / 256
+    local x = triggerData.creature.pos.stl_x
+    local y = triggerData.creature.pos.stl_y
 
     local i = triggerData.goldBagsAmount
 
@@ -887,14 +887,8 @@ function GetValidSubtile(subtileX, subtileY, varianceRadius)
     return DeterminedCoordinates
 end
 
--- Utility
-
-function CoordToSubtile(coord)
-    return math.floor(coord /256)
-end
-
 --Performs the update for the new gas spell - this spell effectively has 4 levels
-UpdateCustomGasPower = function (player, power_kind, power_level, stl_x, stl_y, thing, is_free)
+function UpdateCustomGasPower(player, power_kind, power_level, stl_x, stl_y, thing, is_free)
 
     GasAmountTable = {
         1,
