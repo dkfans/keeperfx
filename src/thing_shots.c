@@ -412,7 +412,7 @@ static void create_shot_hit_effect(struct Thing *shotng, const struct ShotHitCon
     efftng->shot_effect.parent_class_id = TCls_Shot;
     efftng->shot_effect.parent_model = shotng->model;
     if (hit->sndsample_idx > 0) {
-        long smpl_idx = hit->sndsample_idx;
+        int32_t smpl_idx = hit->sndsample_idx;
         if (hit->sndsample_range > 1) {
             smpl_idx += SOUND_RANDOM(hit->sndsample_range);
         }
@@ -420,7 +420,7 @@ static void create_shot_hit_effect(struct Thing *shotng, const struct ShotHitCon
     }
 }
 
-static TbBool shot_hit_solid_at(struct Thing *shotng, struct Coord3d *pos, long blocked_flags, TbBool destroy_shot, uint32_t pierce_flag)
+static TbBool shot_hit_solid_at(struct Thing *shotng, struct Coord3d *pos, int32_t blocked_flags, TbBool destroy_shot, uint32_t pierce_flag)
 {
     if (destroy_shot) {
         return detonate_shot(shotng, true);
@@ -747,9 +747,7 @@ long shot_kill_object(struct Thing *shotng, struct Thing *target)
     if (object_is_mature_food(target) || object_is_growing_food(target))
     {
         destroy_food(target);
-    } else
-    if (!object_is_destructible(target))
-    {
+    } else if (!object_is_destructible(target)) {
         WARNLOG("Killing %s by %s is not supported",thing_model_name(target),thing_model_name(shotng));
     }
     return 0;
@@ -784,14 +782,21 @@ static TbBool shot_hit_barrier_at(struct Thing *shotng, const struct Thing *barr
 {
     struct ShotConfigStats *shotst = get_shot_model_stats(shotng->model);
     create_shot_hit_effect(shotng, &shotst->hit_generic);
+    TbBool destroy_shot = !shotst->hit_generic.withstand;
     int32_t blocked_flags = SlbBloF_None;
-    if (barrier_blocks(barrier, TCF_BlockShots) && !thing_on_thing_at(shotng, &shotng->mappos, barrier)) {
-        blocked_flags = get_blocked_flags_at(shotng, pos, thing_on_thing_at, barrier);
-        if (blocked_flags == SlbBloF_None) {
-            blocked_flags = SlbBloF_WalledX | SlbBloF_WalledY;
+    if (barrier_blocks(barrier, TCF_BlockShots)) {
+        if (thing_on_thing_at(shotng, &shotng->mappos, barrier)) {
+            if (!flag_is_set(shotst->model_flags, ShMF_WallPierce)) {
+                destroy_shot = true;
+            }
+        } else {
+            blocked_flags = get_blocked_flags_at(shotng, pos, thing_on_thing_at, barrier);
+            if (blocked_flags == SlbBloF_None) {
+                blocked_flags = SlbBloF_WalledX | SlbBloF_WalledY;
+            }
         }
     }
-    return shot_hit_solid_at(shotng, pos, blocked_flags, !shotst->hit_generic.withstand, ShMF_WallPierce);
+    return shot_hit_solid_at(shotng, pos, blocked_flags, destroy_shot, ShMF_WallPierce);
 }
 
 static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struct Coord3d* pos)

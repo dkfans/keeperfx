@@ -753,22 +753,29 @@ static uint32_t get_collision_flags(const struct Thing *thing)
 }
 
 MapSubtlDelta barrier_search_margin = -1;
+uint32_t configured_barrier_collision_flags = 0;
 static GameTurn barrier_search_turn = 0;
+
+static void include_barrier_model(uint32_t collision_flags, short size_xy)
+{
+    if (collision_flags == 0) {
+        return;
+    }
+    barrier_search_margin = max(barrier_search_margin, size_xy / 2 / COORD_PER_STL + 1);
+    configured_barrier_collision_flags |= collision_flags;
+}
 
 void refresh_barrier_search_margin(void)
 {
     barrier_search_margin = -1;
+    configured_barrier_collision_flags = 0;
     for (ThingModel model = 0; model < game.conf.object_conf.object_types_count; model++) {
         struct ObjectConfigStats *objst = get_object_model_stats(model);
-        if (objst->collision_flags != 0) {
-            barrier_search_margin = max(barrier_search_margin, objst->size_xy / 2 / COORD_PER_STL + 1);
-        }
+        include_barrier_model(objst->collision_flags, objst->size_xy);
     }
     for (ThingModel model = 0; model < game.conf.trapdoor_conf.trap_types_count; model++) {
         struct TrapConfigStats *trapst = get_trap_model_stats(model);
-        if (trapst->collision_flags != 0) {
-            barrier_search_margin = max(barrier_search_margin, trapst->size_xy / 2 / COORD_PER_STL + 1);
-        }
+        include_barrier_model(trapst->collision_flags, trapst->size_xy);
     }
     barrier_search_turn = get_gameturn();
 }
@@ -866,6 +873,9 @@ static TbBool barrier_crosses_line(const struct Thing *barrier, void *context)
 
 TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag)
 {
+    if (!flag_is_set(configured_barrier_collision_flags, collision_flag)) {
+        return false;
+    }
     struct BarrierLine line = {*frpos, target->mappos, target, collision_flag};
     line.to.z.val += target->clipbox_size_z;
     struct SubtileArea area = {
@@ -910,13 +920,38 @@ NavColour get_barrier_navigation_colour_at(MapSubtlCoord stl_x, MapSubtlCoord st
     return colour;
 }
 
+static void update_navigation_around(const struct Coord3d *pos, MapCoordDelta size_xy)
+{
+    struct SubtileArea area = get_subtile_area_around(pos, size_xy / 2);
+    update_navigation_triangulation(area.x_beg, area.y_beg, area.x_end, area.y_end);
+}
+
 void update_navigation_around_barrier(const struct Thing *thing)
 {
     if (!nav_map_initialised || !flag_is_set(get_collision_flags(thing), TCF_BlockCreatures)) {
         return;
     }
-    struct SubtileArea area = get_subtile_area_around(&thing->mappos, thing->solid_size_xy / 2);
-    update_navigation_triangulation(area.x_beg, area.y_beg, area.x_end, area.y_end);
+    update_navigation_around(&thing->mappos, thing->solid_size_xy);
+}
+
+void update_navigation_around_model(ThingClass class_id, ThingModel model, uint32_t old_collision_flags, MapCoordDelta old_size_xy)
+{
+    refresh_barrier_search_margin();
+    if (!nav_map_initialised) {
+        return;
+    }
+    ThingIndex i = get_list_for_thing_class(class_id)->index;
+    while (i != 0) {
+        struct Thing *thing = thing_get(i);
+        if (thing_is_invalid(thing)) {
+            break;
+        }
+        i = thing->next_of_class;
+        uint32_t collision_flags = old_collision_flags | get_collision_flags(thing);
+        if ((thing->model == model) && flag_is_set(collision_flags, TCF_BlockCreatures)) {
+            update_navigation_around(&thing->mappos, max(old_size_xy, thing->solid_size_xy));
+        }
+    }
 }
 
 void update_navigation_around_all_barriers(void)

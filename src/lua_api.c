@@ -28,6 +28,7 @@
 #include "thing_creature.h"
 #include "thing_effects.h"
 #include "thing_shots.h"
+#include "thing_physics.h"
 #include "magic_powers.h"
 
 #include "lua_base.h"
@@ -1356,16 +1357,25 @@ static int lua_Set_door_configuration(lua_State *L)
 
 static int lua_Set_object_configuration(lua_State *L)
 {
-    set_configuration(L, &objects_named_fields_set, "SET_OBJECT_CONFIGURATION");
     ThingModel model = luaL_checkNamedCommand(L, 1, object_desc);
+    struct ObjectConfigStats *objst = get_object_model_stats(model);
+    uint32_t old_collision_flags = objst->collision_flags;
+    MapCoordDelta old_size_xy = objst->size_xy;
+    set_configuration(L, &objects_named_fields_set, "SET_OBJECT_CONFIGURATION");
     update_all_objects_of_model(model);
+    update_navigation_around_model(TCls_Object, model, old_collision_flags, old_size_xy);
     return 0;
 }
 
 static int lua_Set_trap_configuration(lua_State *L)
 {
+    ThingModel model = luaL_checkNamedCommand(L, 1, trap_desc);
+    struct TrapConfigStats *trapst = get_trap_model_stats(model);
+    uint32_t old_collision_flags = trapst->collision_flags;
+    MapCoordDelta old_size_xy = trapst->size_xy;
     set_configuration(L, &trapdoor_trap_named_fields_set, "SET_TRAP_CONFIGURATION");
     create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_model(TCls_Trap, model, old_collision_flags, old_size_xy);
     return 0;
 }
 

@@ -596,9 +596,6 @@ TbBool jonty_line_of_sight_3d_including_lava_check_ignoring_own_door(const struc
 
 TbBool creature_can_see_thing(struct Thing *creatng, struct Thing *thing)
 {
-    if (barrier_blocks_sight_between(creatng, thing)) {
-        return false;
-    }
     struct Coord3d thing_pos;
     struct Coord3d creat_pos;
 
@@ -612,17 +609,17 @@ TbBool creature_can_see_thing(struct Thing *creatng, struct Thing *thing)
 
     creat_pos.z.val += get_creature_eye_height(creatng);
 
-    if (line_of_sight_3d(&creat_pos, &thing_pos))
-        return 1;
-    thing_pos.z.val += thing->clipbox_size_z;
-    return line_of_sight_3d(&creat_pos, &thing_pos) != 0;
+    if (!line_of_sight_3d(&creat_pos, &thing_pos)) {
+        thing_pos.z.val += thing->clipbox_size_z;
+        if (!line_of_sight_3d(&creat_pos, &thing_pos)) {
+            return false;
+        }
+    }
+    return !barrier_blocks_sight_between(creatng, thing);
 }
 
 TbBool creature_can_see_thing_ignoring_specific_door(struct Thing *creatng, struct Thing *thing,struct Thing *doortng)
 {
-    if (barrier_blocks_sight_between(creatng, thing)) {
-        return false;
-    }
     struct Coord3d thing_pos;
     struct Coord3d creat_pos;
 
@@ -636,10 +633,13 @@ TbBool creature_can_see_thing_ignoring_specific_door(struct Thing *creatng, stru
 
     creat_pos.z.val += get_creature_eye_height(creatng);
 
-    if (line_of_sight_3d(&creat_pos, &thing_pos))
-        return 1;
-    thing_pos.z.val += thing->clipbox_size_z;
-    return line_of_sight_3d_ignoring_specific_door(&creat_pos, &thing_pos,doortng) != 0;
+    if (!line_of_sight_3d(&creat_pos, &thing_pos)) {
+        thing_pos.z.val += thing->clipbox_size_z;
+        if (!line_of_sight_3d_ignoring_specific_door(&creat_pos, &thing_pos, doortng)) {
+            return false;
+        }
+    }
+    return !barrier_blocks_sight_between(creatng, thing);
 }
 
 TbBool jonty_creature_can_see_thing_including_lava_check(const struct Thing *creatng, const struct Thing *thing)

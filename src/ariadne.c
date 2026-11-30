@@ -2570,13 +2570,13 @@ TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path
     } else {
         owner_player_navigating = thing->owner;
     }
-    long nav_sizexy = thing_nav_block_sizexy(thing);
+    int32_t nav_sizexy = thing_nav_block_sizexy(thing);
     if (nav_sizexy > 0) {
         nav_sizexy--;
     }
     path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
     TbBool through_barriers = false;
-    if ((path->waypoints_num <= 0) && !flag_is_set(flags, AridRtF_AvoidBarriers) && !is_neutral_thing(thing)) {
+    if ((path->waypoints_num <= 0) && flag_is_set(configured_barrier_collision_flags, TCF_BlockCreatures) && !flag_is_set(flags, AridRtF_AvoidBarriers) && !is_neutral_thing(thing)) {
         nav_barrier_breaking_player = thing->owner;
         path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
         through_barriers = (path->waypoints_num > 0);

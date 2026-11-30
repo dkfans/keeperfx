@@ -3662,8 +3662,7 @@ TbBool thing_is_shootable(const struct Thing *thing, PlayerNumber shot_owner, Hi
         {
             return ((hit_targets & HitTF_AnyGoldPiles) != 0);
         }
-        if (object_is_destructible(thing))
-        {
+        if (object_is_destructible(thing)) {
             return hit_targets_include_by_owner(thing, shot_owner, hit_targets, HitTF_OwnedDestructibleObjects, HitTF_AlliedDestructibleObjects, HitTF_EnemyDestructibleObjects);
         }
         //TODO implement hitting decorations flag
