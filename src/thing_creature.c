@@ -2633,8 +2633,7 @@ TngUpdateRet process_creature_state(struct Thing *thing)
         cctrl->collided_barrier_idx = 0;
         if (((cctrl->combat_flags & CmbtF_DoorFight) == 0) && ((cctrl->creature_control_flags & CCFlg_NoCompControl) == 0)
             && flag_is_set(cctrl->arid.route_flags, AridRtF_ThroughBarriers)
-            && (thing->owner != PLAYER_NEUTRAL) && barrier_blocks(barrier, TCF_BlockCreatures) && !players_are_mutual_allies(thing->owner, barrier->owner)
-            && (creature_can_damage_trap(thing, barrier) || object_is_destructible(barrier))
+            && barrier_blocks(barrier, TCF_BlockCreatures) && creature_can_break_barrier(thing, barrier)
             && can_change_from_state_to(thing, thing->active_state, CrSt_CreatureDoorCombat)) {
             set_creature_door_combat(thing, barrier);
         }

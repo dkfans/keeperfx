@@ -36,7 +36,6 @@
 #include "config_objects.h"
 #include "config_trapdoor.h"
 #include "player_data.h"
-#include "player_instances.h"
 #include "ariadne.h"
 #include "ariadne_update.h"
 #include "config_terrain.h"
@@ -936,7 +935,7 @@ void update_navigation_around_all_barriers(void)
     }
 }
 
-static struct Thing *get_barrier_blocking_creature_at(const struct Thing *creatng, const struct Coord3d *pos)
+struct Thing *get_barrier_blocking_creature_at(const struct Thing *creatng, const struct Coord3d *pos)
 {
     int radius = thing_collision_radius(creatng);
     struct SubtileArea curr_area = get_subtile_area_around(&creatng->mappos, radius);
@@ -958,75 +957,21 @@ static TbBool barrier_blocks_creature_at(const struct Thing *creatng, const stru
     return !thing_is_invalid(get_barrier_blocking_creature_at(creatng, pos));
 }
 
-static void sidestep_barrier_at(const struct Thing *creatng, const struct Thing *barrier, struct Coord3d *pos, struct Coord3d wanted_pos, TbBool sidestep_y, int32_t step)
-{
-    struct SubtileArea area = get_subtile_area_around(&barrier->mappos, barrier->solid_size_xy / 2);
-    struct Coord3d heading_pos = wanted_pos;
-    if (!thing_is_possessed(creatng)) {
-        heading_pos = creature_control_get_from_thing(creatng)->arid.current_waypoint_pos;
-    }
-    MapSubtlCoord barrier_beg = area.x_beg;
-    MapSubtlCoord barrier_end = area.x_end;
-    int32_t *axis = &pos->x.val;
-    int32_t *wanted_axis = &wanted_pos.x.val;
-    int32_t creature_axis = creatng->mappos.x.val;
-    int32_t heading_axis = heading_pos.x.val;
-    if (sidestep_y) {
-        barrier_beg = area.y_beg;
-        barrier_end = area.y_end;
-        axis = &pos->y.val;
-        wanted_axis = &wanted_pos.y.val;
-        creature_axis = creatng->mappos.y.val;
-        heading_axis = heading_pos.y.val;
-    }
-    int32_t radius = thing_collision_radius(creatng);
-    int32_t clear_sides[2] = {subtile_coord(barrier_end + 1, 0) + radius, subtile_coord(barrier_beg, 0) - radius};
-    int32_t detours[2];
-    for (int n = 0; n < 2; n++) {
-        detours[n] = abs(clear_sides[n] - creature_axis) + abs(clear_sides[n] - heading_axis);
-    }
-    int preferred_side = 0;
-    if (detours[1] < detours[0]) {
-        preferred_side = 1;
-    }
-    int32_t unchanged_axis = *axis;
-    for (int n = 0; n < 2; n++) {
-        int32_t clear_side = clear_sides[(preferred_side + n) % 2];
-        *wanted_axis = clear_side;
-        if (barrier_blocks_creature_at(creatng, &wanted_pos, barrier)) {
-            continue;
-        }
-        *axis = creature_axis + clamp(clear_side - creature_axis, -step, step);
-        if (!barrier_blocks_creature_at(creatng, pos, barrier)) {
-            return;
-        }
-        *axis = unchanged_axis;
-    }
-}
-
 struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Coord3d *pos)
 {
     struct Thing *barrier = get_barrier_blocking_creature_at(creatng, pos);
     if (thing_is_invalid(barrier)) {
         return INVALID_THING;
     }
-    int32_t step_x = abs(pos->x.val - creatng->mappos.x.val);
-    int32_t step_y = abs(pos->y.val - creatng->mappos.y.val);
     int32_t blocked_flags = get_blocked_flags_at(creatng, pos, barrier_blocks_creature_at, barrier);
     TbBool blocked_only_diagonally = (blocked_flags == (SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ));
     if (blocked_only_diagonally) {
         blocked_flags = SlbBloF_WalledY;
-        if (step_y > step_x) {
+        if (abs(pos->y.val - creatng->mappos.y.val) > abs(pos->x.val - creatng->mappos.x.val)) {
             blocked_flags = SlbBloF_WalledX;
         }
     }
-    struct Coord3d wanted_pos = *pos;
     slide_thing_against_wall_at(creatng, pos, blocked_flags);
-    if ((blocked_flags == SlbBloF_WalledX) && (step_y < step_x)) {
-        sidestep_barrier_at(creatng, barrier, pos, wanted_pos, true, step_x);
-    } else if ((blocked_flags == SlbBloF_WalledY) && (step_x < step_y)) {
-        sidestep_barrier_at(creatng, barrier, pos, wanted_pos, false, step_y);
-    }
     if (barrier_blocks_creature_at(creatng, pos, barrier)) {
         pos->x.val = creatng->mappos.x.val;
         pos->y.val = creatng->mappos.y.val;

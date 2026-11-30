@@ -3290,6 +3290,14 @@ TbBool creature_can_damage_trap(const struct Thing* creatng, const struct Thing*
     return (destructible > 0) || ((destructible >= 0) && creature_has_disarming_weapon(creatng));
 }
 
+TbBool creature_can_break_barrier(const struct Thing* creatng, const struct Thing* barrier)
+{
+    if (is_neutral_thing(creatng) || players_are_mutual_allies(creatng->owner, barrier->owner)) {
+        return false;
+    }
+    return creature_can_damage_trap(creatng, barrier) || object_is_destructible(barrier);
+}
+
 struct Thing* check_for_object_to_fight(struct Thing* thing) //just traps now, could be expanded to non-trap objects
 {
     long m = THING_RANDOM(thing, SMALL_AROUND_SLAB_LENGTH);

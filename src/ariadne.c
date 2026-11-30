@@ -33,6 +33,7 @@
 #include "thing_stats.h"
 #include "thing_navigate.h"
 #include "thing_physics.h"
+#include "creature_states_combt.h"
 #include "gui_topmsg.h"
 #include "map_columns.h"
 #include "map_utils.h"
@@ -1901,6 +1902,19 @@ static TbBool ariadne_creature_reached_position(const struct Thing *thing, const
     return true;
 }
 
+static TbBool ariadne_creature_blocked_by_barrier_at(struct Thing *thing, const struct Coord3d *pos)
+{
+    struct Thing *barrier = get_barrier_blocking_creature_at(thing, pos);
+    if (thing_is_invalid(barrier)) {
+        return false;
+    }
+    struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+    if (flag_is_set(cctrl->arid.route_flags, AridRtF_ThroughBarriers) && creature_can_break_barrier(thing, barrier)) {
+        return false;
+    }
+    return true;
+}
+
 static long ariadne_creature_blocked_by_wall_at(struct Thing *thing, const struct Coord3d *pos)
 {
     if (!flag_is_set(thing->alloc_flags, TAlF_IsControlled) && !terrain_toxic_for_creature_at_position(thing, thing->mappos.x.stl.num, thing->mappos.y.stl.num) && terrain_toxic_for_creature_at_position(thing, pos->x.stl.num, pos->y.stl.num)) {
@@ -1917,7 +1931,10 @@ static long ariadne_creature_blocked_by_wall_at(struct Thing *thing, const struc
     thing->mappos.z.val = mvpos.z.val;
     ret = creature_cannot_move_directly_to(thing, &mvpos);
     thing->mappos.z.val = zmem;
-    return ret;
+    if (ret) {
+        return ret;
+    }
+    return ariadne_creature_blocked_by_barrier_at(thing, &mvpos);
 }
 
 static void ariadne_pull_out_waypoint(const struct Thing *thing, const struct Ariadne *arid, long wpoint_id, struct Coord3d *pos)
