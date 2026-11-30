@@ -322,7 +322,7 @@ TbBool creature_is_actually_scared(const struct Thing *creatng, const struct Thi
 
 long creature_can_move_to_combat(struct Thing *fightng, struct Thing *enmtng)
 {
-    long result = get_thing_navigation_distance(fightng, &enmtng->mappos, NavRtF_Default);
+    long result = get_thing_navigation_distance(fightng, &enmtng->mappos, NavRtF_BreakAllBarriers);
     if (result == -1 || result == INT32_MAX || result >= subtile_coord(21, 0))
     {
         return -1;

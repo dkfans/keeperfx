@@ -403,10 +403,14 @@ TbBool creature_can_travel_over_lava(const struct Thing *creatng)
     return (crconf->hurt_by_lava <= 0) || flag_is_set(creatng->movement_flags, TMvF_Flying);
 }
 
-unsigned char get_barriers_creature_may_break(const struct Thing *creatng)
+unsigned char get_barriers_creature_may_break(const struct Thing *creatng, NaviRouteFlags flags)
 {
     if (is_neutral_thing(creatng)) {
         return NavBrk_None;
+    }
+    struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
+    if (flag_is_set(flags, NavRtF_BreakAllBarriers) || any_flag_is_set(cctrl->combat_flags, (CmbtF_Melee|CmbtF_Ranged|CmbtF_Waiting))) {
+        return NavBrk_All;
     }
     return NavBrk_PlayerOwned;
 }
