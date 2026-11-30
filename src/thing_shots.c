@@ -820,7 +820,7 @@ static TbBool shot_hit_trap_at(struct Thing* shotng, struct Thing* target, struc
     {
 
         short destructible = thing_is_destructible_trap(target);
-        TbBool disarms = (destructible >= 0) && flag_is_set(shotst->model_flags, ShMF_Disarming);
+        TbBool disarms = (destructible >= 0) && flag_is_set(shotst->model_flags, ShMF_Disarming) && !players_are_mutual_allies(shotng->owner, target->owner);
         if (disarms || ((destructible > 0) && shot_hit_type_allows_damage(shotng, target))) {
             damage_done = apply_damage_to_thing(target, shotng->shot.damage, -1);
 
@@ -1478,7 +1478,7 @@ TbBool shot_hit_shootable_thing_at(struct Thing *shotng, struct Thing *target, s
 
 HitTargetFlags collide_filter_thing_is_shootable(const struct Thing *thing, const struct Thing *parntng, HitTargetFlags hit_targets, long a4)
 {
-    if (barrier_blocks(thing, TCF_BlockShots)) {
+    if ((thing != parntng) && barrier_blocks(thing, TCF_BlockShots)) {
         return true;
     }
     PlayerNumber shot_owner = -1;
