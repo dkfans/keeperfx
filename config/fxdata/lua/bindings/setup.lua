@@ -1,8 +1,8 @@
 ---@meta
 
 ---If you have placed down an enemy dungeon heart (not a hero dungeon heart), this command tells Dungeon Keeper that a computer player needs to be assigned.
----@param player playersingle
----@param attitude integer|"ROAMING"
+---@param player playerrange
+---@param attitude integer|"ROAMING"|"OFF"
 function ComputerPlayer(player,attitude) end
 
 ---This command tells the game how long to wait before generating a new creature for each player.

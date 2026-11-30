@@ -6199,10 +6199,6 @@ static void computer_player_check(const struct ScriptLine* scline)
         SCRPTERRLOG("Given owning player range %d is not supported in this command", (int)plr_range_id);
         DEALLOCATE_SCRIPT_VALUE
     }
-    for (long i = plr_start; i < plr_end; i++)
-    {
-        set_flag(value->shorts[2], to_flag(i));
-    }
     if (parameter_is_number(comp_model))
     {
         model = atoi(comp_model);
@@ -6229,52 +6225,38 @@ static void computer_player_check(const struct ScriptLine* scline)
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
+void set_computer_player(PlayerNumber plyr_idx, char player_type, char model, TbBool toggle)
+{
+    if (plyr_idx == PLAYER_NEUTRAL) {
+        return;
+    }
+    struct PlayerInfo* player = get_player(plyr_idx);
+    if (player_type == PT_Roaming) {
+        //kill the old computer first, in case he was already active.
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+        player->player_type = PT_Roaming;
+        player->allocflags |= PlaF_Allocated;
+        player->allocflags |= PlaF_CompCtrl;
+        player->id_number = plyr_idx;
+    } else if (toggle) {
+        script_support_setup_player_as_computer_keeper(plyr_idx, model);
+        struct Dungeon* dungeon = get_dungeon(plyr_idx);
+        dungeon->turns_between_entrance_generation = player->generate_speed;
+        init_creature_states_for_player(plyr_idx);
+        post_init_player(player);
+    } else {
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+    }
+    recalculate_player_creature_digger_lists(plyr_idx);
+}
+
 static void computer_player_process(struct ScriptContext* context)
 {
     char plr_start = context->value->bytes[0];
     char plr_end = context->value->bytes[1];
-    char playertype = context->value->bytes[2];
-    char model = context->value->bytes[3];
-    short owner_flags = context->value->shorts[2];
-    TbBool toggle = context->value->bytes[6];
-    struct PlayerInfo* player = INVALID_PLAYER;
     for (int i = plr_start; i < plr_end; i++)
     {
-        if (i == PLAYER_NEUTRAL)
-        {
-            continue;
-        }
-        if (playertype == PT_Roaming)
-        {
-            //kill the old computer first, in case he was already active.
-            script_support_setup_player_as_zombie_keeper(i);
-
-            player = get_player(i);
-            player->player_type = PT_Roaming;
-            player->allocflags |= PlaF_Allocated;
-            player->allocflags |= PlaF_CompCtrl;
-            player->id_number = i;
-        }
-        else
-        {
-            if (flag_is_set(owner_flags, to_flag(i)))
-            {
-                if (toggle == true)
-                {
-                    script_support_setup_player_as_computer_keeper(i, model);
-                    player = get_player(i);
-                    struct Dungeon* dungeon = get_dungeon(i);
-                    dungeon->turns_between_entrance_generation = player->generate_speed;
-                    init_creature_states_for_player(i);
-                    post_init_player(player);
-                }
-                else
-                {
-                    script_support_setup_player_as_zombie_keeper(i);
-                }
-            }
-        }
-        recalculate_player_creature_digger_lists(i);
+        set_computer_player(i, context->value->bytes[2], context->value->bytes[3], context->value->bytes[6]);
     }
 }
 
