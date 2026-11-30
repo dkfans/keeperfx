@@ -273,7 +273,7 @@ function Obj.WinLevelHandling()
         -- This also happens in level 1, but is slightly delayed there to allow the player to see the cat first. Otherwise, despawn the cat instantly
         Game.CatDespawnDelay = 1
         if (Map.map_number == 1) then
-            Game.CatDespawnDelay = 300
+            Game.CatDespawnDelay = 150
         end
 
         RegisterTimerEvent(

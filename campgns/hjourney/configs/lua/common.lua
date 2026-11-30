@@ -166,7 +166,7 @@ function UseEndlessRod(player, power_kind, power_level, stl_x, stl_y, thing, is_
 end
 
 function CanPickupSlab(kind)
-    local slabAllowsPickup = [ 
+    local slabAllowsPickup = {
         "WATER",
         "LAVA",
         "PATH",
@@ -184,7 +184,7 @@ function CanPickupSlab(kind)
         "BARRACK_AREA",
         "GUARD_AREA",
         "BOOK_SHELVES"
-    ]
+    }
 
     return HelperFunctions.TableContains(slabAllowsPickup, kind)
 end

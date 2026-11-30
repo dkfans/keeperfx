@@ -274,7 +274,7 @@ function UpdateFlightCandle(trap)
 end
 
 function CreatureNaturallyFlies(model)
-    local flyingCreatures = [ "FAIRY", "FLY", "FIREFLY", "GHOST" ]
+    local flyingCreatures = { "FAIRY", "FLY", "FIREFLY", "GHOST" }
     return HelperFunctions.TableContains(flyingCreatures, model)
 end
 
