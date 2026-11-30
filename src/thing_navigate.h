@@ -39,7 +39,6 @@ enum SlabBlockedFlags {
 enum NaviRouteFlagValues {
     NavRtF_Default   = 0x00,
     NavRtF_NoOwner   = 0x01,
-    NavRtF_BreakAllBarriers = 0x04,
 };
 
 
@@ -49,19 +48,13 @@ enum NaviRouteFlagValues {
 struct Thing;
 struct Room;
 
-enum NavBarrierBreakingValues {
-    NavBrk_None = 0,
-    NavBrk_PlayerOwned,
-    NavBrk_All,
-};
-
 void reset_interpolation_of_thing(struct Thing *thing);
 
 /******************************************************************************/
 extern long owner_player_navigating;
 extern long nav_thing_can_travel_over_lava;
 extern int32_t nav_thing_is_flying;
-extern unsigned char nav_thing_breaks_barriers;
+extern TbBool nav_thing_breaks_barriers;
 
 #pragma pack()
 /******************************************************************************/
@@ -75,7 +68,6 @@ TbBool setup_person_move_to_coord_f(struct Thing *thing, const struct Coord3d *p
 TbBool setup_person_move_backwards_to_coord(struct Thing *thing, const struct Coord3d *pos, NaviRouteFlags flags);
 
 TbBool creature_can_travel_over_lava(const struct Thing *creatng);
-unsigned char get_barriers_creature_may_break(const struct Thing *creatng, NaviRouteFlags flags);
 TbBool can_step_on_unsafe_terrain_at_position(const struct Thing *creatng, MapSubtlCoord stl_x, MapSubtlCoord stl_y);
 TbBool terrain_toxic_for_creature_at_position(const struct Thing *creatng, MapSubtlCoord stl_x, MapSubtlCoord stl_y);
 

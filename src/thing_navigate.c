@@ -53,7 +53,7 @@ extern "C" {
 long owner_player_navigating;
 long nav_thing_can_travel_over_lava;
 int32_t nav_thing_is_flying;
-unsigned char nav_thing_breaks_barriers;
+TbBool nav_thing_breaks_barriers;
 
 /******************************************************************************/
 
@@ -401,18 +401,6 @@ TbBool creature_can_travel_over_lava(const struct Thing *creatng)
     // Check if a creature can fly in this moment - we don't care if it's natural ability
     // or temporary spell effect
     return (crconf->hurt_by_lava <= 0) || flag_is_set(creatng->movement_flags, TMvF_Flying);
-}
-
-unsigned char get_barriers_creature_may_break(const struct Thing *creatng, NaviRouteFlags flags)
-{
-    if (is_neutral_thing(creatng)) {
-        return NavBrk_None;
-    }
-    struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
-    if (flag_is_set(flags, NavRtF_BreakAllBarriers) || any_flag_is_set(cctrl->combat_flags, (CmbtF_Melee|CmbtF_Ranged|CmbtF_Waiting))) {
-        return NavBrk_All;
-    }
-    return NavBrk_PlayerOwned;
 }
 
 TbBool can_step_on_unsafe_terrain_at_position(const struct Thing *creatng, MapSubtlCoord stl_x, MapSubtlCoord stl_y)
