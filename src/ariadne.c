@@ -2556,7 +2556,7 @@ TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path
     }
     path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
     TbBool through_barriers = false;
-    if ((path->waypoints_num <= 0) && !is_neutral_thing(thing)) {
+    if ((path->waypoints_num <= 0) && !flag_is_set(flags, AridRtF_AvoidBarriers) && !is_neutral_thing(thing)) {
         nav_thing_breaks_barriers = true;
         path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
         through_barriers = (path->waypoints_num > 0);

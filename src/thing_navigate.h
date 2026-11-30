@@ -39,6 +39,7 @@ enum SlabBlockedFlags {
 enum NaviRouteFlagValues {
     NavRtF_Default   = 0x00,
     NavRtF_NoOwner   = 0x01,
+    NavRtF_AvoidBarriers = 0x04,
 };
 
 

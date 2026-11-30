@@ -1963,7 +1963,7 @@ short creature_doing_nothing(struct Thing *creatng)
         struct Coord3d pos;
         if (get_random_position_in_dungeon_for_creature(creatng->owner, CrWaS_WithinDungeon, creatng, &pos))
         {
-            if (setup_person_move_to_coord(creatng, &pos, NavRtF_Default))
+            if (setup_person_move_to_coord(creatng, &pos, NavRtF_AvoidBarriers))
             {
                 creatng->continue_state = CrSt_CreatureDoingNothing;
                 return 1;
@@ -2018,7 +2018,7 @@ TbBool creature_choose_random_destination_on_valid_adjacent_slab(struct Thing *t
             struct Coord3d locpos;
             if (creature_find_safe_position_to_move_within_slab(&locpos, thing, slb_x, slb_y, start_stl))
             {
-                if (setup_person_move_to_coord(thing, &locpos, NavRtF_Default))
+                if (setup_person_move_to_coord(thing, &locpos, NavRtF_AvoidBarriers))
                 {
                     SYNCDBG(8,"Moving thing %s index %d from (%d,%d) to (%d,%d)", thing_model_name(thing),
                         (int)thing->index, (int)thing->mappos.x.stl.num, (int)thing->mappos.y.stl.num,
@@ -2036,7 +2036,7 @@ TbBool creature_choose_random_destination_on_valid_adjacent_slab(struct Thing *t
         struct Coord3d locpos;
         if (creature_find_any_position_to_move_within_slab(&locpos, thing, slb_x, slb_y, start_stl))
         {
-            if (setup_person_move_to_coord(thing, &locpos, NavRtF_Default))
+            if (setup_person_move_to_coord(thing, &locpos, NavRtF_AvoidBarriers))
             {
                 SYNCDBG(8,"Short moving %s index %d from (%d,%d) to (%d,%d)", thing_model_name(thing),
                     (int)thing->index, (int)thing->mappos.x.stl.num, (int)thing->mappos.y.stl.num,

@@ -111,6 +111,7 @@ enum AriadneRouteFlagValues {
     AridRtF_Default   = 0x00,
     AridRtF_NoOwner   = 0x01,
     AridRtF_ThroughBarriers = 0x02,
+    AridRtF_AvoidBarriers = 0x04,
 };
 
 enum AriadneUpdateStateValues {
