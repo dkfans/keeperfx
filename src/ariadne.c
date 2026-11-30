@@ -2544,7 +2544,7 @@ static AriadneReturn ariadne_prepare_creature_route_target_reached(const struct 
     return AridRet_OK;
 }
 
-void ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
+TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name)
 {
     memset(path, 0, sizeof(struct Path));
@@ -2560,16 +2560,19 @@ void ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
         nav_sizexy--;
     }
     path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
+    TbBool through_barriers = false;
     if (path->waypoints_num <= 0) {
         nav_thing_breaks_barriers = get_barriers_creature_may_break(thing);
         if (nav_thing_breaks_barriers != NavBrk_None) {
             path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
+            through_barriers = (path->waypoints_num > 0);
         }
         nav_thing_breaks_barriers = NavBrk_None;
     }
     nav_thing_can_travel_over_lava = 0;
     nav_thing_is_flying = 0;
     owner_player_navigating = -1;
+    return through_barriers;
 }
 
 /**
@@ -2589,7 +2592,10 @@ static AriadneReturn ariadne_prepare_creature_route_to_target_f(const struct Thi
     struct Path path;
     NAVIDBG(18,"%s: The %s index %d from %3d,%3d to %3d,%3d", func_name, thing_model_name(thing), (int)thing->index,
         (int)srcpos->x.stl.num, (int)srcpos->y.stl.num, (int)dstpos->x.stl.num, (int)dstpos->y.stl.num);
-    ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name);
+    clear_flag(flags, AridRtF_ThroughBarriers);
+    if (ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name)) {
+        set_flag(flags, AridRtF_ThroughBarriers);
+    }
     // Fill the Ariadne struct
     arid->startpos.x.val = srcpos->x.val;
     arid->startpos.y.val = srcpos->y.val;

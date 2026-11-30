@@ -110,6 +110,7 @@ enum CreatureNavigationRadius {
 enum AriadneRouteFlagValues {
     AridRtF_Default   = 0x00,
     AridRtF_NoOwner   = 0x01,
+    AridRtF_ThroughBarriers = 0x02,
 };
 
 enum AriadneUpdateStateValues {
@@ -216,7 +217,7 @@ AriadneReturn ariadne_initialise_creature_route_f(struct Thing *thing, const str
 #define ariadne_initialise_creature_route(thing, pos, speed, flags) ariadne_initialise_creature_route_f(thing, pos, speed, flags, __func__)
 AriadneReturn creature_follow_route_to_using_gates(struct Thing *thing, struct Coord3d *finalpos, struct Coord3d *nextpos, long speed, AriadneRouteFlags flags);
 
-void ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
+TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name);
 long ariadne_count_waypoints_on_creature_route_to_target_f(const struct Thing *thing,
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name);
