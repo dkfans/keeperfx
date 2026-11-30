@@ -2631,7 +2631,8 @@ TngUpdateRet process_creature_state(struct Thing *thing)
     if (cctrl->collided_barrier_idx != 0) {
         struct Thing* barrier = thing_get(cctrl->collided_barrier_idx);
         cctrl->collided_barrier_idx = 0;
-        if (((cctrl->combat_flags & CmbtF_DoorFight) == 0) && ((cctrl->creature_control_flags & CCFlg_NoCompControl) == 0)
+        if (thing_exists(barrier) && (barrier->creation_turn == cctrl->collided_barrier_creation_turn)
+            && ((cctrl->combat_flags & CmbtF_DoorFight) == 0) && ((cctrl->creature_control_flags & CCFlg_NoCompControl) == 0)
             && flag_is_set(cctrl->arid.route_flags, AridRtF_ThroughBarriers)
             && barrier_blocks(barrier, TCF_BlockCreatures) && creature_can_break_barrier(thing, barrier)
             && can_change_from_state_to(thing, thing->active_state, CrSt_CreatureDoorCombat)) {
@@ -2885,7 +2886,9 @@ TbBool get_creature_move_position(struct Thing *thing, struct Coord3d *nxpos, Tb
     nxpos->z.val = clamp(velo_z, -MAX_VELOCITY, MAX_VELOCITY) + thing->mappos.z.val;
     struct Thing* barrier = slide_creature_against_barrier_at(thing, nxpos);
     if (record_collisions && !thing_is_invalid(barrier)) {
-        creature_control_get_from_thing(thing)->collided_barrier_idx = barrier->index;
+        struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+        cctrl->collided_barrier_idx = barrier->index;
+        cctrl->collided_barrier_creation_turn = barrier->creation_turn;
     }
     if (!thing_in_wall_at(thing, nxpos) || creature_can_pass_through_wall_at(thing, nxpos)) {
         return true;
