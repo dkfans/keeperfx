@@ -2537,6 +2537,27 @@ static AriadneReturn ariadne_prepare_creature_route_target_reached(const struct 
     return AridRet_OK;
 }
 
+void ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
+    const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name)
+{
+    memset(path, 0, sizeof(struct Path));
+    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
+    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
+    if (flag_is_set(flags, AridRtF_NoOwner)) {
+        owner_player_navigating = -1;
+    } else {
+        owner_player_navigating = thing->owner;
+    }
+    long nav_sizexy = thing_nav_block_sizexy(thing);
+    if (nav_sizexy > 0) {
+        nav_sizexy--;
+    }
+    path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
+    nav_thing_can_travel_over_lava = 0;
+    nav_thing_is_flying = 0;
+    owner_player_navigating = -1;
+}
+
 /**
  * Prepares creature route from source to destination position.
  * @param thing
@@ -2552,26 +2573,9 @@ static AriadneReturn ariadne_prepare_creature_route_to_target_f(const struct Thi
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, long speed, AriadneRouteFlags flags, const char *func_name)
 {
     struct Path path;
-    long nav_sizexy;
     NAVIDBG(18,"%s: The %s index %d from %3d,%3d to %3d,%3d", func_name, thing_model_name(thing), (int)thing->index,
         (int)srcpos->x.stl.num, (int)srcpos->y.stl.num, (int)dstpos->x.stl.num, (int)dstpos->y.stl.num);
-    memset(&path, 0, sizeof(struct Path));
-    // Set the required parameters
-    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
-    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
-    if ((flags & AridRtF_NoOwner) != 0)
-        owner_player_navigating = -1;
-    else
-        owner_player_navigating = thing->owner;
-    nav_sizexy = thing_nav_block_sizexy(thing);
-    if (nav_sizexy > 0) nav_sizexy--;
-    // Find the path
-    path_init8_wide_f(&path, srcpos->x.val, srcpos->y.val,
-        dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
-    // Reset globals
-    nav_thing_can_travel_over_lava = 0;
-    nav_thing_is_flying = 0;
-    owner_player_navigating = -1;
+    ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name);
     // Fill the Ariadne struct
     arid->startpos.x.val = srcpos->x.val;
     arid->startpos.y.val = srcpos->y.val;
@@ -2630,27 +2634,9 @@ long ariadne_count_waypoints_on_creature_route_to_target_f(const struct Thing *t
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name)
 {
     struct Path path;
-    long nav_sizexy;
     NAVIDBG(18,"%s: The %s index %d from %3d,%3d to %3d,%3d", func_name, thing_model_name(thing), (int)thing->index,
         (int)srcpos->x.stl.num, (int)srcpos->y.stl.num, (int)dstpos->x.stl.num, (int)dstpos->y.stl.num);
-    memset(&path, 0, sizeof(struct Path));
-    // Set the required parameters
-    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
-    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
-    if ((flags & AridRtF_NoOwner) != 0)
-        owner_player_navigating = -1;
-    else
-        owner_player_navigating = thing->owner;
-    nav_sizexy = thing_nav_block_sizexy(thing);
-    if (nav_sizexy > 0) nav_sizexy--;
-    // Find the path
-    path_init8_wide_f(&path, srcpos->x.val, srcpos->y.val,
-        dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
-    // Reset globals
-    nav_thing_can_travel_over_lava = 0;
-    nav_thing_is_flying = 0;
-    owner_player_navigating = -1;
-    // Note: since this point, the function body should be identical to ariadne_prepare_creature_route_to_target().
+    ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name);
     NAVIDBG(19,"%s: Finished, %d waypoints",func_name,(int)path.waypoints_num);
     return path.waypoints_num;
 }

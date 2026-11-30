@@ -39,6 +39,7 @@
 #include "thing_objects.h"
 #include "thing_effects.h"
 #include "thing_navigate.h"
+#include "ariadne.h"
 #include "thing_corpses.h"
 #include "room_data.h"
 #include "room_jobs.h"
@@ -4705,30 +4706,13 @@ TbBool creature_can_hear_within_distance(const struct Thing *thing, long dist)
     }
 }
 
-long get_thing_navigation_distance(struct Thing* creatng, struct Coord3d* pos, unsigned char resetOwnerPlayerNavigating)
+long get_thing_navigation_distance(struct Thing* creatng, struct Coord3d* pos, NaviRouteFlags flags)
 {
     if (pos->x.val == creatng->mappos.x.val && pos->y.val == creatng->mappos.y.val)
         return 0;
 
-    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(creatng);
-    nav_thing_is_flying = flag_is_set(creatng->movement_flags, TMvF_Flying);
-    if (resetOwnerPlayerNavigating)
-        owner_player_navigating = -1;
-    else
-        owner_player_navigating = creatng->owner;
-    long nav_sizexy = thing_nav_block_sizexy(creatng);
-    if (nav_sizexy > 0)
-        --nav_sizexy;
-    struct Path path = {0};
-    path_init8_wide_f(
-        &path,
-        creatng->mappos.x.val,
-        creatng->mappos.y.val,
-        pos->x.val,
-        pos->y.val,
-        -2, nav_sizexy, __func__);
-    nav_thing_can_travel_over_lava = 0;
-    nav_thing_is_flying = 0;
+    struct Path path;
+    ariadne_find_creature_path_f(creatng, &path, &creatng->mappos, pos, flags, __func__);
 
     int distance = 0;
     if (!path.waypoints_num)
