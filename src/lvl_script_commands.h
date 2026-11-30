@@ -57,7 +57,6 @@ enum CreatureConfiguration
 };
 
 TbBool get_creature_configuration_variable(const char *name, short *block, short *creatvar);
-void set_computer_player(PlayerNumber plyr_idx, char player_type, char model, TbBool toggle);
 
 #ifdef __cplusplus
 }

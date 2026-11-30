@@ -586,6 +586,7 @@ struct Thing* find_creature_for_defend_pickup(struct Computer2* comp);
 
 TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, long comp_model);
 TbBool script_support_setup_player_as_zombie_keeper(PlayerNumber plyr_idx);
+void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, TbBool toggle);
 TbBool reactivate_build_process(struct Computer2* comp, RoomKind rkind);
 /******************************************************************************/
 #ifdef __cplusplus

@@ -102,7 +102,7 @@ static int lua_Computer_player(lua_State *L)
     }
     for (PlayerNumber i = player_range.start_idx; i < player_range.end_idx; i++)
     {
-        set_computer_player(i, player_type, model, toggle);
+        script_set_computer_player(i, player_type, model, toggle);
     }
     return 0;
 }

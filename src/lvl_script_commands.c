@@ -6225,38 +6225,13 @@ static void computer_player_check(const struct ScriptLine* scline)
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
-void set_computer_player(PlayerNumber plyr_idx, char player_type, char model, TbBool toggle)
-{
-    if (plyr_idx == PLAYER_NEUTRAL) {
-        return;
-    }
-    struct PlayerInfo* player = get_player(plyr_idx);
-    if (player_type == PT_Roaming) {
-        //kill the old computer first, in case he was already active.
-        script_support_setup_player_as_zombie_keeper(plyr_idx);
-        player->player_type = PT_Roaming;
-        player->allocflags |= PlaF_Allocated;
-        player->allocflags |= PlaF_CompCtrl;
-        player->id_number = plyr_idx;
-    } else if (toggle) {
-        script_support_setup_player_as_computer_keeper(plyr_idx, model);
-        struct Dungeon* dungeon = get_dungeon(plyr_idx);
-        dungeon->turns_between_entrance_generation = player->generate_speed;
-        init_creature_states_for_player(plyr_idx);
-        post_init_player(player);
-    } else {
-        script_support_setup_player_as_zombie_keeper(plyr_idx);
-    }
-    recalculate_player_creature_digger_lists(plyr_idx);
-}
-
 static void computer_player_process(struct ScriptContext* context)
 {
     char plr_start = context->value->bytes[0];
     char plr_end = context->value->bytes[1];
     for (int i = plr_start; i < plr_end; i++)
     {
-        set_computer_player(i, context->value->bytes[2], context->value->bytes[3], context->value->bytes[6]);
+        script_set_computer_player(i, context->value->bytes[2], context->value->bytes[3], context->value->bytes[6]);
     }
 }
 
