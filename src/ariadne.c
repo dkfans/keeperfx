@@ -312,8 +312,11 @@ static long navigation_rule_normal(NavColour treeA, NavColour treeB)
       return NavigationRule_Blocked;
     if ((treeB & (NAVMAP_OWNERSELECT_MASK | NAVMAP_UNSAFE_SURFACE | NAVMAP_ABYSS | NAVMAP_BREAKABLE_BARRIER)) == 0)
       return NavigationRule_Normal;
-    if (((treeB & NAVMAP_BREAKABLE_BARRIER) != 0) && !nav_thing_breaks_barriers)
-      return NavigationRule_Blocked;
+    if ((treeB & NAVMAP_BREAKABLE_BARRIER) != 0) {
+        if ((nav_barrier_breaking_player == -1) || flag_is_set(get_navtree_owner_flags(treeB), to_flag(nav_barrier_breaking_player))) {
+            return NavigationRule_Blocked;
+        }
+    }
     if (owner_player_navigating != -1)
     {
         if (get_navtree_owner_flags(treeB) & (1 << owner_player_navigating))
@@ -2574,10 +2577,10 @@ TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path
     path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
     TbBool through_barriers = false;
     if ((path->waypoints_num <= 0) && !flag_is_set(flags, AridRtF_AvoidBarriers) && !is_neutral_thing(thing)) {
-        nav_thing_breaks_barriers = true;
+        nav_barrier_breaking_player = thing->owner;
         path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
         through_barriers = (path->waypoints_num > 0);
-        nav_thing_breaks_barriers = false;
+        nav_barrier_breaking_player = -1;
     }
     nav_thing_can_travel_over_lava = 0;
     nav_thing_is_flying = 0;

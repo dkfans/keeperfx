@@ -53,7 +53,7 @@ extern "C" {
 long owner_player_navigating;
 long nav_thing_can_travel_over_lava;
 int32_t nav_thing_is_flying;
-TbBool nav_thing_breaks_barriers;
+PlayerNumber nav_barrier_breaking_player = -1;
 
 /******************************************************************************/
 
