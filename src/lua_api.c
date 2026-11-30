@@ -21,7 +21,6 @@
 #include "player_utils.h"
 #include "player_data.h"
 #include "lvl_script_lib.h"
-#include "lvl_filesdk1.h"
 #include "room_library.h"
 #include "room_util.h"
 #include "keeperfx.hpp"
@@ -2626,10 +2625,7 @@ static int lua_run_dkscript_command(lua_State *L)
     strncpy(map_command, map_command_const, sizeof(map_command) - 1);
     map_command[sizeof(map_command) - 1] = '\0'; // Ensure null termination
 
-    int32_t map_file_version = level_file_version;
-    level_file_version = 99;
-    script_scan_line(map_command, false, level_file_version);
-    level_file_version = map_file_version;
+    script_scan_line(map_command, false, 99);
     return 0;
 }
 

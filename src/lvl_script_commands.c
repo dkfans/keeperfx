@@ -64,7 +64,6 @@
 extern "C" {
 #endif
 
-extern long level_file_version;
 
 #define MAX_CONFIG_VALUES 4
 
@@ -1815,7 +1814,7 @@ static void count_creatures_at_action_point_check(const struct ScriptLine* sclin
     const char *flag_name = scline->tp[4];
 
     int32_t flag_id, flag_type;
-    if (!parse_get_varib(flag_name, &flag_id, &flag_type, level_file_version))
+    if (!parse_get_varib(flag_name, &flag_id, &flag_type, scline->file_version))
     {
         SCRPTERRLOG("Unknown flag, '%s'", flag_name);
         return;
@@ -3712,7 +3711,7 @@ static void add_bonus_time_process(struct ScriptContext *context)
 static void display_variable_check(const struct ScriptLine *scline)
 {
     int32_t varib_id, varib_type;
-    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, level_file_version))
+    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
     {
         SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
         return;
@@ -3749,7 +3748,7 @@ static void display_variable_process(struct ScriptContext *context)
 static void display_variable_with_label_check(const struct ScriptLine *scline)
 {
     int32_t varib_id, varib_type;
-    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, level_file_version))
+    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
     {
         SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
         return;
@@ -3846,7 +3845,7 @@ static void hide_variable_check(const struct ScriptLine *scline)
 
     if (scline->tp[1][0] != '\0')
     {
-        if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, level_file_version))
+        if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
         {
             SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
             return;
@@ -4656,11 +4655,11 @@ static void if_check(const struct ScriptLine *scline)
       return;
     }
     // Recognize variable
-    if (!parse_get_varib(varib_name, &varib_id, &varib_type, level_file_version))
+    if (!parse_get_varib(varib_name, &varib_id, &varib_type, scline->file_version))
     {
         return;
     }
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -4802,7 +4801,7 @@ static void if_available_check(const struct ScriptLine *scline)
             }
         }
     }
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -4903,7 +4902,7 @@ static void if_controls_check(const struct ScriptLine *scline)
         }
     }
 
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -6187,7 +6186,7 @@ static void computer_player_check(const struct ScriptLine* scline)
     char type = PT_Keeper;
     TbBool toggle = true;
 
-    if (level_file_version == 0 && plr_range_id == PLAYER_GOOD)
+    if (scline->file_version == 0 && plr_range_id == PLAYER_GOOD)
     {
         SCRPTERRLOG("PLAYER_GOOD COMPUTER_PLAYER cannot be set in level version 0.");
         DEALLOCATE_SCRIPT_VALUE
@@ -6575,7 +6574,7 @@ static void set_computer_event_check(const struct ScriptLine* scline)
     }
     value->shorts[0] = plr_start;
     value->shorts[1] = plr_end;
-    value->longs[7] = level_file_version;
+    value->longs[7] = scline->file_version;
     value->longs[1] = scline->np[2];
     value->longs[2] = scline->np[3];
     value->longs[3] = scline->np[4];
@@ -6883,7 +6882,7 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
 {
     ALLOCATE_SCRIPT_VALUE(scline->command, 0);
     long id;
-    if (level_file_version > 0)
+    if (scline->file_version > 0)
     {
         if (parameter_is_number(scline->tp[0]))
         {
