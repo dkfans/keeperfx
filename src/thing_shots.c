@@ -1532,7 +1532,7 @@ struct Thing *get_thing_collided_with_at_satisfying_filter(struct Thing *shotng,
     MapSubtlCoord stl_x_max;
     MapSubtlCoord stl_y_max;
     {
-        int radius = 384;
+        int radius = 384 + max(barrier_search_margin, 0) * COORD_PER_STL;
         stl_x_min = coord_subtile(pos->x.val - radius);
         if (stl_x_min < 0)
             stl_x_min = 0;

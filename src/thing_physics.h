@@ -66,6 +66,7 @@ long thing_in_wall_at(const struct Thing *thing, const struct Coord3d *pos);
 long thing_in_wall_at_with_radius(const struct Thing *thing, const struct Coord3d *pos, unsigned long radius);
 TbBool creature_can_pass_through_wall_at(const struct Thing *thing, const struct Coord3d *pos);
 int32_t get_blocked_flags_at(const struct Thing *thing, const struct Coord3d *pos, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle);
+extern MapSubtlDelta barrier_search_margin;
 TbBool barrier_blocks(const struct Thing *barrier, uint32_t collision_flag);
 TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag);
 TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thing *target);

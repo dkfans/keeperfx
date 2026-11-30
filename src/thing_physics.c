@@ -752,7 +752,7 @@ static uint32_t get_collision_flags(const struct Thing *thing)
     return 0;
 }
 
-static MapSubtlDelta barrier_search_margin = -1;
+MapSubtlDelta barrier_search_margin = -1;
 static GameTurn barrier_search_turn = 0;
 
 void refresh_barrier_search_margin(void)
