@@ -71,7 +71,7 @@ TbBool barrier_blocks(const struct Thing *barrier, uint32_t collision_flag);
 TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag);
 TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thing *target);
 MapCoordDelta get_combat_distance_to_barrier(const struct Thing *creatng, const struct Thing *barrier);
-PlayerBitFlags get_players_avoiding_barriers_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y);
+NavColour get_barrier_navigation_colour_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y);
 void refresh_barrier_search_margin(void);
 void update_navigation_around_barrier(const struct Thing *thing);
 void update_navigation_around_all_barriers(void);

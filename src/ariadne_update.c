@@ -1657,11 +1657,11 @@ static NavColour get_navigation_colour(long stl_x, long stl_y)
     {
         return wall_colour;
     }
-    PlayerBitFlags players_avoiding_barriers = get_players_avoiding_barriers_at(stl_x, stl_y);
-    if (players_avoiding_barriers == (to_flag(PLAYERS_COUNT) - 1)) {
+    NavColour barrier_colour = get_barrier_navigation_colour_at(stl_x, stl_y);
+    if ((barrier_colour & NAVMAP_OWNERSELECT_MASK) == NAVMAP_OWNERSELECT_MASK) {
         return wall_colour;
     }
-    return get_navigation_colour_for_cube(stl_x, stl_y) | (players_avoiding_barriers << NAVMAP_OWNERSELECT_BIT);
+    return get_navigation_colour_for_cube(stl_x, stl_y) | barrier_colour;
 }
 
 static void init_navigation_map(void)

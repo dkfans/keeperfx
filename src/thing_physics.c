@@ -884,27 +884,30 @@ TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thi
     return barrier_blocks_line_to_thing(&eye_pos, target, TCF_BlockSight);
 }
 
-static TbBool collect_players_avoiding_barrier(const struct Thing *barrier, void *context)
+static TbBool collect_barrier_navigation_colour(const struct Thing *barrier, void *context)
 {
-    PlayerBitFlags *players = context;
+    NavColour *colour = context;
     if (!barrier_blocks(barrier, TCF_BlockCreatures)) {
         return false;
     }
     TbBool destructible = (thing_is_destructible_trap(barrier) > 0) || object_is_destructible(barrier);
+    if (destructible) {
+        *colour |= NAVMAP_BREAKABLE_BARRIER;
+    }
     for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++) {
-        if (!destructible || (plyr_idx == game.neutral_player_num) || players_are_mutual_allies(plyr_idx, barrier->owner)) {
-            *players |= to_flag(plyr_idx);
+        if (!destructible || players_are_mutual_allies(plyr_idx, barrier->owner)) {
+            *colour |= (to_flag(plyr_idx) << NAVMAP_OWNERSELECT_BIT);
         }
     }
     return false;
 }
 
-PlayerBitFlags get_players_avoiding_barriers_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
+NavColour get_barrier_navigation_colour_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
 {
     struct SubtileArea area = {stl_x, stl_y, stl_x, stl_y};
-    PlayerBitFlags players = 0;
-    find_barrier_covering_area(&area, collect_players_avoiding_barrier, &players);
-    return players;
+    NavColour colour = 0;
+    find_barrier_covering_area(&area, collect_barrier_navigation_colour, &colour);
+    return colour;
 }
 
 void update_navigation_around_barrier(const struct Thing *thing)
