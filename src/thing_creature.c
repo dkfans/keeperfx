@@ -2889,6 +2889,11 @@ TbBool get_creature_move_position(struct Thing *thing, struct Coord3d *nxpos, Tb
         struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
         cctrl->collided_barrier_idx = barrier->index;
         cctrl->collided_barrier_creation_turn = barrier->creation_turn;
+        TbBool fully_blocked = (nxpos->x.val == thing->mappos.x.val) && (nxpos->y.val == thing->mappos.y.val);
+        TbBool will_break_through = flag_is_set(cctrl->arid.route_flags, AridRtF_ThroughBarriers) && creature_can_break_barrier(thing, barrier);
+        if (fully_blocked && !will_break_through) {
+            ariadne_invalidate_creature_route(thing);
+        }
     }
     if (!thing_in_wall_at(thing, nxpos) || creature_can_pass_through_wall_at(thing, nxpos)) {
         return true;
