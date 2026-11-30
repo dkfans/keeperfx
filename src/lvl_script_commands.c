@@ -6600,6 +6600,7 @@ static void set_computer_event_check(const struct ScriptLine* scline)
     }
     value->shorts[0] = plr_start;
     value->shorts[1] = plr_end;
+    value->longs[7] = level_file_version;
     value->longs[1] = scline->np[2];
     value->longs[2] = scline->np[3];
     value->longs[3] = scline->np[4];
@@ -6624,6 +6625,7 @@ static void set_computer_event_process(struct ScriptContext* context)
     long secondary_parameter = context->value->longs[3];
     long tertiary_parameter = context->value->longs[4];
     long last_test_gameturn = context->value->longs[5];
+    int32_t file_version = context->value->longs[7];
 
     long n = 0;
     for (long i = plr_start; i < plr_end; i++)
@@ -6639,7 +6641,7 @@ static void set_computer_event_process(struct ScriptContext* context)
                 break;
             if (strcasecmp(evntname, event->name) == 0)
             {
-                if (level_file_version > 0)
+                if (file_version > 0)
                 {
                     SCRPTLOG("Changing computer %d event '%s' config from (%d,%d,%d,%d,%d) to (%d,%d,%d,%d,%d)",
                         (int)i, event->name,
@@ -6937,6 +6939,7 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
     else
     {
         id = scline->np[0];
+        value->shorts[0] = GID_NONE;
     }
     if (id < 0)
     {
@@ -6951,23 +6954,12 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
 
 static void tutorial_flash_button_process(struct ScriptContext* context)
 {
-    if (level_file_version > 0)
-    {
-        if (context->value->shorts[0] > GID_NONE)
-        {
-            short button_id = get_button_designation(context->value->shorts[0], context->value->shorts[1]);
-            if (button_id >= 0)
-            {
-                gui_set_button_flashing(button_id, context->value->longs[1]);
-            }
+    if (context->value->shorts[0] > GID_NONE) {
+        short button_id = get_button_designation(context->value->shorts[0], context->value->shorts[1]);
+        if (button_id >= 0) {
+            gui_set_button_flashing(button_id, context->value->longs[1]);
         }
-        else
-        {
-            gui_set_button_flashing(context->value->shorts[1], context->value->longs[1]);
-        }
-    }
-    else
-    {
+    } else {
         gui_set_button_flashing(context->value->shorts[1], context->value->longs[1]);
     }
 }

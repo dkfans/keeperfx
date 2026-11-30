@@ -85,6 +85,9 @@ static int lua_Set_generate_speed(lua_State *L)
 static int lua_Computer_player(lua_State *L)
 {
     struct PlayerRange player_range = luaL_checkPlayerRange(L, 1);
+    if (player_range.start_idx < 0) {
+        return luaL_argerror(L, 1, "expected a valid player");
+    }
     char player_type = PT_Keeper;
     char model = 0;
     TbBool toggle = true;
