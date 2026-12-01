@@ -6184,7 +6184,7 @@ static void computer_player_check(const struct ScriptLine* scline)
     int plr_end;
     char model = 0;
     char type = PT_Keeper;
-    TbBool toggle = true;
+    unsigned char control = SPCtrl_Computer;
 
     if (scline->file_version == 0 && plr_range_id == PLAYER_GOOD)
     {
@@ -6197,30 +6197,21 @@ static void computer_player_check(const struct ScriptLine* scline)
     {
         SCRPTERRLOG("Given owning player range %d is not supported in this command", (int)plr_range_id);
         DEALLOCATE_SCRIPT_VALUE
+        return;
     }
-    if (parameter_is_number(comp_model))
-    {
+    if (parameter_is_number(comp_model)) {
         model = atoi(comp_model);
-    }
-    else if (strcasecmp(comp_model, "ROAMING") == 0)
-    {
-        type = PT_Roaming;
-    }
-    else if (strcasecmp(comp_model, "OFF") == 0)
-    {
-        toggle = false;
-    }
-    else
-    {
+    } else if (!script_parse_computer_player_mode(comp_model, &type, &control)) {
         SCRPTERRLOG("invalid COMPUTER_PLAYER param '%s'", comp_model);
         DEALLOCATE_SCRIPT_VALUE
+        return;
     }
 
     value->bytes[0] = plr_start;
     value->bytes[1] = plr_end;
     value->bytes[2] = type;
     value->bytes[3] = model;
-    value->bytes[6] = toggle;
+    value->bytes[6] = control;
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 

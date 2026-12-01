@@ -86,22 +86,18 @@ static int lua_Computer_player(lua_State *L)
     struct PlayerRange player_range = luaL_checkPlayerRange(L, 1);
     char player_type = PT_Keeper;
     char model = 0;
-    TbBool toggle = true;
+    unsigned char control = SPCtrl_Computer;
     if (lua_isnumber(L, 2)) {
         model = luaL_checkint(L, 2);
     } else {
         const char* comp_model = luaL_checkstring(L, 2);
-        if (strcasecmp(comp_model, "ROAMING") == 0) {
-            player_type = PT_Roaming;
-        } else if (strcasecmp(comp_model, "OFF") == 0) {
-            toggle = false;
-        } else {
+        if (!script_parse_computer_player_mode(comp_model, &player_type, &control)) {
             return luaL_error(L, "invalid ComputerPlayer param '%s'", comp_model);
         }
     }
     for (PlayerNumber i = player_range.start_idx; i < player_range.end_idx; i++)
     {
-        script_set_computer_player(i, player_type, model, toggle);
+        script_set_computer_player(i, player_type, model, control);
     }
     return 0;
 }

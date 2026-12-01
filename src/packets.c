@@ -1718,7 +1718,9 @@ void process_packets(void)
             continue;
         }
         struct PlayerInfo* packet_player = get_player(plyr_idx);
-        if (player_exists(packet_player) && ((packet_player->allocflags & PlaF_CompCtrl) == 0)) {
+        const struct Packet* pckt = get_packet(user);
+        TbBool leaving_game = (pckt->action == PckA_QuitToMainMenu) || (pckt->action == PckA_ForceApplicationClose);
+        if (leaving_game || (player_exists(packet_player) && ((packet_player->allocflags & PlaF_CompCtrl) == 0))) {
             process_user_packet(user);
         }
     }

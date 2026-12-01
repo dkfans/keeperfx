@@ -244,6 +244,12 @@ enum computer_process_func_list
 #define INVALID_COMPUTER_PLAYER NULL
 #define INVALID_COMPUTER_PROCESS NULL
 #define INVALID_COMPUTER_TASK &game.computer_task[0]
+
+enum ScriptPlayerControl {
+    SPCtrl_Off = 0,
+    SPCtrl_Computer,
+    SPCtrl_Human,
+};
 /******************************************************************************/
 #pragma pack(1)
 
@@ -586,7 +592,8 @@ struct Thing* find_creature_for_defend_pickup(struct Computer2* comp);
 
 TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, long comp_model);
 TbBool script_support_setup_player_as_zombie_keeper(PlayerNumber plyr_idx);
-void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, TbBool toggle);
+TbBool script_parse_computer_player_mode(const char *mode, char *player_type, unsigned char *control);
+void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, unsigned char control);
 TbBool reactivate_build_process(struct Computer2* comp, RoomKind rkind);
 /******************************************************************************/
 #ifdef __cplusplus
