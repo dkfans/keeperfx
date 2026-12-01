@@ -306,7 +306,10 @@ bool Display::Apply(const DisplayRequest &req)
     DISPLAYWARN("Couldn't switch to %s %dx%d; restoring the previous display", kind_name(want.kind),
                 (int)want.width, (int)want.height);
     const DisplayRequest back = {previous.kind, previous.width, previous.height, previous.display};
-    return resolve(back, &r) && ApplyResolved(r, false);
+    if (!(resolve(back, &r) && ApplyResolved(r, false)))
+        DISPLAYWARN("Couldn't restore the previous display either");
+    // The requested change did not happen, even when the restore worked.
+    return false;
 }
 
 DisplayCycleResult Display::CycleResolution()
