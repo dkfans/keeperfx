@@ -3,7 +3,6 @@
 Common = require("common")
 HelperFunctions = require("helperfunctions")
 Objects = require("commontraps")
-Patrols = require("patrols")
 
 -- Called at the start of the level
 function OnGameStart()

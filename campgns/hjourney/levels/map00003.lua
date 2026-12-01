@@ -5,7 +5,6 @@
 Common = require("common")
 HelperFunctions = require("helperfunctions")
 Objects = require("commontraps")
-Patrols = require("patrols")
 
 -- Called at the start of the level
 function OnGameStart()
@@ -428,7 +427,7 @@ end
 
 -- Removes the patrolling creatures and adds up their gold
 function BeamUpUnits()
-	Game.patrols = {}
+	UnregisterAllPatrols()
 
 	-- Range where units are teleported. Values in coordinates - subtile * 256
 	local rangeXmin = 205 * 256

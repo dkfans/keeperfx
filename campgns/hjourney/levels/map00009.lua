@@ -5,7 +5,6 @@
 Common = require("common")
 HelperFunctions = require("helperfunctions")
 Objects = require("commontraps")
-Patrols = require("patrols")
 
 -- Called at the start of the level
 function OnGameStart()
@@ -284,6 +283,7 @@ function SetupTriggers()
 		QuickInformation(50, GetString("LEVEL_9_WARDENS"), -1)
 	end, (Game.FirstPatrolDelay + Game.PatrolFrequency) - 80, false)
 
+	-- Shows flames on the portal where the patrol is about to spawn
 	RegisterTimerEvent(function () RegisterTimerEvent(SpawnRedFlame, Game.PatrolFrequency, true) end, (Game.FirstPatrolDelay) - 130, false)
 	RegisterTimerEvent(function () RegisterTimerEvent(SpawnRedFlame, Game.PatrolFrequency, true) end, (Game.FirstPatrolDelay) - 110, false)
 	RegisterTimerEvent(function () RegisterTimerEvent(SpawnRedFlame, Game.PatrolFrequency, true) end, (Game.FirstPatrolDelay) - 97, false)
@@ -538,7 +538,8 @@ function BeamUpUnits()
 	local rangeYmin = 27648
 	local rangeYmax = 31232
 
-	Game.patrols = {}
+	UnregisterAllPatrols()
+	
 	local creatures = GetCreaturesOfPlayer(PLAYER3)
 	for index, creature in ipairs(creatures) do
 		if (creature:isValid()) then

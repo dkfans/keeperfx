@@ -1,14 +1,14 @@
 -- patrols.lua
 -- Contains functions to assign individual heroes or parties to patrol locations
 
-local function is_close_enough(creature, target)
+local function IsCloseEnough(creature, target)
     return creature.pos.stl_y < target.stl_y+2 and
            creature.pos.stl_y > target.stl_y-2 and
            creature.pos.stl_x < target.stl_x+2 and
            creature.pos.stl_x > target.stl_x-2
 end
 
-local function UpdatePatrol(patrol)
+function UpdatePatrol(patrol)
 
     -- Reassign leader if the current one is knocked out, nil or invalid
     local reassignLeader = 
@@ -62,7 +62,7 @@ local function UpdatePatrol(patrol)
 
     local target = patrol.positions[patrol.next_post]
 
-    if is_close_enough(patrol.leader, target) then
+    if IsCloseEnough(patrol.leader, target) then
         patrol.next_post = (patrol.next_post % #patrol.positions) + 1
         target = patrol.positions[patrol.next_post]
     end
@@ -73,7 +73,7 @@ local function UpdatePatrol(patrol)
     end
 end
 
-function NewLeaderIsDifferentCreature(oldLeader, newLeader)
+local function NewLeaderIsDifferentCreature(oldLeader, newLeader)
     if (oldLeader ~= nil and oldLeader:isValid() and newLeader ~= nil and newLeader:isValid()) then
         return ((oldLeader.ThingIndex ~= newLeader.ThingIndex) and (oldLeader.creation_turn ~= newLeader.creation_turn))
     end
@@ -82,7 +82,7 @@ function NewLeaderIsDifferentCreature(oldLeader, newLeader)
     return false
 end
 
-function GetNextPotentialLeader(party)
+local function GetNextPotentialLeader(party)
     -- Loop party and find viable leader
     local nextLeader = nil
     local leaderFound = false
@@ -121,7 +121,7 @@ function GetNextPotentialLeader(party)
 end
 
 -- Determines if the creature's state allows the creature to become party leader
-function CreatureStateIsActionable(creatureState)
+local function CreatureStateIsActionable(creatureState)
     -- States considered definitely valid
     if creatureState == "MoveToPosition" then return true end
     if creatureState == "GoodDoingNothing" then return true end
@@ -138,7 +138,7 @@ function CreatureStateIsActionable(creatureState)
     return false
 end
 
-function UpdatePatrols()
+local function UpdatePatrols()
     for _, patrol in ipairs(Game.patrols) do
         -- Only update if there are still units alive in the patrol
         if (patrol ~= nil and not patrol.stopPatrol) then
@@ -188,7 +188,7 @@ function ChangeLeader(_,triggerData)
     end
 end
 
-function Tablelength(T)
+local function Tablelength(T)
     if (T == nil or type(T) ~= "table") then
         return 0
     end
@@ -248,4 +248,9 @@ function RegisterPatrol(leader, patrolPoints,next_post,patrol_name)
         Game.patrols[#Game.patrols].partybackup = partybackup
         trigger2.triggerData.patrol_idx = #Game.patrols
     end
+end
+
+-- Returns all currently registered patrols to their default party behaviour
+function UnregisterAllPatrols()
+    Game.patrols = {}
 end

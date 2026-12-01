@@ -7,7 +7,6 @@
 Common = require("common")
 HelperFunctions = require("helperfunctions")
 Objects = require("commontraps")
-Patrols = require("patrols")
 
 function OnGameStart()
     HelperFunctions.GlobalInitialization()

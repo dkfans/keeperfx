@@ -5,7 +5,6 @@
 Common = require("common")
 HelperFunctions = require("helperfunctions")
 Objects = require("commontraps")
-Patrols = require("patrols")
 
 -- Called at the start of the level
 function OnGameStart()
@@ -201,7 +200,7 @@ function SetupTriggers()
 			RunDKScriptCommand("CHANGE_CREATURE_OWNER(PLAYER3,ANY_CREATURE,ANYWHERE,PLAYER0)")
 			RunDKScriptCommand("CHANGE_CREATURE_OWNER(PLAYER3,ANY_CREATURE,ANYWHERE,PLAYER0)")
 			-- This ensures that the leftover creatures don't remain stuck in patrol mode
-			Game.patrols = {}
+			UnregisterAllPatrols()
 		end
 	end, function ()
 		-- The player gets the units either when the enemies in the water are defeated, or when the entrance is claimed and most enemies are gone
