@@ -616,7 +616,8 @@ static int lua_Quick_objective(lua_State *L)
     short id;
     char type;
     luaL_checkMessageIcon(L, 3, &type, &id);
-
+    if (type == MsgType_Blank)
+        id = -1;
     for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
     {
         process_objective_with_icon(msg_text, plyr_idx, target, 0, 0,id);
@@ -633,7 +634,8 @@ static int lua_Quick_information(lua_State *L)
     short id;
     char type;
     luaL_checkMessageIcon(L, 4, &type, &id);
-
+    if (type == MsgType_Blank)
+        id = -1;
     for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
     {
         set_quick_information_with_icon(slot, plyr_idx, target, 0, 0,id);
@@ -719,7 +721,8 @@ static int lua_Quick_player_objective(lua_State* L)
     short id;
     char type;
     luaL_checkMessageIcon(L, 4, &type, &id);
-
+    if (type == MsgType_Blank)
+        id = -1;
     process_objective_with_icon(msg_text, plyr_idx, target, 0, 0,id);
     return 0;
 }
@@ -734,7 +737,8 @@ static int lua_Quick_player_information(lua_State* L)
     short id;
     char type;
     luaL_checkMessageIcon(L, 5, &type, &id);
-
+    if (type == MsgType_Blank)
+        id = -1;
     set_quick_information_with_icon(slot,plyr_idx,target,0,0,id);
     return 0;
 }
