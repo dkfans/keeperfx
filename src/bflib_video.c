@@ -303,7 +303,6 @@ TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigne
     lbDisplay.WScreen = NULL;
     lbDisplay.GraphicsWindowPtr = NULL;
     lbScreenInitialised = true;
-    SYNCLOG("Mode %dx%dx8 setup succeeded (indexed draw surface)",(int)draw_surface->w,(int)draw_surface->h);
     if (palette != NULL)
     {
         RendererPaletteSet(palette);

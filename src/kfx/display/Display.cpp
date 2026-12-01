@@ -231,8 +231,8 @@ bool Display::ApplyResolved(const Resolved &r, bool startup)
     m_current.display = r.req.display;
     m_current.generation++;
     Notify(m_after, startup);
-    DISPLAYLOG("Display is %dx%d (%s) on monitor %d", (int)m_current.width, (int)m_current.height,
-               kind_name(m_current.kind), (int)m_current.display + 1);
+    DISPLAYLOG("Display is %dx%d (%s) on monitor %d, 8-bit indexed draw surface", (int)m_current.width,
+               (int)m_current.height, kind_name(m_current.kind), (int)m_current.display + 1);
     return true;
 }
 
