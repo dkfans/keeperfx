@@ -1713,14 +1713,12 @@ void process_packets(void)
     for (NetUserId user = 0; (user < PACKETS_COUNT) && !replay_playback_is_paused(); user++)
     {
         clear_co_user_cursor_box(user);
-        const PlayerNumber plyr_idx = get_net_user_player_number(user);
-        if (plyr_idx < 0) {
+        if (!user_present(user)) {
             continue;
         }
-        struct PlayerInfo* packet_player = get_player(plyr_idx);
         const struct Packet* pckt = get_packet(user);
         TbBool leaving_game = (pckt->action == PckA_QuitToMainMenu) || (pckt->action == PckA_ForceApplicationClose);
-        if (leaving_game || (player_exists(packet_player) && ((packet_player->allocflags & PlaF_CompCtrl) == 0))) {
+        if (leaving_game || user_controls_player(user)) {
             process_user_packet(user);
         }
     }
