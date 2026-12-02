@@ -567,9 +567,8 @@ static void update_held_view(void)
 static TbBool local_hand_can_predict(void)
 {
     const NetUserId user = get_local_user();
-    const struct UserState *ustate = get_user_state(user);
     return network_is_active() && !replay.load_enable && !observer_is_active() && !network_user_is_spectator(user)
-        && !user_state_invalid(ustate) && (ustate->player_id >= 0) && (ustate->player_id < PLAYERS_COUNT);
+        && user_controls_player(user);
 }
 
 void reset_local_hand(void)

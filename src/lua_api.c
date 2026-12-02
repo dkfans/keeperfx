@@ -83,32 +83,23 @@ static int lua_Set_generate_speed(lua_State *L)
 
 static int lua_Computer_player(lua_State *L)
 {
-    PlayerNumber player_idx = luaL_checkPlayerSingle(L,1);
-    if (lua_isnumber(L, 2))
-    {
-        long attitude       = luaL_checkint(L,2);
-        script_support_setup_player_as_computer_keeper(player_idx, attitude);
-        return 0;
+    struct PlayerRange player_range = luaL_checkPlayerRange(L, 1);
+    char player_type = PT_Keeper;
+    char model = 0;
+    unsigned char control = SPCtrl_Computer;
+    if (lua_isnumber(L, 2)) {
+        model = luaL_checkint(L, 2);
+    } else {
+        const char* comp_model = luaL_checkstring(L, 2);
+        if (!script_parse_computer_player_mode(comp_model, &player_type, &control)) {
+            return luaL_error(L, "invalid ComputerPlayer param '%s'", comp_model);
+        }
     }
-
-    const char* comp_model = luaL_checkstring(L,2);
-
-    if(strcasecmp(comp_model,"ROAMING") == 0)
+    for (PlayerNumber i = player_range.start_idx; i < player_range.end_idx; i++)
     {
-
-        struct PlayerInfo* player = get_player(player_idx);
-        player->player_type = PT_Roaming;
-        player->allocflags |= PlaF_Allocated;
-        player->allocflags |= PlaF_CompCtrl;
-        player->id_number = player_idx;
-        return 0;
-
+        script_set_computer_player(i, player_type, model, control);
     }
-    else
-    {
-        luaL_error(L,"invalid Computer_player param '%s'",comp_model);
-        return 0;
-    }
+    return 0;
 }
 
 static int lua_Ally_players(lua_State *L)

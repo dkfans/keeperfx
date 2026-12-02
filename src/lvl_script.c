@@ -421,9 +421,9 @@ static int count_required_parameters(const char *args)
     return required;
 }
 
-static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level, long file_version);
+static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level);
 
-static TbBool process_subfunc(char **line, struct ScriptLine *scline, const struct CommandDesc *cmd_desc, const struct CommandDesc *funcmd_desc, int *para_level, int src, int dst, long file_version)
+static TbBool process_subfunc(char **line, struct ScriptLine *scline, const struct CommandDesc *cmd_desc, const struct CommandDesc *funcmd_desc, int *para_level, int src, int dst)
 {
     struct CommandToken token;
     struct ScriptLine* funscline = (struct ScriptLine*)calloc(1, sizeof(struct ScriptLine));
@@ -433,6 +433,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
     }
     memset(funscline, 0, sizeof(struct ScriptLine));
     memcpy(funscline->tcmnd, scline->tp[dst], MAX_TEXT_LENGTH);
+    funscline->file_version = scline->file_version;
     char *nxt = get_next_token(*line, &token);
     if (token.type != TkOpen)
     {
@@ -441,7 +442,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
         return false;
     }
     *line = nxt;
-    int args_count = script_recognize_params(line, funcmd_desc, funscline, para_level, *para_level, file_version);
+    int args_count = script_recognize_params(line, funcmd_desc, funscline, para_level, *para_level);
     if (args_count < 0)
     {
         free(funscline);
@@ -467,7 +468,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
             int fi;
             struct MinMax ranges[COMMANDDESC_ARGS_COUNT];
             TbBool is_if_statement = ((scline->command == Cmd_IF) || (scline->command == Cmd_IF_AVAILABLE) || (scline->command == Cmd_IF_CONTROLS));
-            if (level_file_version > 0)
+            if (scline->file_version > 0)
             {
                 char chr = cmd_desc->args[src];
                 int ri;
@@ -545,12 +546,12 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
                 SCRPTERRLOG("Arguments of function \"%s\" within command \"%s\" define no values to select from", funcmd_desc->textptr, scline->tcmnd);
                 break;
             }
-            if ((funcmd_desc->index != Cmd_RANDOM) && (level_file_version == 0)) {
+            if ((funcmd_desc->index != Cmd_RANDOM) && (scline->file_version == 0)) {
                 SCRPTERRLOG("The function \"%s\" used within command \"%s\" is not supported in old level format", funcmd_desc->textptr, scline->tcmnd);
                 break;
             }
             // The new RANDOM command stores values to allow selecting different one every turn during gameplay
-            if ((funcmd_desc->index == Cmd_RANDOM) && (level_file_version > 0))
+            if ((funcmd_desc->index == Cmd_RANDOM) && (scline->file_version > 0))
             {
                 //TODO RANDOM make implementation - store ranges as variable to be used for selecting random value during gameplay
                 SCRPTERRLOG("The function \"%s\" used within command \"%s\" is not supported yet", funcmd_desc->textptr, scline->tcmnd);
@@ -615,7 +616,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
     return true;
 }
 
-static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level, long file_version)
+static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level)
 {
     int dst, src;
     TbBool reparse = false;
@@ -670,7 +671,7 @@ static int script_recognize_params(char **line, const struct CommandDesc *cmd_de
 
             if (funcmd_desc != NULL)
             {
-                int r = process_subfunc(line, scline, cmd_desc, funcmd_desc, para_level, src, dst, file_version);
+                int r = process_subfunc(line, scline, cmd_desc, funcmd_desc, para_level, src, dst);
                 if (r == -1)
                     return -1;
             }
@@ -730,6 +731,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     }
     int para_level = 0;
     memset(scline, 0, sizeof(struct ScriptLine));
+    scline->file_version = file_version;
     if (next_command_reusable > 0)
         next_command_reusable--;
 
@@ -784,7 +786,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     else if (token.type == TkOpen)
     {
         // Recognizing parameters
-        args_count = script_recognize_params(&line, cmd_desc, scline, &para_level, 0, file_version);
+        args_count = script_recognize_params(&line, cmd_desc, scline, &para_level, 0);
         if (args_count < 0)
         {
             SCRPTERRLOG("Syntax error at \"%s\"", line_start);
@@ -818,7 +820,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     {
         SCRPTERRLOG("Syntax error: Unexpected end of line");
     }
-    script_add_command(cmd_desc, scline, file_version);
+    script_add_command(cmd_desc, scline);
     free(scline);
     SCRIPTDBG(13,"Finished");
     return true;
