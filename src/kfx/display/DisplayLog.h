@@ -3,9 +3,9 @@
 #ifndef KFX_DISPLAY_DISPLAYLOG_H
 #define KFX_DISPLAY_DISPLAYLOG_H
 
-#include "bflib_basics.h"
+#include "kfx/log/KfxLog.h"
 
-#define DISPLAYLOG(format, ...)  LbJustLog("[display] " format "\n", ##__VA_ARGS__)
-#define DISPLAYWARN(format, ...) LbWarnLog("[display] " format "\n", ##__VA_ARGS__)
+#define DISPLAYLOG(format, ...) KfxLog("display", KfxLog_Info, format, ##__VA_ARGS__)
+#define DISPLAYWARN(format, ...) KfxLog("display", KfxLog_Warning, format, ##__VA_ARGS__)
 
 #endif
