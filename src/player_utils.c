@@ -997,9 +997,6 @@ void init_players(void)
             else
                 player->allocflags &= ~PlaF_CompCtrl;
             set_flag_value(player->allocflags, PlaF_Seat, flag_is_set(replay.head.players_seat, to_flag(i)));
-            if (player_is_seat(player) && player_is_roaming(i)) {
-                player->player_type = PT_Keeper;
-            }
             if ((player->allocflags & PlaF_CompCtrl) == 0)
             {
               game.human_players_count++;
@@ -1257,12 +1254,8 @@ void process_player_states(void)
     SYNCDBG(6,"Starting");
     for (NetUserId user = 0; user < MAX_NET_USERS; user++)
     {
-        if (!user_present(user))
-            continue;
-        struct PlayerInfo* player = get_user_player(user);
-        struct UserState* ustate = get_user_state(user);
-        if (player_exists(player) && ((player->allocflags & PlaF_CompCtrl) == 0))
-        {
+        if (user_controls_player(user)) {
+            struct UserState* ustate = get_user_state(user);
             if ( (ustate->work_state == PSt_CreatrInfo) || (ustate->work_state == PSt_CreatrInfoAll) )
             {
                 struct Thing* thing = thing_get(ustate->controlled_thing_idx);

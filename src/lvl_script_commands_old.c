@@ -1048,7 +1048,7 @@ static void command_add_to_campaign_flag(long plr_range_id, const char *cmpflgna
   command_add_value(Cmd_ADD_TO_CAMPAIGN_FLAG, plr_range_id, flg_id, val, 0);
 }
 
-static void command_export_variable(long plr_range_id, const char *varib_name, const char *cmpflgname)
+static void command_export_variable(long plr_range_id, const char *varib_name, const char *cmpflgname, int32_t file_version)
 {
     int32_t src_type;
     int32_t src_id;
@@ -1059,7 +1059,7 @@ static void command_export_variable(long plr_range_id, const char *varib_name, c
         SCRPTERRLOG("Unknown CAMPAIGN FLAG, '%s'", cmpflgname);
         return;
     }
-    if (!parse_get_varib(varib_name, &src_id, &src_type, level_file_version))
+    if (!parse_get_varib(varib_name, &src_id, &src_type, file_version))
     {
         SCRPTERRLOG("Unknown VARIABLE, '%s'", varib_name);
         return;
@@ -1135,7 +1135,7 @@ static void command_randomise_flag(long plr_range_id, const char *flgname, long 
   command_add_value(Cmd_RANDOMISE_FLAG, plr_range_id, flg_id, val, flag_type);
 }
 
-static void command_compute_flag(long plr_range_id, const char *flgname, const char *operator_name, long src_plr_range_id, const char *src_flgname, long alt)
+static void command_compute_flag(long plr_range_id, const char *flgname, const char *operator_name, long src_plr_range_id, const char *src_flgname, long alt, int32_t file_version)
 {
     int32_t flg_id;
     int32_t flag_type;
@@ -1152,7 +1152,7 @@ static void command_compute_flag(long plr_range_id, const char *flgname, const c
     src_flg_id = get_id(power_desc, src_flgname);
     if (src_flg_id == -1)
     {
-        if (!parse_get_varib(src_flgname, &src_flg_id, &src_flag_type, level_file_version))
+        if (!parse_get_varib(src_flgname, &src_flg_id, &src_flag_type, file_version))
         {
             SCRPTERRLOG("Unknown source flag, '%s'", src_flgname);
             return;
@@ -1213,7 +1213,7 @@ static void command_compute_flag(long plr_range_id, const char *flgname, const c
  * @param cmd_desc
  * @param scline
  */
-void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptLine *scline, long file_version)
+void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptLine *scline)
 {
     if (cmd_desc->check_fn != NULL)
     {
@@ -1241,7 +1241,7 @@ void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptL
         command_room_available(scline->np[0], scline->tp[1], scline->np[2], scline->np[3]);
         break;
     case Cmd_CREATURE_AVAILABLE:
-        if (file_version > 0) {
+        if (scline->file_version > 0) {
             command_creature_available(scline->np[0], scline->tp[1], scline->np[2], scline->np[3]);
         } else {
             command_creature_available(scline->np[0], scline->tp[1], scline->np[3], 0);
@@ -1302,7 +1302,7 @@ void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptL
         command_set_creature_armour(scline->tp[0], scline->np[1]);
         break;
     case Cmd_SET_CREATURE_FEAR_WOUNDED:
-        if (file_version > 0)
+        if (scline->file_version > 0)
             command_set_creature_fear_wounded(scline->tp[0], scline->np[1]);
         else
             command_set_creature_fear_wounded(scline->tp[0], 101*scline->np[1]/255); // old fear was scaled 0..255
@@ -1320,7 +1320,7 @@ void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptL
         command_if_slab_type(scline->np[0], scline->np[1], scline->np[2]);
         break;
     case Cmd_ALLY_PLAYERS:
-        if (file_version > 0)
+        if (scline->file_version > 0)
             command_ally_players(scline->np[0], scline->np[1], scline->np[2]);
         else
             command_ally_players(scline->np[0], scline->np[1], true);
@@ -1396,7 +1396,7 @@ void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptL
         command_add_to_campaign_flag(scline->np[0], scline->tp[1], scline->np[2]);
         break;
     case Cmd_EXPORT_VARIABLE:
-        command_export_variable(scline->np[0], scline->tp[1], scline->tp[2]);
+        command_export_variable(scline->np[0], scline->tp[1], scline->tp[2], scline->file_version);
         break;
     case Cmd_RUN_AFTER_VICTORY:
         if (scline->np[0] == 1)
@@ -1417,7 +1417,7 @@ void script_add_command(const struct CommandDesc *cmd_desc, const struct ScriptL
         command_randomise_flag(scline->np[0], scline->tp[1], scline->np[2]);
         break;
     case Cmd_COMPUTE_FLAG:
-        command_compute_flag(scline->np[0], scline->tp[1], scline->tp[2], scline->np[3], scline->tp[4], scline->np[5]);
+        command_compute_flag(scline->np[0], scline->tp[1], scline->tp[2], scline->np[3], scline->tp[4], scline->np[5], scline->file_version);
         break;
     default:
         SCRPTERRLOG("Unhandled SCRIPT command '%s'", scline->tcmnd);

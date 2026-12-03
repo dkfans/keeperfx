@@ -1132,10 +1132,7 @@ void game_loop(void)
 
       if (((game.game_kind != GKind_LocalGame) || (game.save_game_slot == -1)) && (!network_is_active() || net_join_role != NetRole_Spectator)) {
           for (NetUserId user = 0; user < MAX_NET_USERS; user++) {
-              if (!user_present(user))
-                  continue;
-              struct PlayerInfo *player = get_user_player(user);
-              if (player_exists(player) && ((player->allocflags & PlaF_CompCtrl) == 0) && !user_skips_heart_zoom(user)) {
+              if (user_controls_player(user) && !user_skips_heart_zoom(user)) {
                   set_user_instance(user, PI_HeartZoom, 0);
               }
           }
