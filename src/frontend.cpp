@@ -2269,6 +2269,17 @@ long compute_menu_position_y(long desired_pos,int menu_height, int units_per_px)
     return pos;
 }
 
+static int menu_units_per_px(const struct GuiMenu *gmnu)
+{
+    int units_per_px = min((int)units_per_pixel,units_per_pixel_min*16/10);
+    // Decrease scale factor if for some reason resulting size would exceed screen (wierd aspec ratio support)
+    if (gmnu->width * units_per_px > RendererPhysicalWidth() * 16)
+        units_per_px = RendererPhysicalWidth() * 16 / gmnu->width;
+    if (gmnu->height * units_per_px > RendererPhysicalHeight() * 16)
+        units_per_px = RendererPhysicalHeight() * 16 / gmnu->height;
+    return units_per_px;
+}
+
 MenuNumber create_menu(struct GuiMenu *gmnu)
 {
     MenuNumber mnu_num;
@@ -2306,13 +2317,7 @@ MenuNumber create_menu(struct GuiMenu *gmnu)
         old_menu_mouse_y = GetMouseY();
     }
     // Make scale factor
-    int units_per_px;
-    units_per_px = min((int)units_per_pixel,units_per_pixel_min*16/10);
-    // Decrease scale factor if for some reason resulting size would exceed screen (wierd aspec ratio support)
-    if (gmnu->width * units_per_px > RendererPhysicalWidth() * 16)
-        units_per_px = RendererPhysicalWidth() * 16 / gmnu->width;
-    if (gmnu->height * units_per_px > RendererPhysicalHeight() * 16)
-        units_per_px = RendererPhysicalHeight() * 16 / gmnu->height;
+    const int units_per_px = menu_units_per_px(gmnu);
     // Setting position X
     amnu->pos_x = compute_menu_position_x(gmnu->pos_x,gmnu->width,units_per_px);
     // Setting position Y
@@ -2597,6 +2602,8 @@ void toggle_gui(void)
 void reinit_all_menus(void)
 {
     TbBool visible = local_state.show_gui;
+    // The main panel doesn't exist in possession, so its width can't be read back from the menu.
+    status_panel_width = (main_menu.width * menu_units_per_px(&main_menu) + 8) / 16;
     init_gui();
     reset_gui_based_on_player_mode();
     set_gui_visible(visible);
