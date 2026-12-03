@@ -99,6 +99,7 @@ bool SaveManager::Save(int slot)
     }
     UpdateLastFileAfterSave(slot);
     api_event("GAME_SAVED");
+    lua_on_game_save();
     return true;
 }
 
@@ -368,6 +369,7 @@ enum SaveLoadOutcome SaveManager::Load(int slot_num, enum SaveCheckResult *why)
     SAVELOG("loaded level %d of %s", game.continue_level_number, campaign.name);
 
     api_event("GAME_LOADED");
+    lua_on_game_load();
 
     return SvLoad_Done;
 }
