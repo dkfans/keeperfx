@@ -29,7 +29,7 @@ struct DisplayRequest {
 /** What was actually made; the only thing callers read. */
 struct DisplayInfo {
     enum DisplayWindowKind kind;
-    int32_t width;   ///< game surface, pixels
+    int32_t width;   ///< game surface, pixels; larger than a small window while in the menus
     int32_t height;
     int32_t display;
     uint32_t generation; ///< bumps on every successful Apply
@@ -58,9 +58,12 @@ TbBool Display_Apply(const struct DisplayRequest *req);
 enum DisplayCycleResult Display_CycleResolution(void);
 /** ALT+ENTER: windowed <-> the configured fullscreen kind. */
 void   Display_ToggleFullscreen(void);
+/** The menus have no art for screens under 640x480, so they draw on a surface at least that big, scaled
+ *  into the window. Starts on; levels turn it off. Doesn't touch the window or notify listeners. */
+TbBool Display_UseMenuSurface(TbBool menus);
 const struct DisplayInfo *Display_Current(void);
 void   Display_Subscribe(enum DisplayStage stage, DisplayListener fn);
-/** Writes e.g. "1920x1080 borderless". */
+/** Writes the window's size and kind, e.g. "1920x1080 borderless". */
 void   Display_Describe(char *buf, size_t len);
 
 #ifdef __cplusplus

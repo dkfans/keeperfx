@@ -29,11 +29,17 @@ const char *kind_name(enum DisplayWindowKind kind)
 
 struct Resolved { DisplayRequest req; int32_t pos_x, pos_y; unsigned int window_flags; };
 
-/** No size under 640x480 is ever made. */
+// Smallest window: the original game's low resolution.
+const int32_t MIN_WIDTH = 320;
+const int32_t MIN_HEIGHT = 200;
+// Smallest surface the menus can be drawn on.
+const int32_t MENU_WIDTH = 640;
+const int32_t MENU_HEIGHT = 480;
+
 void raise_to_minimum(DisplayRequest *req)
 {
-    req->width = std::max<int32_t>(640, req->width);
-    req->height = std::max<int32_t>(480, req->height);
+    req->width = std::max<int32_t>(MIN_WIDTH, req->width);
+    req->height = std::max<int32_t>(MIN_HEIGHT, req->height);
 }
 
 unsigned int flags_for(enum DisplayWindowKind kind)
@@ -95,8 +101,8 @@ bool resolve(const DisplayRequest &in, Resolved *out)
     }
     raise_to_minimum(&r.req);
     if (r.req.kind == DWK_Windowed && have_desktop) {
-        r.req.width  = std::max<int32_t>(640, std::min<int32_t>(r.req.width, dw));
-        r.req.height = std::max<int32_t>(480, std::min<int32_t>(r.req.height, dh));
+        r.req.width  = std::max<int32_t>(MIN_WIDTH, std::min<int32_t>(r.req.width, dw));
+        r.req.height = std::max<int32_t>(MIN_HEIGHT, std::min<int32_t>(r.req.height, dh));
     }
     if (r.req.kind == DWK_Fullscreen && !PlatformManager_ForcesAllModesAvailable()) {
         int cw = 0, ch = 0;
@@ -182,15 +188,20 @@ public:
     bool Apply(const DisplayRequest &req);
     DisplayCycleResult CycleResolution();
     void ToggleFullscreen();
+    bool UseMenuSurface(bool menus);
     const DisplayInfo &Current() const { return m_current; }
+    const DisplayRequest &Window() const { return m_window; }
     void Subscribe(DisplayStage stage, DisplayListener fn) { (stage == DS_Before ? m_before : m_after).push_back(fn); }
 
 private:
     void Notify(const std::vector<DisplayListener> &list, bool startup) const;
     bool ApplyResolved(const Resolved &r, bool startup);
+    bool SetupSurface(int32_t window_w, int32_t window_h, bool startup);
     bool ApplyWithChain(const DisplayRequest &req, bool startup);
 
     DisplayInfo m_current = {};
+    DisplayRequest m_window = {};
+    bool m_menu_surface = true;
     // Set by a successful ALT+ENTER; until then ALT+R uses the configured kind, not a startup fallback.
     DisplayWindowKind m_toggled_kind = DWK_Windowed;
     bool m_has_toggled = false;
@@ -204,8 +215,13 @@ void Display::Notify(const std::vector<DisplayListener> &list, bool startup) con
         fn(&m_current, startup ? 1 : 0);
 }
 
-bool Display::ApplyResolved(const Resolved &r, bool startup)
+/** Makes the draw surface for a window of this size and stores its size in m_current. */
+bool Display::SetupSurface(int32_t window_w, int32_t window_h, bool startup)
 {
+    // A whole multiple of the window keeps its shape, so there are no bars.
+    int32_t scale = 1;
+    while (m_menu_surface && (window_w * scale < MENU_WIDTH || window_h * scale < MENU_HEIGHT))
+        scale++;
     const unsigned short draw_flags = RendererGetDrawFlags();
     // The new surface's palette starts white; at runtime carry over the current one (it may be a fade).
     unsigned char kept[PALETTE_SIZE];
@@ -218,21 +234,45 @@ bool Display::ApplyResolved(const Resolved &r, bool startup)
         if (current)
             memcpy(kept, current, PALETTE_SIZE);
     }
-    if (!apply_window(r))
-        return false;
-    if (LbScreenSetupSurface(r.req.width, r.req.height, palette) != Lb_SUCCESS)
+    if (LbScreenSetupSurface(window_w * scale, window_h * scale, palette) != Lb_SUCCESS)
         return false;
     RendererClearScreen(0);
     RendererPresentFrame();
     RendererSetDrawFlags(draw_flags);
+    m_current.width = window_w * scale;
+    m_current.height = window_h * scale;
+    return true;
+}
+
+bool Display::UseMenuSurface(bool menus)
+{
+    if (m_menu_surface == menus)
+        return true;
+    m_menu_surface = menus;
+    // At 640x480 and up both surfaces are the same.
+    if (m_window.width >= MENU_WIDTH && m_window.height >= MENU_HEIGHT)
+        return true;
+    if (!SetupSurface(m_window.width, m_window.height, false))
+        return false;
+    DISPLAYLOG("Drawing at %dx%d in a %dx%d window", (int)m_current.width, (int)m_current.height,
+               (int)m_window.width, (int)m_window.height);
+    return true;
+}
+
+bool Display::ApplyResolved(const Resolved &r, bool startup)
+{
+    if (!apply_window(r))
+        return false;
+    if (!SetupSurface(r.req.width, r.req.height, startup))
+        return false;
+    m_window = r.req;
     m_current.kind = r.req.kind;
-    m_current.width = r.req.width;
-    m_current.height = r.req.height;
     m_current.display = r.req.display;
     m_current.generation++;
     Notify(m_after, startup);
-    DISPLAYLOG("Display is %dx%d (%s) on monitor %d, 8-bit indexed draw surface", (int)m_current.width,
-               (int)m_current.height, kind_name(m_current.kind), (int)m_current.display + 1);
+    DISPLAYLOG("Display is %dx%d (%s) on monitor %d, %dx%d 8-bit indexed draw surface", (int)m_window.width,
+               (int)m_window.height, kind_name(m_current.kind), (int)m_current.display + 1,
+               (int)m_current.width, (int)m_current.height);
     return true;
 }
 
@@ -287,7 +327,7 @@ bool Display::Startup()
 
 bool Display::Apply(const DisplayRequest &req)
 {
-    const DisplayInfo previous = m_current;
+    const DisplayRequest back = m_window;
     DisplayRequest want = req;
     // Follow the monitor the window is on, except when it currently spans all of them.
     if (PlatformManager_HasWindow() && m_current.kind != DWK_SpanAll)
@@ -305,7 +345,6 @@ bool Display::Apply(const DisplayRequest &req)
     // Runtime failures restore the previous display; they never walk the fallback chain.
     DISPLAYWARN("Couldn't switch to %s %dx%d; restoring the previous display", kind_name(want.kind),
                 (int)want.width, (int)want.height);
-    const DisplayRequest back = {previous.kind, previous.width, previous.height, previous.display};
     if (!(resolve(back, &r) && ApplyResolved(r, false)))
         DISPLAYWARN("Couldn't restore the previous display either");
     // The requested change did not happen, even when the restore worked.
@@ -369,11 +408,12 @@ extern "C" TbBool Display_Startup(void) { return Instance().Startup() ? 1 : 0; }
 extern "C" TbBool Display_Apply(const struct DisplayRequest *req) { return Instance().Apply(*req) ? 1 : 0; }
 extern "C" enum DisplayCycleResult Display_CycleResolution(void) { return Instance().CycleResolution(); }
 extern "C" void Display_ToggleFullscreen(void) { Instance().ToggleFullscreen(); }
+extern "C" TbBool Display_UseMenuSurface(TbBool menus) { return Instance().UseMenuSurface(menus != 0) ? 1 : 0; }
 extern "C" const struct DisplayInfo *Display_Current(void) { return &Instance().Current(); }
 extern "C" void Display_Subscribe(enum DisplayStage stage, DisplayListener fn) { Instance().Subscribe(stage, fn); }
 
 extern "C" void Display_Describe(char *buf, size_t len)
 {
-    const DisplayInfo &cur = Instance().Current();
+    const DisplayRequest &cur = Instance().Window();
     snprintf(buf, len, "%dx%d %s", (int)cur.width, (int)cur.height, kind_name(cur.kind));
 }

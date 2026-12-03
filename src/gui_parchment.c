@@ -69,25 +69,39 @@ unsigned short engine_remap_texture_blocks(long stl_x, long stl_y, unsigned shor
 /******************************************************************************/
 int parchment_loaded;
 unsigned char *hires_parchment;
+static unsigned char *lores_parchment = NULL;
 /******************************************************************************/
 void load_parchment_file(void)
 {
     if ( !parchment_loaded )
     {
-      reload_parchment_file(true);
+      reload_parchment_file(!screen_uses_low_res_art());
     }
 }
 
 void reload_parchment_file(TbBool hires)
 {
-  (void)hires;
   char *fname;
+  long result;
+  if (hires)
+  {
 #ifdef SPRITE_FORMAT_V2
-  fname = prepare_file_fmtpath(FGrp_StdData,"gmap-%d.raw",64);
+      fname = prepare_file_fmtpath(FGrp_StdData,"gmap-%d.raw",64);
 #else
-  fname = prepare_file_path(FGrp_StdData,"gmap64.raw");
+      fname = prepare_file_path(FGrp_StdData,"gmap64.raw");
 #endif
-  long result = LbFileLoadAt(fname, hires_parchment);
+      result = LbFileLoadAt(fname, hires_parchment);
+  } else
+  {
+#ifdef SPRITE_FORMAT_V2
+      fname = prepare_file_fmtpath(FGrp_StdData,"gmap-%d.raw",32);
+#else
+      fname = prepare_file_path(FGrp_StdData,"gmap32.raw");
+#endif
+      if (lores_parchment == NULL)
+          lores_parchment = (unsigned char *)KfxAlloc(320*200);
+      result = LbFileLoadAt(fname, lores_parchment);
+  }
   // Only latch "loaded" on success -- LbFileLoadAt() already ERRORLOGs the
   // failure with the filename; leaving parchment_loaded at 0 lets the next
   // load_parchment_file() call (re-entering the map screen) retry, instead
@@ -98,8 +112,17 @@ void reload_parchment_file(TbBool hires)
 
 long get_parchment_background_area_rect(struct TbRect *bkgnd_area)
 {
-    const int img_width = 640;
-    const int img_height = 480;
+    int img_width;
+    int img_height;
+    if (screen_uses_low_res_art())
+    {
+        img_width = 320;
+        img_height = 200;
+    } else
+    {
+        img_width = 640;
+        img_height = 480;
+    }
     int rect_w = RendererPhysicalWidth();
     int rect_h = RendererPhysicalHeight();
     // Parchment bitmap scaling
@@ -156,10 +179,23 @@ TbBool point_to_overhead_map(const struct Camera *camera, const long screen_x, c
 
 TbBool parchment_copy_background_at(const struct TbRect *bkgnd_area, int units_per_px)
 {
-    const int img_width = 640;
-    const int img_height = 480;
-    unsigned char *srcbuf = hires_parchment;
-    const unsigned char shift = 4;
+    int img_width;
+    int img_height;
+    unsigned char *srcbuf;
+    unsigned char shift;
+    if (screen_uses_low_res_art())
+    {
+        img_width = 320;
+        img_height = 200;
+        srcbuf = lores_parchment;
+        shift = 5;
+    } else
+    {
+        img_width = 640;
+        img_height = 480;
+        srcbuf = hires_parchment;
+        shift = 4;
+    }
     // Only 8bpp supported for now
     if (LbGraphicsScreenBPP() != 8)
     {
@@ -298,9 +334,13 @@ static void fill_overhead_scratch_with_parchment_background(unsigned char* omap_
 {
     struct TbRect bkgnd_area;
     int bg_units_per_px = get_parchment_background_area_rect(&bkgnd_area);
-    const int img_width = 640;
-    const int img_height = 480;
-    const unsigned char* srcbuf = hires_parchment;
+    int img_width, img_height;
+    const unsigned char* srcbuf;
+    if (screen_uses_low_res_art()) {
+        img_width = 320; img_height = 200; srcbuf = lores_parchment;
+    } else {
+        img_width = 640; img_height = 480; srcbuf = hires_parchment;
+    }
     if (srcbuf == NULL) {
         memset(omap_scratch, 0, (size_t)map_w * (size_t)map_h);
         return;
