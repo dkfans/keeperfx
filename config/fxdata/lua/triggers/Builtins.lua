@@ -2,7 +2,7 @@
 -- Entry points for engine-triggered events (e.g. OnPowerCast, OnGameTick).
 -- These functions are called by the C engine and dispatch event data to the Lua trigger system.
 
----@alias event_type "PowerCast"|"Death"|"SpecialActivated"|"GameTick"|"ChatMsg"|"DungeonDestroyed"|"TrapPlaced"|"ApplyDamage"|"LevelUp"|"PickUp"|"CreatureDrop"|"CreatureLanded"|"Slap"|"Rebirth"|"CreatureFellIntoAbyss"|"SlabKindChange"|"SlabOwnerChange"|"RoomOwnerChange"|"ShotHitThing"|"Destroyed"
+---@alias event_type "PowerCast"|"Death"|"SpecialActivated"|"GameTick"|"ChatMsg"|"DungeonDestroyed"|"TrapPlaced"|"ApplyDamage"|"LevelUp"|"PickUp"|"CreatureDrop"|"CreatureLanded"|"Slap"|"Rebirth"|"CreatureFellIntoAbyss"|"SlabKindChange"|"SlabOwnerChange"|"RoomOwnerChange"|"ShotHitThing"|"Destroyed"|"GameSaved"|"GameLoaded"
 
 --- Called when a spell is cast on a unit
 --- @param pwkind power_kind
@@ -43,6 +43,18 @@ function OnGameTick()
     local eventData = {}
     eventData.CurrentTurn = PLAYER0.GAME_TURN
     ProcessEvent("GameTick",eventData)
+end
+
+--- Called after the player performs a game save
+function OnGameSave()
+    local eventData = {}
+    ProcessEvent("GameSaved",eventData)
+end
+
+--- Called once a game save has fully loaded
+function OnGameLoad()
+    local eventData = {}
+    ProcessEvent("GameLoaded",eventData)
 end
 
 --- Called when a special box is activated

@@ -373,3 +373,21 @@ function RegisterOnChatMsgEvent(action, player, message)
     end
     return trigger
 end
+
+--- Called after the player performs a game save
+---@param action function|string the function to call when the event happens
+---@return table
+function RegisterOnSaveGameEvent(action)
+    local trigData = {}
+    local trigger = CreateTrigger("GameSaved", action, trigData)
+    return trigger
+end
+
+--- Called once a game save has fully loaded
+---@param action function|string the function to call when the event happens
+---@return table
+function RegisterOnLoadGameEvent(action)
+    local trigData = {}
+    local trigger = CreateTrigger("GameLoaded", action, trigData)
+    return trigger
+end
