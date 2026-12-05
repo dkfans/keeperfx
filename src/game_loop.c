@@ -809,7 +809,7 @@ static TbBool should_use_delta_time_on_menu()
 
 static TbBool faststartup_saved_packet_game(void)
 {
-    reenter_video_mode();
+    game_assets_enter();
     if (!startup_saved_packet_game())
         return false;
     {
@@ -929,7 +929,7 @@ static TbBool wait_at_frontend(void)
       return true;
     }
 
-    if ( !setup_screen_mode_minimal(get_frontend_vidmode()) )
+    if (!frontend_assets_enter())
     {
       FatalError = 1;
       exit_keeper = 1;
@@ -1038,7 +1038,7 @@ static TbBool wait_at_frontend(void)
       player->display_flags &= ~PlaF6_PlyrHasQuit;
       return true;
     }
-    reenter_video_mode();
+    game_assets_enter();
 
     level_load_time_phase(LevelLoadTime_EngineStartup);
     display_loading_screen();

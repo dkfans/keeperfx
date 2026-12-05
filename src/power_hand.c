@@ -741,7 +741,7 @@ void draw_power_hand(void)
                     RendererClearDrawFlags(Lb_SPRITE_REMAP);
                 }
 
-                RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+                RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                         picktng->anim_sprite, 0, picktng->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
                 RendererSetDrawFlags(observer_watched_cursor_draw_flags());
                 EngineSpriteDrawUsingAlpha = 0;
@@ -749,7 +749,7 @@ void draw_power_hand(void)
             {
                 inputpos_x = cursor_x + scale_ui_value(11*global_hand_scale);
                 inputpos_y = cursor_y + scale_ui_value(56*global_hand_scale);
-                RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+                RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                         picktng->anim_sprite, 0, picktng->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
             }
             break;
@@ -758,7 +758,7 @@ void draw_power_hand(void)
             {
               inputpos_x = cursor_x + scale_ui_value(11*global_hand_scale);
               inputpos_y = cursor_y + scale_ui_value(56*global_hand_scale);
-              RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+              RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                       picktng->anim_sprite, 0, picktng->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
               break;
             } else
@@ -771,14 +771,14 @@ void draw_power_hand(void)
                 pickoffs = get_object_picked_up_offset(picktng);
                 inputpos_x = cursor_x + scale_ui_value(pickoffs->delta_x * global_hand_scale);
                 inputpos_y = cursor_y + scale_ui_value(pickoffs->delta_y * global_hand_scale);
-                RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+                RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                         picktng->anim_sprite, 0, picktng->current_frame, scale_ui_value(64 * global_hand_scale), RendererGetDrawFlags());
             }
             break;
         default:
             inputpos_x = cursor_x;
             inputpos_y = cursor_y;
-            RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+            RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                     picktng->anim_sprite, 0, picktng->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
             break;
         }
@@ -787,14 +787,14 @@ void draw_power_hand(void)
     {
         inputpos_x = cursor_x + scale_ui_value(58*global_hand_scale);
         inputpos_y = cursor_y +  scale_ui_value(6*global_hand_scale);
-        RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+        RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                 thing->anim_sprite, 0, thing->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
         draw_mini_things_in_hand(cursor_x+scale_ui_value(60*global_hand_scale), cursor_y);
     } else
     {
         inputpos_x = cursor_x + scale_ui_value(60*global_hand_scale);
         inputpos_y = cursor_y + scale_ui_value(40*global_hand_scale);
-        RendererSubmitKeeperHandSprite(inputpos_x / pixel_size, inputpos_y / pixel_size,
+        RendererSubmitKeeperHandSprite(inputpos_x, inputpos_y,
                 thing->anim_sprite, 0, thing->current_frame, scale_ui_value(64*global_hand_scale), RendererGetDrawFlags());
         draw_mini_things_in_hand(cursor_x+scale_ui_value(60*global_hand_scale), cursor_y);
     }

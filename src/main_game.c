@@ -505,7 +505,7 @@ static CoroutineLoopState startup_network_game_tail(CoroutineLoop *context)
 void faststartup_network_game(CoroutineLoop *context)
 {
     SYNCDBG(3,"Starting");
-    reenter_video_mode();
+    game_assets_enter();
     my_player_number = default_loc_player;
     game.game_kind = GKind_LocalGame;
     if (!is_campaign_loaded())

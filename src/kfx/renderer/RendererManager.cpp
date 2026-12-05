@@ -16,7 +16,6 @@
 #include "kfx/platform/PlatformManager.h"
 #include "kfx/renderer/opengl/core/GLCaps.h"
 #include "kfx/renderer/opengl/core/GLLog.h"
-#include "vidmode.h"
 #include <cstdio>
 #include <cstring>          // memcpy (s_last_palette_rgb8 buffering)
 #include <string>
@@ -113,29 +112,6 @@ void RendererReportSoftwareFallback(const char* reason)
     snprintf(message, sizeof(message),
              "OpenGL could not start on this system (%s). Using the software renderer.", reason);
     error_dialog(__func__, 1, message);
-}
-
-int RendererStartup(RendererType type)
-{
-    const RendererType resolved = RendererResolveType(type);
-    if (RendererInit(resolved))
-        return 1;
-    if (resolved == RENDERER_SOFTWARE)
-        return 0;
-
-    const char* failed = RendererGetInitFailureReason();
-    const std::string reason = failed ? failed : "the graphics driver could not start it";
-
-    RendererShutdown();
-    LbScreenReset(false);
-    PlatformManager_DestroyWindow();
-    // Shown while no window exists, so it can't open behind a fullscreen one.
-    RendererReportSoftwareFallback(reason.c_str());
-
-    requested_renderer_type = RENDERER_SOFTWARE;
-    if (!setup_screen_mode_zero(get_frontend_vidmode()))
-        return 0;
-    return RendererInit(RENDERER_SOFTWARE);
 }
 
 void RendererShutdown(void)
@@ -328,12 +304,6 @@ void RendererApplyPossessionPalette(long step, const unsigned char *main_palette
     }
     LbScreenWaitVbi();
     RendererPaletteSet(palette);
-}
-
-TbResult RendererSetupScreen(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid)
-{
-    return LbScreenSetup(mode, width, height, palette, buffers_count, wscreen_vid);
 }
 
 TbResult RendererResetScreen(TbBool exiting_application)

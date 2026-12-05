@@ -35,7 +35,6 @@ struct GameCampaign;
 
 enum TbFeature {
     Ft_EyeLens      =  0x0001,
-    Ft_HiResVideo   =  0x0002,
     Ft_BigPointer   =  0x0004,
     Ft_HiResCreatr  =  0x0008,
     Ft_AdvAmbSound  =  0x0010,
