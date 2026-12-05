@@ -1811,8 +1811,8 @@ TngUpdateRet update_object(struct Thing *thing)
         }
     }
 
-    if (thing->health < 0 && !thing_is_dungeon_heart(thing))
-    {
+    if (thing->health < 0 && !thing_is_dungeon_heart(thing)) {
+        create_used_effect_or_element(&thing->mappos, objst->destroyed_effect, thing->owner, thing->index);
         destroy_object(thing);
         return TUFRet_Deleted;
     }

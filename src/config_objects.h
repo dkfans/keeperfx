@@ -102,6 +102,7 @@ struct ObjectConfigStats {
     TbBool tooltip_optional;
     HitPoints health;
     int8_t destructible;
+    EffectOrEffElModel destroyed_effect;
     int8_t fall_acceleration;
     int16_t inertia_floor;
     int16_t inertia_air;
