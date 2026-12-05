@@ -83,12 +83,7 @@ static TbBool any_player_close_enough_to_see(const struct Coord3d *pos)
 {
     for (NetUserId user = 0; user < MAX_NET_USERS; user++)
     {
-        PlayerNumber plyr_idx = get_net_user_player_number(user);
-        if (plyr_idx < 0)
-            continue;
-        struct PlayerInfo *player = get_player(plyr_idx);
-        if ( (player_exists(player)) && ((player->allocflags & PlaF_CompCtrl) == 0))
-        {
+        if (user_controls_player(user)) {
             MapCoord x = 0;
             MapCoord y = 0;
             const int32_t radius = user_get_visibility_bounds(user, &x, &y);

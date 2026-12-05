@@ -44,6 +44,8 @@
 #include "power_hand.h"
 #include "room_data.h"
 #include "spdigger_stack.h"
+#include "thing_creature.h"
+#include "thing_list.h"
 #include "thing_navigate.h"
 #include "thing_traps.h"
 
@@ -1356,6 +1358,55 @@ TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, lon
         check_map_for_gold();
     }
     return true;
+}
+
+TbBool script_parse_computer_player_mode(const char *mode, char *player_type, unsigned char *control)
+{
+    if (strcasecmp(mode, "ROAMING") == 0) {
+        *player_type = PT_Roaming;
+    } else if (strcasecmp(mode, "OFF") == 0) {
+        *control = SPCtrl_Off;
+    } else if (strcasecmp(mode, "HUMAN") == 0) {
+        *control = SPCtrl_Human;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, unsigned char control)
+{
+    if (player_is_neutral(plyr_idx)) {
+        return;
+    }
+    struct PlayerInfo* player = get_player(plyr_idx);
+    if ((control == SPCtrl_Human) && (get_player_primary_user(player) < 0)) {
+        SCRPTWRNLOG("Tried to hand player %d back to a human, but no human is seated there", (int)plyr_idx);
+        return;
+    }
+    if (player_type == PT_Roaming) {
+        //kill the old computer first, in case he was already active.
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+        player->player_type = PT_Roaming;
+        player->allocflags |= PlaF_Allocated;
+        player->allocflags |= PlaF_CompCtrl;
+        player->id_number = plyr_idx;
+    } else if (control == SPCtrl_Off) {
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+    } else {
+        if (control == SPCtrl_Human) {
+            player->allocflags |= PlaF_Allocated | PlaF_Seat;
+            player->allocflags &= ~PlaF_CompCtrl;
+            player->player_type = PT_Keeper;
+        } else {
+            script_support_setup_player_as_computer_keeper(plyr_idx, model);
+        }
+        struct Dungeon* dungeon = get_dungeon(plyr_idx);
+        dungeon->turns_between_entrance_generation = player->generate_speed;
+        init_creature_states_for_player(plyr_idx);
+        post_init_player(player);
+    }
+    recalculate_player_creature_digger_lists(plyr_idx);
 }
 
 void computer_check_events(struct Computer2 *comp)
