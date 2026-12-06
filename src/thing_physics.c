@@ -29,8 +29,15 @@
 #include "thing_stats.h"
 #include "thing_list.h"
 #include "thing_navigate.h"
+#include "thing_objects.h"
+#include "thing_traps.h"
 #include "creature_control.h"
 #include "config_creature.h"
+#include "config_objects.h"
+#include "config_trapdoor.h"
+#include "player_data.h"
+#include "ariadne.h"
+#include "ariadne_update.h"
 #include "config_terrain.h"
 #include "engine_camera.h"
 #include "map_data.h"
@@ -683,6 +690,328 @@ TbBool creature_can_pass_through_wall_at(const struct Thing *creatng, const stru
         return allow;
     }
     return false;
+}
+
+static TbBool blocked_moving_along(const struct Thing *thing, const struct Coord3d *pos, int32_t axes, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle)
+{
+    struct Coord3d probe_pos = thing->mappos;
+    if (flag_is_set(axes, SlbBloF_WalledX)) {
+        probe_pos.x.val = pos->x.val;
+    }
+    if (flag_is_set(axes, SlbBloF_WalledY)) {
+        probe_pos.y.val = pos->y.val;
+    }
+    if (flag_is_set(axes, SlbBloF_WalledZ)) {
+        probe_pos.z.val = pos->z.val;
+    }
+    return blocked_at(thing, &probe_pos, obstacle);
+}
+
+int32_t get_blocked_flags_at(const struct Thing *thing, const struct Coord3d *pos, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle)
+{
+    const int32_t all_axes = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
+    int32_t blocked_flags = SlbBloF_None;
+    for (int32_t axis = SlbBloF_WalledX; axis <= SlbBloF_WalledZ; axis <<= 1) {
+        if (blocked_moving_along(thing, pos, axis, blocked_at, obstacle)) {
+            blocked_flags |= axis;
+        }
+    }
+    TbBool blocked_on_one_axis_at_most = ((blocked_flags & (blocked_flags - 1)) == 0);
+    if (blocked_on_one_axis_at_most && blocked_moving_along(thing, pos, all_axes & ~blocked_flags, blocked_at, obstacle)) {
+        return all_axes;
+    }
+    return blocked_flags;
+}
+
+struct SubtileArea {
+    MapSubtlCoord x_beg;
+    MapSubtlCoord y_beg;
+    MapSubtlCoord x_end;
+    MapSubtlCoord y_end;
+};
+
+static struct SubtileArea get_subtile_area_around(const struct Coord3d *pos, MapCoordDelta half_size)
+{
+    MapCoordDelta extent = max(half_size, 1);
+    struct SubtileArea area;
+    area.x_beg = coord_subtile(pos->x.val - extent);
+    area.y_beg = coord_subtile(pos->y.val - extent);
+    area.x_end = coord_subtile(pos->x.val + extent - 1);
+    area.y_end = coord_subtile(pos->y.val + extent - 1);
+    return area;
+}
+
+static uint32_t get_collision_flags(const struct Thing *thing)
+{
+    if (thing_is_deployed_trap(thing)) {
+        return get_trap_model_stats(thing->model)->collision_flags;
+    }
+    if (thing_is_object(thing)) {
+        return get_object_model_stats(thing->model)->collision_flags;
+    }
+    return 0;
+}
+
+MapSubtlDelta barrier_search_margin = -1;
+uint32_t configured_barrier_collision_flags = 0;
+static GameTurn barrier_search_turn = 0;
+
+static void include_barrier_model(uint32_t collision_flags, short size_xy)
+{
+    if (collision_flags == 0) {
+        return;
+    }
+    barrier_search_margin = max(barrier_search_margin, size_xy / 2 / COORD_PER_STL + 1);
+    configured_barrier_collision_flags |= collision_flags;
+}
+
+void refresh_barrier_search_margin(void)
+{
+    barrier_search_margin = -1;
+    configured_barrier_collision_flags = 0;
+    for (ThingModel model = 0; model < game.conf.object_conf.object_types_count; model++) {
+        struct ObjectConfigStats *objst = get_object_model_stats(model);
+        include_barrier_model(objst->collision_flags, objst->size_xy);
+    }
+    for (ThingModel model = 0; model < game.conf.trapdoor_conf.trap_types_count; model++) {
+        struct TrapConfigStats *trapst = get_trap_model_stats(model);
+        include_barrier_model(trapst->collision_flags, trapst->size_xy);
+    }
+    barrier_search_turn = get_gameturn();
+}
+
+TbBool barrier_blocks(const struct Thing *barrier, uint32_t collision_flag)
+{
+    if ((barrier->health < 0) || flag_is_set(barrier->alloc_flags, TAlF_IsInLimbo) || (thing_is_deployed_trap(barrier) && (barrier->trap.num_shots <= 0))) {
+        return false;
+    }
+    return flag_is_set(get_collision_flags(barrier), collision_flag);
+}
+
+MapCoordDelta get_combat_distance_to_barrier(const struct Thing *creatng, const struct Thing *barrier)
+{
+    struct SubtileArea area = get_subtile_area_around(&barrier->mappos, barrier->solid_size_xy / 2);
+    MapCoordDelta gap_x = max(subtile_coord(area.x_beg, 0) - creatng->mappos.x.val, creatng->mappos.x.val - subtile_coord(area.x_end + 1, 0));
+    MapCoordDelta gap_y = max(subtile_coord(area.y_beg, 0) - creatng->mappos.y.val, creatng->mappos.y.val - subtile_coord(area.y_end + 1, 0));
+    return max(max(gap_x, gap_y) + COORD_PER_STL / 2 - creatng->clipbox_size_xy / 2, 0);
+}
+
+static TbBool barrier_overlaps_area(const struct Thing *barrier, const struct SubtileArea *area)
+{
+    struct SubtileArea barrier_area = get_subtile_area_around(&barrier->mappos, barrier->solid_size_xy / 2);
+    return (barrier_area.x_beg <= area->x_end) && (area->x_beg <= barrier_area.x_end)
+        && (barrier_area.y_beg <= area->y_end) && (area->y_beg <= barrier_area.y_end);
+}
+
+static struct Thing *find_barrier_covering_area(const struct SubtileArea *area, TbBool (*accept)(const struct Thing *barrier, void *context), void *context)
+{
+    if (barrier_search_turn != get_gameturn()) {
+        refresh_barrier_search_margin();
+    }
+    if (barrier_search_margin < 0) {
+        return INVALID_THING;
+    }
+    for (MapSubtlCoord stl_y = area->y_beg - barrier_search_margin; stl_y <= area->y_end + barrier_search_margin; stl_y++) {
+        for (MapSubtlCoord stl_x = area->x_beg - barrier_search_margin; stl_x <= area->x_end + barrier_search_margin; stl_x++) {
+            ThingIndex i = get_mapwho_thing_index(get_map_block_at(stl_x, stl_y));
+            while (i != 0) {
+                struct Thing *thing = thing_get(i);
+                if (thing_is_invalid(thing)) {
+                    break;
+                }
+                i = thing->next_on_mapblk;
+                if ((get_collision_flags(thing) != 0) && barrier_overlaps_area(thing, area) && accept(thing, context)) {
+                    return thing;
+                }
+            }
+        }
+    }
+    return INVALID_THING;
+}
+
+static TbBool barrier_blocks_creature(const struct Thing *barrier, void *context)
+{
+    const struct Coord3d *feet_pos = context;
+    return barrier_blocks(barrier, TCF_BlockCreatures) && (feet_pos->z.val <= barrier->mappos.z.val + barrier->solid_size_z);
+}
+
+struct BarrierLine {
+    struct Coord3d from;
+    struct Coord3d to;
+    const struct Thing *target;
+    uint32_t collision_flag;
+};
+
+static TbBool pos_in_barrier_hitbox(const struct Thing *barrier, const struct Coord3d *pos)
+{
+    MapCoordDelta half_size = barrier->solid_size_xy / 2;
+    return (abs(pos->x.val - barrier->mappos.x.val) < half_size) && (abs(pos->y.val - barrier->mappos.y.val) < half_size)
+        && (pos->z.val >= barrier->mappos.z.val) && (pos->z.val <= barrier->mappos.z.val + barrier->solid_size_z);
+}
+
+static TbBool barrier_crosses_line(const struct Thing *barrier, void *context)
+{
+    const struct BarrierLine *line = context;
+    if ((barrier == line->target) || !barrier_blocks(barrier, line->collision_flag) || pos_in_barrier_hitbox(barrier, &line->from)) {
+        return false;
+    }
+    MapCoordDelta delta_x = line->to.x.val - line->from.x.val;
+    MapCoordDelta delta_y = line->to.y.val - line->from.y.val;
+    MapCoordDelta delta_z = line->to.z.val - line->from.z.val;
+    int32_t steps = max(abs(delta_x), abs(delta_y)) / (COORD_PER_STL / 4) + 1;
+    for (int32_t step = 1; step <= steps; step++) {
+        struct Coord3d step_pos;
+        step_pos.x.val = line->from.x.val + delta_x * step / steps;
+        step_pos.y.val = line->from.y.val + delta_y * step / steps;
+        step_pos.z.val = line->from.z.val + delta_z * step / steps;
+        if (pos_in_barrier_hitbox(barrier, &step_pos)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag)
+{
+    if (!flag_is_set(configured_barrier_collision_flags, collision_flag)) {
+        return false;
+    }
+    struct BarrierLine line = {*frpos, target->mappos, target, collision_flag};
+    line.to.z.val += target->clipbox_size_z;
+    struct SubtileArea area = {
+        min(frpos->x.stl.num, target->mappos.x.stl.num),
+        min(frpos->y.stl.num, target->mappos.y.stl.num),
+        max(frpos->x.stl.num, target->mappos.x.stl.num),
+        max(frpos->y.stl.num, target->mappos.y.stl.num),
+    };
+    return !thing_is_invalid(find_barrier_covering_area(&area, barrier_crosses_line, &line));
+}
+
+TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thing *target)
+{
+    struct Coord3d eye_pos = viewer->mappos;
+    eye_pos.z.val += get_creature_eye_height(viewer);
+    return barrier_blocks_line_to_thing(&eye_pos, target, TCF_BlockSight);
+}
+
+static TbBool collect_barrier_navigation_colour(const struct Thing *barrier, void *context)
+{
+    NavColour *colour = context;
+    if (!barrier_blocks(barrier, TCF_BlockCreatures)) {
+        return false;
+    }
+    TbBool destructible = (thing_is_destructible_trap(barrier) > 0) || object_is_destructible(barrier);
+    if (destructible) {
+        *colour |= NAVMAP_BREAKABLE_BARRIER;
+    }
+    for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++) {
+        if (!destructible || players_are_mutual_allies(plyr_idx, barrier->owner)) {
+            *colour |= (to_flag(plyr_idx) << NAVMAP_OWNERSELECT_BIT);
+        }
+    }
+    return false;
+}
+
+NavColour get_barrier_navigation_colour_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
+{
+    struct SubtileArea area = {stl_x, stl_y, stl_x, stl_y};
+    NavColour colour = 0;
+    find_barrier_covering_area(&area, collect_barrier_navigation_colour, &colour);
+    return colour;
+}
+
+static void update_navigation_around(const struct Coord3d *pos, MapCoordDelta size_xy)
+{
+    struct SubtileArea area = get_subtile_area_around(pos, size_xy / 2);
+    update_navigation_triangulation(area.x_beg, area.y_beg, area.x_end, area.y_end);
+}
+
+void update_navigation_around_barrier(const struct Thing *thing)
+{
+    if (!nav_map_initialised || !flag_is_set(get_collision_flags(thing), TCF_BlockCreatures)) {
+        return;
+    }
+    update_navigation_around(&thing->mappos, thing->solid_size_xy);
+}
+
+void update_navigation_around_model(ThingClass class_id, ThingModel model, uint32_t old_collision_flags, MapCoordDelta old_size_xy)
+{
+    refresh_barrier_search_margin();
+    if (!nav_map_initialised) {
+        return;
+    }
+    ThingIndex i = get_list_for_thing_class(class_id)->index;
+    while (i != 0) {
+        struct Thing *thing = thing_get(i);
+        if (thing_is_invalid(thing)) {
+            break;
+        }
+        i = thing->next_of_class;
+        uint32_t collision_flags = old_collision_flags | get_collision_flags(thing);
+        if ((thing->model == model) && flag_is_set(collision_flags, TCF_BlockCreatures)) {
+            update_navigation_around(&thing->mappos, max(old_size_xy, thing->solid_size_xy));
+        }
+    }
+}
+
+void update_navigation_around_all_barriers(void)
+{
+    const ThingClass barrier_classes[] = {TCls_Object, TCls_Trap};
+    for (size_t n = 0; n < sizeof(barrier_classes) / sizeof(barrier_classes[0]); n++) {
+        ThingIndex i = get_list_for_thing_class(barrier_classes[n])->index;
+        while (i != 0) {
+            struct Thing *thing = thing_get(i);
+            if (thing_is_invalid(thing)) {
+                break;
+            }
+            i = thing->next_of_class;
+            update_navigation_around_barrier(thing);
+        }
+    }
+}
+
+struct Thing *get_barrier_blocking_creature_at(const struct Thing *creatng, const struct Coord3d *pos)
+{
+    int radius = thing_collision_radius(creatng);
+    struct SubtileArea curr_area = get_subtile_area_around(&creatng->mappos, radius);
+    struct SubtileArea dest_area = get_subtile_area_around(pos, radius);
+    if (memcmp(&curr_area, &dest_area, sizeof(struct SubtileArea)) == 0) {
+        return INVALID_THING;
+    }
+    return find_barrier_covering_area(&dest_area, barrier_blocks_creature, (void *)pos);
+}
+
+TbBool creature_in_barrier_at(const struct Thing *creatng, const struct Coord3d *pos)
+{
+    struct SubtileArea area = get_subtile_area_around(pos, thing_collision_radius(creatng));
+    return !thing_is_invalid(find_barrier_covering_area(&area, barrier_blocks_creature, (void *)pos));
+}
+
+static TbBool barrier_blocks_creature_at(const struct Thing *creatng, const struct Coord3d *pos, const struct Thing *barrier)
+{
+    return !thing_is_invalid(get_barrier_blocking_creature_at(creatng, pos));
+}
+
+struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Coord3d *pos)
+{
+    struct Thing *barrier = get_barrier_blocking_creature_at(creatng, pos);
+    if (thing_is_invalid(barrier)) {
+        return INVALID_THING;
+    }
+    int32_t blocked_flags = get_blocked_flags_at(creatng, pos, barrier_blocks_creature_at, barrier);
+    TbBool blocked_only_diagonally = (blocked_flags == (SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ));
+    if (blocked_only_diagonally) {
+        blocked_flags = SlbBloF_WalledY;
+        if (abs(pos->y.val - creatng->mappos.y.val) > abs(pos->x.val - creatng->mappos.x.val)) {
+            blocked_flags = SlbBloF_WalledX;
+        }
+    }
+    slide_thing_against_wall_at(creatng, pos, blocked_flags);
+    if (barrier_blocks_creature_at(creatng, pos, barrier)) {
+        pos->x.val = creatng->mappos.x.val;
+        pos->y.val = creatng->mappos.y.val;
+    }
+    return barrier;
 }
 
 long thing_in_wall_at(const struct Thing *thing, const struct Coord3d *pos)

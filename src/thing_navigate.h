@@ -39,6 +39,7 @@ enum SlabBlockedFlags {
 enum NaviRouteFlagValues {
     NavRtF_Default   = 0x00,
     NavRtF_NoOwner   = 0x01,
+    NavRtF_AvoidBarriers = 0x04,
 };
 
 
@@ -54,6 +55,7 @@ void reset_interpolation_of_thing(struct Thing *thing);
 extern long owner_player_navigating;
 extern long nav_thing_can_travel_over_lava;
 extern int32_t nav_thing_is_flying;
+extern PlayerNumber nav_barrier_breaking_player;
 
 #pragma pack()
 /******************************************************************************/

@@ -65,6 +65,21 @@ long get_thing_height_at_xy_with_radius(const struct Thing *thing, const struct 
 long thing_in_wall_at(const struct Thing *thing, const struct Coord3d *pos);
 long thing_in_wall_at_with_radius(const struct Thing *thing, const struct Coord3d *pos, unsigned long radius);
 TbBool creature_can_pass_through_wall_at(const struct Thing *thing, const struct Coord3d *pos);
+int32_t get_blocked_flags_at(const struct Thing *thing, const struct Coord3d *pos, TbBool (*blocked_at)(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle), const struct Thing *obstacle);
+extern MapSubtlDelta barrier_search_margin;
+extern uint32_t configured_barrier_collision_flags;
+TbBool barrier_blocks(const struct Thing *barrier, uint32_t collision_flag);
+TbBool barrier_blocks_line_to_thing(const struct Coord3d *frpos, const struct Thing *target, uint32_t collision_flag);
+TbBool barrier_blocks_sight_between(const struct Thing *viewer, const struct Thing *target);
+MapCoordDelta get_combat_distance_to_barrier(const struct Thing *creatng, const struct Thing *barrier);
+NavColour get_barrier_navigation_colour_at(MapSubtlCoord stl_x, MapSubtlCoord stl_y);
+void refresh_barrier_search_margin(void);
+void update_navigation_around_barrier(const struct Thing *thing);
+void update_navigation_around_all_barriers(void);
+void update_navigation_around_model(ThingClass class_id, ThingModel model, uint32_t old_collision_flags, MapCoordDelta old_size_xy);
+struct Thing *slide_creature_against_barrier_at(struct Thing *creatng, struct Coord3d *pos);
+struct Thing *get_barrier_blocking_creature_at(const struct Thing *creatng, const struct Coord3d *pos);
+TbBool creature_in_barrier_at(const struct Thing *creatng, const struct Coord3d *pos);
 long get_floor_height_under_thing_at(const struct Thing *thing, const struct Coord3d *pos);
 long get_ceiling_height_above_thing_at(const struct Thing *thing, const struct Coord3d *pos);
 void get_floor_and_ceiling_height_under_thing_at(const struct Thing *thing,

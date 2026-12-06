@@ -33,6 +33,7 @@
 #include "thing_stats.h"
 #include "thing_navigate.h"
 #include "thing_physics.h"
+#include "creature_states_combt.h"
 #include "gui_topmsg.h"
 #include "map_columns.h"
 #include "map_utils.h"
@@ -309,8 +310,13 @@ static long navigation_rule_normal(NavColour treeA, NavColour treeB)
 {
     if ((treeB & NAVMAP_FLOORHEIGHT_MASK) - (treeA & NAVMAP_FLOORHEIGHT_MASK) > 1)
       return NavigationRule_Blocked;
-    if ((treeB & (NAVMAP_OWNERSELECT_MASK | NAVMAP_UNSAFE_SURFACE | NAVMAP_ABYSS)) == 0)
+    if ((treeB & (NAVMAP_OWNERSELECT_MASK | NAVMAP_UNSAFE_SURFACE | NAVMAP_ABYSS | NAVMAP_BREAKABLE_BARRIER)) == 0)
       return NavigationRule_Normal;
+    if ((treeB & NAVMAP_BREAKABLE_BARRIER) != 0) {
+        if ((nav_barrier_breaking_player == -1) || flag_is_set(get_navtree_owner_flags(treeB), to_flag(nav_barrier_breaking_player))) {
+            return NavigationRule_Blocked;
+        }
+    }
     if (owner_player_navigating != -1)
     {
         if (get_navtree_owner_flags(treeB) & (1 << owner_player_navigating))
@@ -1899,6 +1905,19 @@ static TbBool ariadne_creature_reached_position(const struct Thing *thing, const
     return true;
 }
 
+static TbBool ariadne_creature_blocked_by_barrier_at(struct Thing *thing, const struct Coord3d *pos)
+{
+    struct Thing *barrier = get_barrier_blocking_creature_at(thing, pos);
+    if (thing_is_invalid(barrier)) {
+        return false;
+    }
+    struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+    if (flag_is_set(cctrl->arid.route_flags, AridRtF_ThroughBarriers) && creature_can_break_barrier(thing, barrier)) {
+        return false;
+    }
+    return true;
+}
+
 static long ariadne_creature_blocked_by_wall_at(struct Thing *thing, const struct Coord3d *pos)
 {
     if (!flag_is_set(thing->alloc_flags, TAlF_IsControlled) && !terrain_toxic_for_creature_at_position(thing, thing->mappos.x.stl.num, thing->mappos.y.stl.num) && terrain_toxic_for_creature_at_position(thing, pos->x.stl.num, pos->y.stl.num)) {
@@ -1915,7 +1934,10 @@ static long ariadne_creature_blocked_by_wall_at(struct Thing *thing, const struc
     thing->mappos.z.val = mvpos.z.val;
     ret = creature_cannot_move_directly_to(thing, &mvpos);
     thing->mappos.z.val = zmem;
-    return ret;
+    if (ret) {
+        return ret;
+    }
+    return ariadne_creature_blocked_by_barrier_at(thing, &mvpos);
 }
 
 static void ariadne_pull_out_waypoint(const struct Thing *thing, const struct Ariadne *arid, long wpoint_id, struct Coord3d *pos)
@@ -2537,6 +2559,35 @@ static AriadneReturn ariadne_prepare_creature_route_target_reached(const struct 
     return AridRet_OK;
 }
 
+TbBool ariadne_find_creature_path_f(const struct Thing *thing, struct Path *path,
+    const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name)
+{
+    memset(path, 0, sizeof(struct Path));
+    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
+    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
+    if (flag_is_set(flags, AridRtF_NoOwner)) {
+        owner_player_navigating = -1;
+    } else {
+        owner_player_navigating = thing->owner;
+    }
+    int32_t nav_sizexy = thing_nav_block_sizexy(thing);
+    if (nav_sizexy > 0) {
+        nav_sizexy--;
+    }
+    path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
+    TbBool through_barriers = false;
+    if ((path->waypoints_num <= 0) && flag_is_set(configured_barrier_collision_flags, TCF_BlockCreatures) && !flag_is_set(flags, AridRtF_AvoidBarriers) && !is_neutral_thing(thing)) {
+        nav_barrier_breaking_player = thing->owner;
+        path_init8_wide_f(path, srcpos->x.val, srcpos->y.val, dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
+        through_barriers = (path->waypoints_num > 0);
+        nav_barrier_breaking_player = -1;
+    }
+    nav_thing_can_travel_over_lava = 0;
+    nav_thing_is_flying = 0;
+    owner_player_navigating = -1;
+    return through_barriers;
+}
+
 /**
  * Prepares creature route from source to destination position.
  * @param thing
@@ -2552,26 +2603,12 @@ static AriadneReturn ariadne_prepare_creature_route_to_target_f(const struct Thi
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, long speed, AriadneRouteFlags flags, const char *func_name)
 {
     struct Path path;
-    long nav_sizexy;
     NAVIDBG(18,"%s: The %s index %d from %3d,%3d to %3d,%3d", func_name, thing_model_name(thing), (int)thing->index,
         (int)srcpos->x.stl.num, (int)srcpos->y.stl.num, (int)dstpos->x.stl.num, (int)dstpos->y.stl.num);
-    memset(&path, 0, sizeof(struct Path));
-    // Set the required parameters
-    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
-    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
-    if ((flags & AridRtF_NoOwner) != 0)
-        owner_player_navigating = -1;
-    else
-        owner_player_navigating = thing->owner;
-    nav_sizexy = thing_nav_block_sizexy(thing);
-    if (nav_sizexy > 0) nav_sizexy--;
-    // Find the path
-    path_init8_wide_f(&path, srcpos->x.val, srcpos->y.val,
-        dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
-    // Reset globals
-    nav_thing_can_travel_over_lava = 0;
-    nav_thing_is_flying = 0;
-    owner_player_navigating = -1;
+    clear_flag(flags, AridRtF_ThroughBarriers);
+    if (ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name)) {
+        set_flag(flags, AridRtF_ThroughBarriers);
+    }
     // Fill the Ariadne struct
     arid->startpos.x.val = srcpos->x.val;
     arid->startpos.y.val = srcpos->y.val;
@@ -2630,27 +2667,9 @@ long ariadne_count_waypoints_on_creature_route_to_target_f(const struct Thing *t
     const struct Coord3d *srcpos, const struct Coord3d *dstpos, AriadneRouteFlags flags, const char *func_name)
 {
     struct Path path;
-    long nav_sizexy;
     NAVIDBG(18,"%s: The %s index %d from %3d,%3d to %3d,%3d", func_name, thing_model_name(thing), (int)thing->index,
         (int)srcpos->x.stl.num, (int)srcpos->y.stl.num, (int)dstpos->x.stl.num, (int)dstpos->y.stl.num);
-    memset(&path, 0, sizeof(struct Path));
-    // Set the required parameters
-    nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
-    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
-    if ((flags & AridRtF_NoOwner) != 0)
-        owner_player_navigating = -1;
-    else
-        owner_player_navigating = thing->owner;
-    nav_sizexy = thing_nav_block_sizexy(thing);
-    if (nav_sizexy > 0) nav_sizexy--;
-    // Find the path
-    path_init8_wide_f(&path, srcpos->x.val, srcpos->y.val,
-        dstpos->x.val, dstpos->y.val, -2, nav_sizexy, func_name);
-    // Reset globals
-    nav_thing_can_travel_over_lava = 0;
-    nav_thing_is_flying = 0;
-    owner_player_navigating = -1;
-    // Note: since this point, the function body should be identical to ariadne_prepare_creature_route_to_target().
+    ariadne_find_creature_path_f(thing, &path, srcpos, dstpos, flags, func_name);
     NAVIDBG(19,"%s: Finished, %d waypoints",func_name,(int)path.waypoints_num);
     return path.waypoints_num;
 }

@@ -1939,6 +1939,7 @@ static void new_trap_type_check(const struct ScriptLine* scline)
     trapst->health = 1;
     trapst->destructible = 0;
     trapst->unstable = 0;
+    trapst->collision_flags = 0;
     trapst->destroyed_effect = -39;
     trapst->size_xy = 0;
     trapst->size_z = 0;
@@ -1971,8 +1972,13 @@ static void new_trap_type_check(const struct ScriptLine* scline)
 
 static void set_trap_configuration_process(struct ScriptContext *context)
 {
+    ThingModel model = context->value->shorts[0];
+    struct TrapConfigStats *trapst = get_trap_model_stats(model);
+    uint32_t old_collision_flags = trapst->collision_flags;
+    MapCoordDelta old_size_xy = trapst->size_xy;
     set_config_process(&trapdoor_trap_named_fields_set, context, "SET_TRAP_CONFIGURATION");
     create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_model(TCls_Trap, model, old_collision_flags, old_size_xy);
 }
 
 static void set_room_configuration_process(struct ScriptContext *context)
@@ -3645,10 +3651,13 @@ static void set_creature_property_process(struct ScriptContext* context)
 
 static void set_object_configuration_process(struct ScriptContext *context)
 {
-    set_config_process(&objects_named_fields_set, context,"SET_OBJECT_CONFIGURATION");
-
     ThingModel model = context->value->shorts[0];
+    struct ObjectConfigStats *objst = get_object_model_stats(model);
+    uint32_t old_collision_flags = objst->collision_flags;
+    MapCoordDelta old_size_xy = objst->size_xy;
+    set_config_process(&objects_named_fields_set, context,"SET_OBJECT_CONFIGURATION");
     update_all_objects_of_model(model);
+    update_navigation_around_model(TCls_Object, model, old_collision_flags, old_size_xy);
 }
 
 static void display_timer_check(const struct ScriptLine *scline)
