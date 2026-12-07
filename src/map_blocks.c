@@ -30,6 +30,7 @@
 #include "thing_objects.h"
 #include "thing_physics.h"
 #include "config_terrain.h"
+#include "config_textures.h"
 #include "config_creature.h"
 #include "creature_senses.h"
 #include "player_utils.h"
@@ -105,6 +106,15 @@ int block_count_diggable_sides(MapSlabCoord slb_x, MapSlabCoord slb_y)
     return num_sides;
 }
 
+unsigned char path_tileset_id_at_pos(struct Coord3d pos)
+{
+    unsigned char ext_txtr = game.slab_ext_data[get_slab_number(subtile_slab(pos.x.stl.num), subtile_slab(pos.y.stl.num))];
+    int texture = ext_txtr ? ext_txtr : game.texture_id + 1;
+    if ((texture <= 0) || (texture >= TEXTURE_VARIATIONS_COUNT))
+        return 0;
+    return (unsigned char)texture;
+}
+
 /**
  * Creates gold rubble effects when a gold block is destroyed.
  * @param stl_x
@@ -121,9 +131,14 @@ void create_gold_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
     pos.y.val = subtile_coord_center(stl_y);
     pos.z.val = subtile_coord_center(1);
     maxpos_z = subtile_coord(stl_height,0);
+    EffectOrEffElModel rubble = 0;
     while (pos.z.val < maxpos_z)
     {
-        create_effect(&pos, TngEff_DirtRubble, owner);
+        rubble = tileset_rubble[path_tileset_id_at_pos(pos)];
+        if (rubble != TngEffElm_None)
+        {
+            create_effect(&pos, rubble, owner);
+        }
         create_effect(&pos, TngEff_GoldRubble2, owner);
         pos.z.val += COORD_PER_STL;
     }
@@ -148,6 +163,25 @@ void create_dirt_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
     while (pos.z.val < maxpos_z)
     {
         create_effect(&pos, TngEff_DirtRubble, owner);
+    }
+}
+
+void create_tileset_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, MapSubtlCoord stl_height, PlayerNumber owner)
+{
+    struct Coord3d pos;
+    MapCoord maxpos_z;
+    pos.x.val = subtile_coord_center(stl_x);
+    pos.y.val = subtile_coord_center(stl_y);
+    pos.z.val = subtile_coord_center(1);
+    maxpos_z = subtile_coord(stl_height, 0);
+    EffectOrEffElModel rubble = TngEffElm_None;
+    while (pos.z.val < maxpos_z)
+    {
+        rubble = tileset_rubble[path_tileset_id_at_pos(pos)];
+        if (rubble != TngEffElm_None)
+        {
+            create_effect(&pos, rubble, owner);
+        }
         pos.z.val += COORD_PER_STL;
     }
 }
@@ -1973,6 +2007,28 @@ void create_dirt_rubble_for_dug_slab(MapSlabCoord slb_x, MapSlabCoord slb_y)
     }
 }
 
+void create_tileset_rubble_for_dug_slab(MapSlabCoord slb_x, MapSlabCoord slb_y)
+{
+    MapSubtlCoord stl_x;
+    MapSubtlCoord stl_y;
+    long x;
+    long y;
+    long z;
+    stl_x = STL_PER_SLB * slb_x;
+    stl_y = STL_PER_SLB * slb_y;
+    for (y = stl_y; y < stl_y + STL_PER_SLB; y++)
+    {
+        for (x = stl_x; x < stl_x + STL_PER_SLB; x++)
+        {
+            z = get_floor_filled_subtiles_at(x, y);
+            if (z > 0)
+            {
+                create_tileset_rubble_for_dug_block(x, y, z, game.neutral_player_num);
+            }
+        }
+    }
+}
+
 /**
  * Destroys a tall dirt or wall slab, replacing it with neutral ground.
  * @param stl_x Slab subtile digged out, X coordinate.
@@ -1990,7 +2046,7 @@ void dig_out_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, PlayerNumber plyr_i
     }
     slb_x = subtile_slab(stl_x);
     slb_y = subtile_slab(stl_y);
-    create_dirt_rubble_for_dug_slab(slb_x, slb_y);
+    create_tileset_rubble_for_dug_slab(slb_x, slb_y);
     all_players_untag_blocks_for_digging_in_area(slb_x, slb_y);
     replace_map_slab_when_destroyed(slb_x, slb_y);
     do_slab_efficiency_alteration(slb_x, slb_y);

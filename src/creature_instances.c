@@ -858,7 +858,7 @@ long instf_damage_wall(struct Thing *creatng, int32_t *param)
         MapSlabCoord slb_y = subtile_slab(stl_y);
         place_slab_type_on_map(SlbT_EARTH, stl_x, stl_y, creatng->owner, 0);
         do_slab_efficiency_alteration(slb_x, slb_y);
-        create_dirt_rubble_for_dug_slab(slb_x, slb_y);
+        create_tileset_rubble_for_dug_slab(slb_x, slb_y);
         thing_play_sample(creatng, snd_dig_dirt, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
     }
     thing_play_sample(creatng, snd_dig_spell + SOUND_RANDOM(snd_dig_spell_count), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
