@@ -22,19 +22,19 @@ Rubble = "EFFECT_DIRT_RUBBLE"
 
 [texture4]
 Name = "STONE_FACE"
-Rubble = "EFFECT_DIRT_RUBBLE"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
 
 [texture5]
 Name = "VOLUPTUOUS"
-Rubble = "EFFECT_DIRT_RUBBLE"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
 
 [texture6]
 Name = "ROUGH_ANCIENT"
-Rubble = "EFFECT_DIRT_RUBBLE"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
 
 [texture7]
 Name = "SKULL_RELIEF"
-Rubble = "EFFECT_DIRT_RUBBLE"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
 
 [texture8]
 Name = "DESERT_TOMB"
