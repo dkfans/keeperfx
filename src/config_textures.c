@@ -55,6 +55,7 @@ const struct ConfigFileData keeper_tileset_file_data = {
 static char tileset_name[TEXTURE_VARIATIONS_COUNT][COMMAND_WORD_LEN];
 struct NamedCommand texture_pack_desc[TEXTURE_VARIATIONS_COUNT + 2];
 ThingModel tileset_footprint[TEXTURE_VARIATIONS_COUNT];
+EffectOrEffElModel tileset_rubble[TEXTURE_VARIATIONS_COUNT];
 unsigned short tileset_footstep_snd[TEXTURE_VARIATIONS_COUNT];
 int tileset_footstep_cnt[TEXTURE_VARIATIONS_COUNT];
 /******************************************************************************/
@@ -129,6 +130,10 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
     for (int i = 0; i < TEXTURE_VARIATIONS_COUNT - 1; i++)
     {
         int slot = i + 1;
+        if ((flags & CnfLd_AcceptPartial) == 0)
+        {
+            tileset_rubble[slot] = TngEff_DirtRubble;
+        }
         snprintf(key, sizeof(key), "texture%d", i);
         VALUE *section = value_dict_get(&file_root, key);
         if (value_type(section) != VALUE_DICT)
@@ -139,6 +144,7 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
         int model = value_parse_model(TCls_EffectElem, value_dict_get(section, "Footprint"));
         if (model >= 0)
             tileset_footprint[slot] = model;
+        CONDITIONAL_ASSIGN_EFFECT_OR_EL_MODEL(section, "Rubble", tileset_rubble[slot]);
         CONDITIONAL_ASSIGN_ARR2_SOUND(section, "FootstepSound", tileset_footstep_snd[slot], tileset_footstep_cnt[slot]);
     }
     value_fini(&file_root);
