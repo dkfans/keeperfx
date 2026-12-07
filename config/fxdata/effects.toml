@@ -1532,6 +1532,114 @@ LightFlags = 0
 ElementsCount = 1
 AlwaysGenerate = 0
 
+[effect84]
+Name = "EFFECT_WINTER_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [126,127]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
+[effect85]
+Name = "EFFECT_SAND_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [128,129]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
+[effect86]
+Name = "EFFECT_GYPSUM_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [130,131]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
+[effect87]
+Name = "EFFECT_VULCANIC_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [132,133]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
+[effect88]
+Name = "EFFECT_LATERITE_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [133,134]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
+[effect89]
+Name = "EFFECT_MEAT_RUBBLE"
+Health = 2
+GenerationType = 1
+GenerationAccelXYRange = [64,64]
+GenerationAccelZRange = [-96,96]
+GenerationKindRange = [135,136]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 1
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 1
+AlwaysGenerate = 0
+
 # EffectGenerators.
 
 [effectGenerator0]
