@@ -148,7 +148,19 @@ bool WindowSystemSDL::GetCursorPosition(int* out_x, int* out_y) const
     if (!m_window)
         return false;
     float wx = 0.0f, wy = 0.0f;
-    SDL_GetMouseState(&wx, &wy);
+    if (SDL_GetMouseFocus() == m_window) {
+        SDL_GetMouseState(&wx, &wy);
+    } else {
+        // SDL only learns the cursor position from mouse events; until the
+        // mouse moves over a new window (e.g. right after it opens on macOS)
+        // SDL_GetMouseState() reports 0,0. Ask the OS instead.
+        float gx = 0.0f, gy = 0.0f;
+        int win_x = 0, win_y = 0;
+        SDL_GetGlobalMouseState(&gx, &gy);
+        SDL_GetWindowPosition(m_window, &win_x, &win_y);
+        wx = gx - win_x;
+        wy = gy - win_y;
+    }
     int px = 0, py = 0, pw = 0, ph = 0;
     GetPresentRect(&px, &py, &pw, &ph);
     float ux = 1.0f, uy = 1.0f;
