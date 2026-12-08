@@ -21,6 +21,11 @@ else()
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
 endif()
+# macOS: trackpad gestures that SDL does not forward (Objective-C++, AppKit).
+if(APPLE)
+    enable_language(OBJCXX)
+    list(APPEND KEEPERFX_SOURCES_CXX "${CMAKE_SOURCE_DIR}/src/kfx/platform/PlatformMacOSGestures.mm")
+endif()
 
 # Window icon
 if(NOT WIN32)
