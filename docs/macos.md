@@ -189,6 +189,10 @@ and replays (`replays/`) in the game folder; only the renderer preferences
   which KeeperFX implements only for Windows and Linux; on macOS the log says
   `Kernel memory tracking is unavailable; replay rewind disabled`. Replays
   themselves play normally.
+- **Trackpad camera:** in the dungeon view, scroll with two fingers to move
+  the map (it follows the fingers), pinch to zoom, and twist two fingers to
+  rotate the view around the point under the cursor. In menus and lists two
+  fingers scroll as usual. A mouse wheel keeps zooming.
 - **First start:** `keeperfx.log` reports that `data/tables.dat`,
   `data/alpha.col` and `data/colours.col` could not be read. The game computes
   these tables and saves them; the messages do not appear again.
@@ -242,6 +246,15 @@ Builds you compiled yourself are not affected.
   framebuffer must be bound at swap time and SDL must update the
   `NSOpenGLContext` asynchronously (`SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH`),
   otherwise the window stays black.
+- Trackpad gestures: `src/bflib_inputctrl.cpp` tells a trackpad from a mouse
+  by its events (precise scrolling gives fractional wheel values; only
+  trackpads send pinch events) and feeds `src/kfx/input/CameraGesture.cpp`,
+  which turns them into camera moves (`pan_local_camera()` /
+  `turn_local_camera()` in `local_camera.c`, zoom through the usual zoom
+  packets). SDL does not forward the rotate gesture, so
+  `src/kfx/platform/PlatformMacOSGestures.mm` collects it with an `NSEvent`
+  monitor. The camera is local view state only, so gestures do not affect
+  multiplayer synchronisation.
 - CI: `.github/workflows/build-macos.yml` (build + save format tests on
   `macos-15`); `.github/workflows/save-tests.yml` also writes and reads sample
   saves on macOS arm64 and x86_64 and compares them with the other platforms.

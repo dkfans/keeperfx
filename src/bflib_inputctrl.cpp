@@ -39,6 +39,11 @@
 #include "keeperfx.hpp"
 #include <SDL3/SDL.h>
 #include "kfx/renderer/RendererManager.h" // RendererPhysicalWidth
+#include "kfx/input/CameraGesture.h"
+#if KFX_TRACKPAD_GESTURES
+#include "kfx/platform/PlatformMacOSGestures.h"
+#endif
+#include "kjm_input.h" // GetMouseX
 #include "post_inc.h"
 
 using namespace std;
@@ -282,6 +287,48 @@ TbBool LbIsFrozenOrPaused(void)
     return ((freeze_game_on_focus_lost() && !LbIsActive()) || ((game.operation_flags & GOF_Paused) != 0));
 }
 
+#if KFX_TRACKPAD_GESTURES
+/* macOS trackpad: two-finger scrolling pans the dungeon camera, pinching
+ * zooms, twisting two fingers rotates. A mouse wheel keeps zooming.
+ * SDL has no device flag for this; a trackpad is recognised by its events:
+ * precise scrolling arrives as fractional wheel values (SDL divides the
+ * pixel deltas by 10) and only trackpads send pinch events. Rotation is not
+ * forwarded by SDL; PlatformMacOSGestures.mm collects it. */
+static Uint64 trackpadPreciseScrollTime = 0;
+
+static bool trackpad_wheel_event(const SDL_MouseWheelEvent *wheel)
+{
+    const Uint64 now = SDL_GetTicks();
+    const bool fractional = (wheel->x != SDL_floorf(wheel->x)) || (wheel->y != SDL_floorf(wheel->y));
+    if (fractional)
+        trackpadPreciseScrollTime = now;
+    // Momentum scrolling continues after the fingers lift; keep treating the
+    // stream as precise until it pauses.
+    if ((trackpadPreciseScrollTime == 0) || (now - trackpadPreciseScrollTime > 250))
+        return false;
+    if (camera_gestures_allowed())
+    {
+        float scale_x = 1.0f, scale_y = 1.0f;
+        GetSDLWindowSystem()->GetCursorScale(&scale_x, &scale_y);
+        camera_gesture_add_pan(-wheel->x * 10.0f * scale_x, wheel->y * 10.0f * scale_y);
+        return true;
+    }
+    // Menus and lists: one wheel step per whole scroll tick, not per event.
+    struct TbPoint delta = {0, 0};
+    for (int i = 0; i < abs(wheel->integer_y); i++)
+        mouseControl((wheel->integer_y > 0) ? MActn_WHEELMOVEUP : MActn_WHEELMOVEDOWN, &delta);
+    return true;
+}
+
+/** Applies the trackpad rotation collected by the NSEvent monitor (SDL does not forward it). */
+static void trackpad_take_rotation(void)
+{
+    const float degrees = macos_gestures_take_rotation();
+    if ((degrees != 0.0f) && camera_gestures_allowed())
+        camera_gesture_add_rotate(degrees * SDL_PI_F / 180.0f, GetMouseX(), GetMouseY());
+}
+#endif // KFX_TRACKPAD_GESTURES
+
 static TbKeyCode mousebutton_to_keycode(const Uint8 *button)
 {
     if (button == NULL || *button < 1 || *button > 9)
@@ -421,10 +468,23 @@ static void process_event(const SDL_Event *ev)
 
     case SDL_EVENT_MOUSE_WHEEL:
         last_used_input_device = ID_Keyboard_Mouse;
+#if KFX_TRACKPAD_GESTURES
+        if (trackpad_wheel_event(&ev->wheel))
+            break;
+#endif
         mouseDelta.x = 0;
         mouseDelta.y = 0;
         mouseControl(ev->wheel.y > 0 ? MActn_WHEELMOVEUP : MActn_WHEELMOVEDOWN, &mouseDelta);
         break;
+
+#if KFX_TRACKPAD_GESTURES
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    case SDL_EVENT_PINCH_UPDATE:
+        if (camera_gestures_allowed())
+            camera_gesture_add_zoom(ev->pinch.scale, GetMouseX(), GetMouseY());
+        break;
+#endif
+#endif
 
     case SDL_EVENT_TEXT_INPUT:
         if (SDL_TextInputActive(GetSDLWindowSystem()->GetSDLWindow()))
@@ -548,6 +608,9 @@ TbBool LbPollInputs(void)
     while (SDL_PollEvent(&ev)) {
         process_event(&ev);
     }
+#if KFX_TRACKPAD_GESTURES
+    trackpad_take_rotation();
+#endif
 
     return (lbUserQuit < 1);
 }
