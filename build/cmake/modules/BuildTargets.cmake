@@ -8,11 +8,18 @@ list(FILTER KEEPERFX_SOURCES_C   EXCLUDE REGEX "/src/ftests/")
 list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/src/ftests/")
 
 # Desktop platform filtering (matches the hand Makefiles).
+# Each platform compiles exactly one Platform<Name>.cpp (see PlatformManager.cpp).
 if(WIN32)
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
-elseif(UNIX AND NOT APPLE)
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
+elseif(APPLE)
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
+else()
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
 endif()
 
 # Window icon

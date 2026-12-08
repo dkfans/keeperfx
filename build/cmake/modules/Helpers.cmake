@@ -45,8 +45,22 @@ function(apply_keeperfx_warnings TARGET)
         target_compile_options(${TARGET} PRIVATE
             -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unknown-pragmas
             -Wno-format-truncation -Wno-sign-compare
-            -g -O3 -march=x86-64
+            -g -O3
             $<$<COMPILE_LANGUAGE:C>:-Wno-absolute-value>)
+        # Clang (Apple clang, Android NDK) warns about patterns GCC accepts
+        # silently and the codebase uses on purpose: partial aggregate
+        # initializers, '&'/'|' on booleans (no short-circuit, important for
+        # lockstep-identical evaluation) and declarations right after labels.
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            target_compile_options(${TARGET} PRIVATE
+                -Wno-missing-field-initializers
+                -Wno-bitwise-instead-of-logical
+                $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
+        endif()
+        # Baseline x86-64 ISA for portable Linux binaries; not valid on arm64.
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+            target_compile_options(${TARGET} PRIVATE -march=x86-64)
+        endif()
         if(KEEPERFX_TSAN)
             target_compile_options(${TARGET} PRIVATE -fsanitize=thread)
         endif()
@@ -74,6 +88,13 @@ function(apply_keeperfx_link_flags TARGET)
         target_link_libraries(${TARGET} PUBLIC -static stdc++ winpthread -dynamic)
     else()
         target_link_options(${TARGET} PRIVATE -g -rdynamic)
+        if(APPLE)
+            # Many GUI/config tables are #pragma pack(1) structs holding
+            # pointers, so some pointers in __DATA are unaligned. Apple's
+            # default chained fixups reject that ("pointer not aligned");
+            # the classic dyld rebase format handles it.
+            target_link_options(${TARGET} PRIVATE -Wl,-no_fixup_chains)
+        endif()
         if(KEEPERFX_TSAN)
             target_link_options(${TARGET} PRIVATE -fsanitize=thread)
         endif()
