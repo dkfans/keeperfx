@@ -19,7 +19,18 @@ struct PaletteCacheHeader {
     uint32_t magic;
     uint32_t version;
     uint32_t palette_crc32;
+    uint32_t payload_size; /* sum of the five tables' sizes, as this build
+                            * computes them -- bumping PALETTE_CACHE_VERSION
+                            * is still required whenever a compute_* function
+                            * changes its output without changing a table's
+                            * size, but this catches a struct layout change. */
 };
+
+static uint32_t palette_cache_payload_size(const struct PaletteSlot *slot)
+{
+    return (uint32_t)(sizeof(*slot->fade) + sizeof(*slot->alpha) + sizeof(*slot->rgb2idx)
+        + PALETTE_COLORS + PALETTE_COLORS);
+}
 
 static void build_cache_path(char *buf, size_t buflen, uint32_t crc)
 {
@@ -56,8 +67,10 @@ TbBool PaletteCache_TryLoad(const unsigned char source_palette[PALETTE_SIZE], st
     if (fread(&header, sizeof(header), 1, f) != 1) {
         ok = false;
     } else if (header.magic != PALETTE_CACHE_MAGIC || header.version != PALETTE_CACHE_VERSION
-               || header.palette_crc32 != crc) {
-        ok = false; /* stale/foreign/corrupt -- recompute, exactly the bug being fixed */
+               || header.palette_crc32 != crc
+               || header.payload_size != palette_cache_payload_size(out_slot)) {
+        ok = false; /* stale/foreign/corrupt, or this build's table layout
+                     * changed since the file was written -- recompute. */
     }
     if (ok && fread(out_slot->fade, sizeof(*out_slot->fade), 1, f) != 1) ok = false;
     if (ok && fread(out_slot->alpha, sizeof(*out_slot->alpha), 1, f) != 1) ok = false;
@@ -79,7 +92,7 @@ void PaletteCache_Save(const unsigned char source_palette[PALETTE_SIZE], const s
     if (f == NULL) {
         return; /* unwritable -- silently skip caching, same as before */
     }
-    struct PaletteCacheHeader header = { PALETTE_CACHE_MAGIC, PALETTE_CACHE_VERSION, crc };
+    struct PaletteCacheHeader header = { PALETTE_CACHE_MAGIC, PALETTE_CACHE_VERSION, crc, palette_cache_payload_size(slot) };
     fwrite(&header, sizeof(header), 1, f);
     fwrite(slot->fade, sizeof(*slot->fade), 1, f);
     fwrite(slot->alpha, sizeof(*slot->alpha), 1, f);

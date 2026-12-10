@@ -466,8 +466,8 @@ short setup_game(void)
 
   if (result == 1)
   {
-      init_keeper();
       set_gamma(settings.gamma_correction, 0);
+      init_keeper();
       set_music_volume(settings.music_volume);
       SetSoundMasterVolume(settings.sound_volume);
       setup_mesh_randomizers();
