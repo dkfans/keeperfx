@@ -172,10 +172,6 @@ void load_pointer_file(short hi_res);
 TbBool load_testfont_fonts(void);
 void free_testfont_fonts(void);
 
-TbBool init_fades_table(void);
-TbBool init_alpha_table(void);
-void init_colours(void);
-
 TbBool set_pointer_graphic_none(void);
 TbBool set_pointer_graphic_menu(void);
 TbBool set_pointer_graphic_spell(long spridx, long frame);

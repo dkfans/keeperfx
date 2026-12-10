@@ -63,6 +63,7 @@
 #include "vidmode.h"
 #include "kfx/display/Display.h"
 #include "kfx/display/DisplaySettings.h"
+#include "kfx/palette/PaletteTables.h"
 #include "kjm_input.h"
 #include "packets.h"
 #include "observer.h"
@@ -234,8 +235,6 @@ long double host_packet_received = 1;
 void setup_stuff(void)
 {
     texture_sets_init();
-    init_fades_table();
-    init_alpha_table();
 }
 
 TbBool all_dungeons_destroyed(const struct PlayerInfo *win_player)
@@ -274,7 +273,7 @@ void init_keeper(void)
     SYNCDBG(8,"Starting");
     engine_init();
     init_fp_td_animation_conversion_tables();
-    init_colours();
+    PaletteTables_InitDefault();
     init_spiral_steps();
     init_key_to_strings();
     // Load configs which may have per-campaign part, and even be modified within a level
