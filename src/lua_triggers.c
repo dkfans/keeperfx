@@ -130,6 +130,34 @@ void lua_on_game_start()
 	}
 }
 
+void lua_on_game_save()
+{
+	SYNCDBG(6,"Starting");
+	lua_getglobal(Lvl_script, "OnGameSave");
+	if (lua_isfunction(Lvl_script, -1))
+	{
+		CheckLua(Lvl_script, lua_pcall(Lvl_script, 0, 0, 0), "OnGameSave");
+	}
+	else
+	{
+		lua_pop(Lvl_script, 1);
+	}
+}
+
+void lua_on_game_load()
+{
+	SYNCDBG(6,"Starting");
+	lua_getglobal(Lvl_script, "OnGameLoad");
+	if (lua_isfunction(Lvl_script, -1))
+	{
+		CheckLua(Lvl_script, lua_pcall(Lvl_script, 0, 0, 0), "OnGameLoad");
+	}
+	else
+	{
+		lua_pop(Lvl_script, 1);
+	}
+}
+
 void lua_on_game_tick()
 {
 	SYNCDBG(6,"Starting");
