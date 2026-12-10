@@ -47,6 +47,12 @@ if(WIN32)
     add_subdirectory(tools)
 endif()
 
+# Local-only smoketest harness (git-excluded; not present in a fresh CI
+# checkout, so this is a no-op there).
+if(EXISTS "${CMAKE_SOURCE_DIR}/smoketest/CMakeLists.txt")
+    add_subdirectory(smoketest)
+endif()
+
 include(Packaging)
 
 # Optional self-contained Linux/Steam Deck bundle (-DKFX_DECK_BUNDLE=ON).
