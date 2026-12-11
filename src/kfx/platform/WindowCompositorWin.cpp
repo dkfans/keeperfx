@@ -8,7 +8,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "kfx/platform/WindowCompositorWin.h"
-#include "bflib_basics.h"
+#include "kfx/display/DisplayLog.h"
 #include <SDL3/SDL.h>
 #include <dxgi1_6.h>
 #include "post_inc.h"
@@ -41,7 +41,7 @@ void WinKeepFullscreenWindowComposited(SDL_Window* window)
     SetWindowPos(hwnd, nullptr, target.left, target.top,
         target.right - target.left, target.bottom - target.top,
         SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-    LbJustLog("[display] kept composited: window rect (%ld,%ld)-(%ld,%ld)\n",
+    DISPLAYLOG("kept composited: window rect (%ld,%ld)-(%ld,%ld)",
         target.left, target.top, target.right, target.bottom);
 }
 
@@ -66,7 +66,7 @@ static void log_dxgi_outputs(HWND hwnd)
     IDXGIFactory1 *factory = nullptr;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **)&factory)))
     {
-        LbJustLog("[display] CreateDXGIFactory1 failed\n");
+        DISPLAYLOG("CreateDXGIFactory1 failed");
         return;
     }
     HMONITOR hMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -87,11 +87,11 @@ static void log_dxgi_outputs(HWND hwnd)
             const bool have_desc1 = SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), (void **)&out6))
                 && SUCCEEDED(out6->GetDesc1(&d1));
             if (have_desc1)
-                LbJustLog("[display] adapter[%u] output[%u] %s%s: %s, %u bpc, max %.0f nits\n",
+                DISPLAYLOG("adapter[%u] output[%u] %s%s: %s, %u bpc, max %.0f nits",
                     ai, oi, devname, (odesc.Monitor == hMon) ? " (game window)" : "",
                     dxgi_colorspace_name(d1.ColorSpace), d1.BitsPerColor, d1.MaxLuminance);
             else
-                LbJustLog("[display] adapter[%u] output[%u] %s%s\n",
+                DISPLAYLOG("adapter[%u] output[%u] %s%s",
                     ai, oi, devname, (odesc.Monitor == hMon) ? " (game window)" : "");
             if (out6 != nullptr)
                 out6->Release();
@@ -118,7 +118,7 @@ void WinLogDisplayDiagnostics(SDL_Window* window)
         int pfIdx = GetPixelFormat(hdc);
         PIXELFORMATDESCRIPTOR pfd = {};
         if (pfIdx > 0 && DescribePixelFormat(hdc, pfIdx, sizeof(pfd), &pfd))
-            LbJustLog("[display] pixel format %d: R%u G%u B%u A%u depth=%u flags=0x%08lX\n",
+            DISPLAYLOG("pixel format %d: R%u G%u B%u A%u depth=%u flags=0x%08lX",
                 pfIdx, (unsigned)pfd.cRedBits, (unsigned)pfd.cGreenBits,
                 (unsigned)pfd.cBlueBits, (unsigned)pfd.cAlphaBits,
                 (unsigned)pfd.cDepthBits, pfd.dwFlags);
@@ -126,7 +126,7 @@ void WinLogDisplayDiagnostics(SDL_Window* window)
     }
 
     SDL_PropertiesID props = SDL_GetWindowProperties(window);
-    LbJustLog("[display] window HDR_enabled=%d SDR_white=%.3f HDR_headroom=%.3f\n",
+    DISPLAYLOG("window HDR_enabled=%d SDR_white=%.3f HDR_headroom=%.3f",
         SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false) ? 1 : 0,
         SDL_GetFloatProperty(props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f),
         SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f));

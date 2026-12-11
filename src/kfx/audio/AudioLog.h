@@ -6,11 +6,10 @@
 #ifndef KFX_AUDIOLOG_H
 #define KFX_AUDIOLOG_H
 
-#include "bflib_basics.h"
+#include "kfx/log/KfxLog.h"
 
-/** Audio log prefix; Lb*Log is safe from the audio thread. */
-#define AUDIOLOG(format, ...) LbJustLog("[audio] " format "\n", ##__VA_ARGS__)
-#define AUDIOWARN(format, ...) LbWarnLog("[audio] " format "\n", ##__VA_ARGS__)
-#define AUDIOERR(format, ...) LbErrorLog("[audio] " format "\n", ##__VA_ARGS__)
+#define AUDIOLOG(format, ...) KfxLog("audio", KfxLog_Info, format, ##__VA_ARGS__)
+#define AUDIOWARN(format, ...) KfxLog("audio", KfxLog_Warning, format, ##__VA_ARGS__)
+#define AUDIOERR(format, ...) KfxLog("audio", KfxLog_Error, format, ##__VA_ARGS__)
 
 #endif

@@ -32,7 +32,7 @@
 #include "creature_graphics.h" // struct KeeperSprite, creature_table[], creature_table_add[]
 #include "bflib_render.h"     // struct PolyPoint, render_fade_tables/render_ghost/render_alpha
 #include "bflib_vidraw.h"     // vec_window_width/height
-#include "bflib_video.h"      // LbPaletteGetReadonly(), pixel_size, Lb_SPRITE_* flags
+#include "bflib_video.h"      // LbPaletteGetReadonly(), Lb_SPRITE_* flags
 #include "bflib_basics.h"     // ERRORLOG / SYNCLOG / WARNLOG
 #include "vidmode.h"          // pixmap, alpha_sprite_table
 #include "player_data.h"      // get_my_player(), PVM_*
@@ -1427,30 +1427,28 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
 bool GLWorldViewRenderer::append_frontview_quad(const struct BucketKindTexturedQuad* txquad)
 {
     // Mirror draw_texturedquad_block() (engine_render.c) exactly, including
-    // its /pixel_size scaling (the reference this was ported from has no
-    // such division -- this branch's own draw_texturedquad_block() does,
-    // so match it, not the reference).
+    // the lack of any scaling.
     struct PolyPoint a, d, b, c;
-    a.X = (txquad->texture_x >> 8) / pixel_size;
-    a.Y = (txquad->texture_y >> 8) / pixel_size;
+    a.X = (txquad->texture_x >> 8);
+    a.Y = (txquad->texture_y >> 8);
     a.U = orient_to_mapU1[txquad->orient] + txquad->texture_scroll.x.val;
     a.V = orient_to_mapV1[txquad->orient] + txquad->texture_scroll.y.val;
     a.S = txquad->shade_intensity0;
 
-    d.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    d.Y = (txquad->texture_y >> 8) / pixel_size;
+    d.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    d.Y = (txquad->texture_y >> 8);
     d.U = orient_to_mapU2[txquad->orient] + txquad->texture_scroll.x.val;
     d.V = orient_to_mapV2[txquad->orient] + txquad->texture_scroll.y.val;
     d.S = txquad->shade_intensity1;
 
-    b.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    b.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     b.U = orient_to_mapU3[txquad->orient] + txquad->texture_scroll.x.val;
     b.V = orient_to_mapV3[txquad->orient] + txquad->texture_scroll.y.val;
     b.S = txquad->shade_intensity2;
 
-    c.X = (txquad->texture_x >> 8) / pixel_size;
-    c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    c.X = (txquad->texture_x >> 8);
+    c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     c.U = orient_to_mapU4[txquad->orient] + txquad->texture_scroll.x.val;
     c.V = orient_to_mapV4[txquad->orient] + txquad->texture_scroll.y.val;
     c.S = txquad->shade_intensity3;

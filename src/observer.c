@@ -322,8 +322,8 @@ static TbBool map_to_parchment_screen(const struct Coord3d *pos, int32_t *screen
     if (RendererPointInZoomBoxScreenRect(x, y)) {
         return false;
     }
-    *screen_x = x * pixel_size;
-    *screen_y = y * pixel_size;
+    *screen_x = x;
+    *screen_y = y;
     return true;
 }
 
@@ -413,8 +413,8 @@ void observer_update_cursor(void)
         }
     } else if (observer_cursor_visible) {
         struct TbPoint cursor_draw_position;
-        cursor_draw_position.x = observer_cursor_screen_position[0] / pixel_size;
-        cursor_draw_position.y = observer_cursor_screen_position[1] / pixel_size;
+        cursor_draw_position.x = observer_cursor_screen_position[0];
+        cursor_draw_position.y = observer_cursor_screen_position[1];
         LbMouseSetDrawPosition(&cursor_draw_position);
     } else {
         set_pointer_graphic(MousePG_Invisible);
