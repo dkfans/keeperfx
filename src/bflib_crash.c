@@ -40,7 +40,12 @@
 #endif
 #if defined(BF_POSIX_CRASH)
 #include <execinfo.h>
+#if defined(__APPLE__)
+// <ucontext.h> is the deprecated routines header (needs _XOPEN_SOURCE); the type lives here.
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 #include <dlfcn.h>
 #endif
@@ -483,6 +488,16 @@ static void log_posix_context(void *context)
     LbErrorLog("Context PC=%p SP=%p.\n",
         (void *)uctx->uc_mcontext.pc,
         (void *)uctx->uc_mcontext.sp);
+#elif defined(__APPLE__) && defined(__aarch64__)
+    ucontext_t *uctx = (ucontext_t *)context;
+    LbErrorLog("Context PC=%p SP=%p.\n",
+        (void *)uctx->uc_mcontext->__ss.__pc,
+        (void *)uctx->uc_mcontext->__ss.__sp);
+#elif defined(__APPLE__) && defined(__x86_64__)
+    ucontext_t *uctx = (ucontext_t *)context;
+    LbErrorLog("Context RIP=%p RSP=%p.\n",
+        (void *)uctx->uc_mcontext->__ss.__rip,
+        (void *)uctx->uc_mcontext->__ss.__rsp);
 #else
     (void)context;
 #endif

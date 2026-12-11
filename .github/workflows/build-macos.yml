@@ -1,0 +1,50 @@
+name: Build macOS
+
+# Native macOS (Apple Silicon) build check: configures and builds keeperfx and
+# keeperfx_hvlog with Homebrew dependencies and runs the save format tests.
+# See docs/macos.md. Runs untrusted PR code, so read-only permissions.
+#
+# macOS runner minutes are expensive on private forks, so outside the upstream
+# repository the job only runs when started by hand (workflow_dispatch).
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'deps/**'
+      - 'build/cmake/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "macOS arm64"
+    if: github.repository == 'dkfans/keeperfx' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        brew update --quiet
+        brew install cmake ninja pkgconf \
+            sdl3 sdl3_image ffmpeg openal-soft luajit libspng minizip zlib \
+            miniupnpc libnatpmp openssl@3 zstd curl
+
+    - name: Configure
+      run: cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKFX_SAVE_TESTS=ON
+
+    - name: Build
+      run: cmake --build out --target keeperfx keeperfx_hvlog kfx_save_tests
+
+    - name: Save format tests
+      run: ctest --test-dir out --output-on-failure
+
+    - name: Check binaries
+      run: |
+        file out/keeperfx out/keeperfx_hvlog
+        otool -L out/keeperfx

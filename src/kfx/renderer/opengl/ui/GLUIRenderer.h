@@ -65,7 +65,7 @@ public:
     /** Flush the Overlay layer (drawn dead-last, over GameUI -- zoom-box
      *  corner frames/thing sprites). Call from
      *  RendererOpenGL::FGDrawFrontOverlay(), after FGDrawGameUI(). */
-    void DrawFrontOverlay();
+    void DrawFrontOverlay() override;
 
     /** Flush the GameUI layer, interleaved with text draws by their shared
      *  seq (same ordering DrawFromIR() always used) -- the successor to the

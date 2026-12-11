@@ -1525,7 +1525,7 @@ void draw_user_mini_things_in_hand(NetUserId user, long x, long y)
             scrpos_y = scrbase_y + scale_ui_value(14) * irow;
             draw_gui_panel_sprite_left(scrpos_x - 2, scrpos_y + scale_ui_value(shift_y), ps_units_per_px, spr_idx);
         } else
-        if ((thing->class_id == TCls_Object))
+        if (thing->class_id == TCls_Object)
         {
             spr_idx = mini_thing_in_hand_sprite(thing);
             if (irow > 0)
