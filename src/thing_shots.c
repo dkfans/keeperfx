@@ -473,6 +473,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
     TbBool digging = (shotst->model_flags & ShMF_Digging);
     HitPoints old_health = 0;
     struct SlabMap* slb;
+    struct SlabConfigStats* slabst;
     MapSubtlCoord hit_stl_x, hit_stl_y;
     if (digging)
     {
@@ -602,12 +603,14 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             const struct ShotHitConfig *hit = &shotst->hit_generic;
             if (digging) {
                 slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
-                if ((old_health > slb->health) || (slb->kind == SlbT_GEMS)) {
+                slabst = get_slab_stats(slb);
+                if ((old_health > slb->health) || (slabst->gold_held > 0))
+                {
                     hit = &shotst->dig;
                 }
             }
             create_shot_hit_effect(shotng, hit);
-            if (!shotst->hit_generic.withstand) {
+            if (!hit->withstand) {
                 destroy_shot = 1;
             }
         }
@@ -640,15 +643,18 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             } else
             {
                 const struct ShotHitConfig *hit = &shotst->hit_generic;
-                if (digging) {
+                if (digging) 
+                {
                     slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
-                    if ((old_health > slb->health) || (slb->kind == SlbT_GEMS)) {
+                    slabst = get_slab_stats(slb);
+                    if ((old_health > slb->health) || (slabst->gold_held > 0))
+                    {
                         hit = &shotst->dig;
                     }
                 }
                 create_shot_hit_effect(shotng, hit);
 
-                if (!shotst->hit_generic.withstand) {
+                if (!hit->withstand) {
                     destroy_shot = 1;
                 }
             }
