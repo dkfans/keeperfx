@@ -12,6 +12,9 @@ on:
     paths:
       - 'src/**'
       - 'deps/**'
+      - 'tests/save/**'
+      - 'tools/save-tool/**'
+      - 'tools/save-layout/**'
       - 'build/cmake/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build-macos.yml'

@@ -170,7 +170,9 @@ Dungeon Keeper files. The game data is identical on every platform.
 cd ~/Games/keeperfx && ./keeperfx
 ```
 
-The working directory must be the game folder. Command line options are the
+The game runs from its game folder: started from another directory (or from
+Finder) without a `keeperfx.cfg` there, it switches to the folder of the
+executable, unless `-config` names a config file. Command line options are the
 same as on other platforms, see
 [Command Line Options](https://github.com/dkfans/keeperfx/wiki/Command-Line-Options).
 The game writes `keeperfx.log`, saves (`save/`), screenshots (`scrshots/`)
@@ -180,7 +182,13 @@ and replays (`replays/`) in the game folder; only the renderer preferences
 - **Renderer:** `RENDERER=OPENGL` in `keeperfx.cfg` uses OpenGL 4.1 (provided
   by macOS on top of Metal); `RENDERER=SOFTWARE` uses the original CPU
   renderer. Both work.
-- **Right click on a trackpad:** click with two fingers, or Ctrl+click.
+- **Right click on a trackpad:** click with two fingers (or enable
+  *Secondary click* in System Settings → Trackpad). Ctrl+click is not a right
+  click: the game uses Ctrl with the left button itself.
+- **Replay rewind is not available.** It relies on kernel memory tracking,
+  which KeeperFX implements only for Windows and Linux; on macOS the log says
+  `Kernel memory tracking is unavailable; replay rewind disabled`. Replays
+  themselves play normally.
 - **First start:** `keeperfx.log` reports that `data/tables.dat`,
   `data/alpha.col` and `data/colours.col` could not be read. The game computes
   these tables and saves them; the messages do not appear again.
@@ -228,10 +236,12 @@ Builds you compiled yourself are not affected.
   Homebrew via pkg-config; ENet6, centijson and Astronomy built from source.
 - Linking uses `-Wl,-no_fixup_chains`: `#pragma pack(1)` GUI tables hold
   unaligned pointers, which Apple's chained fixups reject.
-- `kfx_rewindable` variables live in the Mach-O section `__DATA,kfx_rwd`.
+- `kfx_rewindable` variables live in the Mach-O section `__DATA,kfx_rwd`
+  (replay rewind still needs a Darwin backend in `kernel_memtracker.c`).
 - OpenGL: the renderer swaps on its own thread. On macOS the default
   framebuffer must be bound at swap time and SDL must update the
   `NSOpenGLContext` asynchronously (`SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH`),
   otherwise the window stays black.
 - CI: `.github/workflows/build-macos.yml` (build + save format tests on
-  `macos-15`).
+  `macos-15`); `.github/workflows/save-tests.yml` also writes and reads sample
+  saves on macOS arm64 and x86_64 and compares them with the other platforms.

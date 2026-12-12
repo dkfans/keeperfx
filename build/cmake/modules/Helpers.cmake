@@ -54,8 +54,19 @@ function(apply_keeperfx_warnings TARGET)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang")
             target_compile_options(${TARGET} PRIVATE
                 -Wno-missing-field-initializers
-                -Wno-bitwise-instead-of-logical
-                $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
+                -Wno-bitwise-instead-of-logical)
+            # Clang 18 renamed -Wc2x-extensions to -Wc23-extensions; an unknown
+            # warning option is an error with -Werror, so use the known name.
+            include(CheckCCompilerFlag)
+            check_c_compiler_flag(-Wc23-extensions KFX_CC_HAS_WC23_EXTENSIONS)
+            if(KFX_CC_HAS_WC23_EXTENSIONS)
+                target_compile_options(${TARGET} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
+            else()
+                check_c_compiler_flag(-Wc2x-extensions KFX_CC_HAS_WC2X_EXTENSIONS)
+                if(KFX_CC_HAS_WC2X_EXTENSIONS)
+                    target_compile_options(${TARGET} PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-c2x-extensions>)
+                endif()
+            endif()
         endif()
         # Baseline x86-64 ISA for portable Linux binaries; not valid on arm64.
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

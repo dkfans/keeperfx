@@ -8,6 +8,9 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
+#include <climits>
+#include <cstdio>
+#include <strings.h>
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -111,9 +114,6 @@ TbFileFind* PlatformMacOS::FileFindFirst(const char* filespec, TbFileEntry* entr
 
 bool PlatformMacOS::VideoInit()
 {
-    // Mac convention: Ctrl+click is a right click (trackpads and one-button
-    // mice). A two-finger click already arrives as SDL_BUTTON_RIGHT.
-    SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
     // The OpenGL renderer swaps buffers on its own thread. SDL then updates the
     // NSOpenGLContext on the main thread; doing that synchronously stalls the
     // presentation after the first frame (black window). Dispatch it async.
@@ -136,17 +136,33 @@ void PlatformMacOS::ShutdownSteam() {}
 /******************************************************************************/
 // Process entry point.
 
+/** True if the command line names a config file (-config / /config). */
+static bool has_config_option(int argc, char *argv[])
+{
+    for (int i = 1; i < argc; i++) {
+        const char* arg = argv[i];
+        if ((arg[0] == '-' || arg[0] == '/') && strcasecmp(arg + 1, "config") == 0)
+            return true;
+    }
+    return false;
+}
+
 int main(int argc, char *argv[])
 {
     // Started from Finder (or an .app bundle) the working directory is "/".
     // The game expects to run from its data folder, so if keeperfx.cfg is not
     // in the current directory, switch to the directory of the executable.
-    if (access("keeperfx.cfg", F_OK) != 0) {
+    // An explicit -config path is relative to the launch directory, so it
+    // keeps the current directory.
+    static char exe_path[PATH_MAX];
+    if ((argc > 0) && (access("keeperfx.cfg", F_OK) != 0) && !has_config_option(argc, argv)) {
         const char* base = SDL_GetBasePath();
-        if (base && base[0] != '\0') {
-            if (chdir(base) != 0) {
-                // keep the current directory; the game reports missing files itself
-            }
+        if (base && base[0] != '\0' && chdir(base) == 0) {
+            // The game takes its runtime directory from argv[0]; a relative
+            // path would now point below the new working directory.
+            const char* name = strrchr(argv[0], '/');
+            snprintf(exe_path, sizeof(exe_path), "./%s", name ? name + 1 : argv[0]);
+            argv[0] = exe_path;
         }
     }
     return kfxmain(argc, argv);
