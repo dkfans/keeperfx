@@ -643,6 +643,12 @@ void RendererOpenGL::render_thread_present()
     {
         // blocks on vsync
         KFX_ZONE_COLOR("RendererOpenGL::SwapBuffers", KFX_COLOR_RENDER_GPU);
+#if defined(__APPLE__)
+        // macOS presents the default framebuffer only if it is the one bound
+        // when the buffers are swapped; the frame is otherwise left in an
+        // offscreen target and the window stays black.
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#endif
         m_gl_context->SwapBuffers();
     }
     KFX_GPU_COLLECT();
