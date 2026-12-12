@@ -4,68 +4,105 @@
 
 [texture0]
 Name = "STANDARD"
+# The effect or effect element that is created when a slab is destroyed
 Rubble = "EFFECT_DIRT_RUBBLE"
+# The effect or effect element that is created when you walk over a path.
+Footprint = "NULL"
+# The sounds footsteps make when you walk over path. On [0,0] takes the default footsteps.
+FootstepSound = [0,0]
+# The effect that is created when a digging shot hits a slab like this for damage
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+# The sound that is played when a digging shot hits a slab like this for damage
+DigHitSound = ["DIG_SPELL",3]
 
 [texture1]
 Name = "ANCIENT"
 Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture2]
 Name = "WINTER"
+Rubble = "EFFECT_WINTER_RUBBLE"
 Footprint = "EFFECTELEMENT_ICE_MELT3"
 FootstepSound = [182, 3]
-Rubble = "EFFECT_WINTER_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture3]
 Name = "SNAKE_KEY"
 Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture4]
 Name = "STONE_FACE"
 Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture5]
 Name = "VOLUPTUOUS"
 Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture6]
 Name = "ROUGH_ANCIENT"
 Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture7]
 Name = "SKULL_RELIEF"
 Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture8]
 Name = "DESERT_TOMB"
+Rubble = "EFFECT_SAND_RUBBLE"
 Footprint = "EFFECTELEMENT_STEP_SAND"
 FootstepSound = [182, 3]
-Rubble = "EFFECT_SAND_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture9]
 Name = "GYPSUM"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
 Footprint = "EFFECTELEMENT_STEP_GYPSUM"
 FootstepSound = [182, 3]
-Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture10]
 Name = "LILAC_STONE"
 Rubble = "EFFECT_WINTER_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture11]
 Name = "SWAMP_SERPENT"
 Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture12]
 Name = "LAVA_CAVERN"
 Rubble = "EFFECT_VULCANIC_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture13]
 Name = "LATERITE_CAVERN"
 Rubble = "EFFECT_LATERITE_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
 
 [texture14]
 Name = "FLESH"
+Rubble = "EFFECT_MEAT_RUBBLE"
 Footprint = "EFFECTELEMENT_BLOOD4"
 FootstepSound = [1069, 4]
-Rubble = "EFFECT_MEAT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
