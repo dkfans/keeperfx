@@ -1017,6 +1017,63 @@ TbBool leave_user_controlled_creature(NetUserId user)
     return false;
 }
 
+/**
+ * Starts the leave instance for the creature the user is possessing (or is
+ * zooming to possess), matching the normal possession exit packets.
+ * Returns true if a leave instance was started.
+ */
+TbBool start_leave_controlled_creature(NetUserId user)
+{
+    struct UserState *ustate = get_user_state(user);
+    if (user_state_invalid(ustate))
+        return false;
+    // During the possession entry zoom the creature is not controlled yet,
+    // it is only in influenced_thing_idx.
+    if (ustate->controlled_thing_idx != 0)
+    {
+        ustate->influenced_thing_idx = ustate->controlled_thing_idx;
+        ustate->influenced_thing_creation = ustate->controlled_thing_creatrn;
+    }
+    switch (ustate->view_type)
+    {
+    case PVT_CreatureContrl:
+    {
+        struct Thing *thing = thing_get(ustate->controlled_thing_idx);
+        if (!thing_is_invalid(thing))
+        {
+            struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+            if (!creature_control_invalid(cctrl))
+            {
+                struct Thing *dragtng = thing_get(cctrl->dragtng_idx);
+                if (!thing_is_invalid(dragtng))
+                {
+                    creature_drop_dragged_object(thing, dragtng);
+                }
+            }
+        }
+        set_user_instance(user, PI_DirctCtLeave, true);
+        return true;
+    }
+    case PVT_CreaturePasngr:
+        set_user_instance(user, PI_PsngrCtLeave, true);
+        return true;
+    default:
+        break;
+    }
+    switch (ustate->instance_num)
+    {
+    case PI_DirctCtrl:
+        set_user_instance(user, PI_DirctCtLeave, true);
+        return true;
+    case PI_PsngrCtrl:
+        set_user_instance(user, PI_PsngrCtLeave, true);
+        return true;
+    default:
+        break;
+    }
+    return false;
+}
+
 static TbBool user_controls_thing_now(NetUserId user, const struct Thing *thing, uint32_t uct_flags)
 {
     const struct UserState* ustate = get_user_state(user);

@@ -621,12 +621,30 @@ void set_user_work_state(NetUserId user, short nwrk_state, int32_t chosen_kind)
     set_user_work_state_kind(ustate, chosen_kind);
     return;
   }
+  const TbBool keeps_selected_thing = ((nwrk_state == PSt_CreatrQuery) || (nwrk_state == PSt_CreatrInfo)
+     || (nwrk_state == PSt_QueryAll) || (nwrk_state == PSt_CreatrInfoAll)
+     || (nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_CtrlPassngr)
+     || (nwrk_state == PSt_FreeCtrlDirect) || (nwrk_state == PSt_FreeCtrlPassngr));
+  const TbBool was_possessing = ((ustate->work_state == PSt_CtrlDirect) || (ustate->work_state == PSt_CtrlPassngr)
+     || (ustate->work_state == PSt_FreeCtrlDirect) || (ustate->work_state == PSt_FreeCtrlPassngr));
+  const TbBool switching_possession_flavour =
+     ((ustate->view_type == PVT_CreatureContrl) && ((nwrk_state == PSt_CtrlPassngr) || (nwrk_state == PSt_FreeCtrlPassngr)))
+     || ((ustate->view_type == PVT_CreaturePasngr) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)))
+     || ((ustate->instance_num == PI_DirctCtrl) && ((nwrk_state == PSt_CtrlPassngr) || (nwrk_state == PSt_FreeCtrlPassngr)))
+     || ((ustate->instance_num == PI_PsngrCtrl) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)));
+  if (was_possessing && (!keeps_selected_thing || switching_possession_flavour))
+  {
+      // Changing to a non-possession work state (e.g. selecting a cheat mode
+      // while possessing) clears the selected thing below. Without leaving
+      // possession first, the user would stay in the first person view with
+      // no controlled creature and the new work state would never receive
+      // dungeon view inputs. This must run while the old work state is still
+      // set, as leaving checks it for the free possession modes.
+      start_leave_controlled_creature(user);
+  }
   ustate->continue_work_state = ustate->work_state;
   ustate->work_state = nwrk_state;
-  if ((ustate->work_state != PSt_CreatrQuery) && (ustate->work_state != PSt_CreatrInfo)
-     && (ustate->work_state != PSt_QueryAll) && (ustate->work_state != PSt_CreatrInfoAll)
-     && (ustate->work_state != PSt_CtrlDirect) && (ustate->work_state != PSt_CtrlPassngr)
-     && (ustate->work_state != PSt_FreeCtrlDirect) && (ustate->work_state != PSt_FreeCtrlPassngr))
+  if (!keeps_selected_thing)
   {
       clear_selected_thing(ustate);
   }
