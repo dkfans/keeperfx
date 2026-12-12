@@ -32,6 +32,8 @@ jobs:
         set -eu
         # name: used in artifact names. i386: needs the 32-bit package architecture.
         # wine: run the .exe under Wine. Linux x64 also runs ASan and UBSan.
+        # macOS: Apple clang and the SDK's zlib, nothing to install; cxx is given because
+        # build.sh can only derive the C++ compiler from a gcc name.
         cat > legs.json <<'EOF'
         [
           { "name": "linux-x64", "runner": "ubuntu-24.04", "cc": "gcc",
@@ -50,7 +52,13 @@ jobs:
           { "name": "windows-x86_64", "runner": "ubuntu-24.04", "cc": "x86_64-w64-mingw32-gcc",
             "cflags": "", "ldflags": "-static",
             "exe": ".exe", "wine": true, "i386": true,
-            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" }
+            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" },
+          { "name": "macos-arm64", "runner": "macos-15", "cc": "clang", "cxx": "clang++",
+            "cflags": "", "ldflags": "",
+            "exe": "", "wine": false, "i386": false, "pkgs": "" },
+          { "name": "macos-x86_64", "runner": "macos-15-intel", "cc": "clang", "cxx": "clang++",
+            "cflags": "", "ldflags": "",
+            "exe": "", "wine": false, "i386": false, "pkgs": "" }
         ]
         EOF
         echo "legs=$(jq -c . legs.json)" >> "$GITHUB_OUTPUT"
@@ -140,6 +148,7 @@ jobs:
     - uses: actions/checkout@v4
 
     - name: Install tools
+      if: runner.os == 'Linux'
       run: |
         set -eux
         if [ "${{ matrix.i386 }}" = "true" ]; then sudo dpkg --add-architecture i386; fi
@@ -150,7 +159,7 @@ jobs:
       run: |
         set -eux
         mkdir -p out
-        CC="${{ matrix.cc }}" CFLAGS_EXTRA="${{ matrix.cflags }}" LDFLAGS_EXTRA="${{ matrix.ldflags }}" \
+        CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" CFLAGS_EXTRA="${{ matrix.cflags }}" LDFLAGS_EXTRA="${{ matrix.ldflags }}" \
           bash tests/save/build.sh "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}"
 
     - name: Run the tests
@@ -187,6 +196,7 @@ jobs:
       RUNNER: ${{ matrix.wine && 'wine' || '' }}
     steps:
     - name: Install runtime packages
+      if: runner.os == 'Linux'
       run: |
         set -eux
         if [ "${{ matrix.i386 }}" = "true" ]; then sudo dpkg --add-architecture i386; fi
