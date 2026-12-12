@@ -2,14 +2,10 @@
 #include "pre_inc.h"
 #include "kfx/palette/PaletteCache.h"
 #include "kfx/platform/PlatformManager.h"
+#include "bflib_fileio.h"
 #include <zlib.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(_WIN32)
-#include <direct.h> /* _mkdir */
-#else
-#include <sys/stat.h> /* mkdir */
-#endif
 #include "post_inc.h"
 
 #define PALETTE_CACHE_MAGIC   0x504C5443u /* "PLTC" */
@@ -34,20 +30,8 @@ static uint32_t palette_cache_payload_size(const struct PaletteSlot *slot)
 
 static void build_cache_path(char *buf, size_t buflen, uint32_t crc)
 {
-    /* Create both levels -- don't rely on PlatformManager_GetUserPrefDir()'s
-     * own directory already existing (SDL's SDL_GetPrefPath() happens to
-     * pre-create it, but that's not a contract this code should lean on). */
-#if defined(_WIN32)
-    _mkdir(PlatformManager_GetUserPrefDir());
-#else
-    mkdir(PlatformManager_GetUserPrefDir(), 0755);
-#endif
-    snprintf(buf, buflen, "%s/palette_cache", PlatformManager_GetUserPrefDir());
-#if defined(_WIN32)
-    _mkdir(buf);
-#else
-    mkdir(buf, 0755);
-#endif
+    /* No manual mkdir needed: LbFileOpen(..., Lb_FILE_MODE_NEW) creates every
+     * missing parent directory for the path it's given. */
     snprintf(buf, buflen, "%s/palette_cache/%08x.palcache", PlatformManager_GetUserPrefDir(), crc);
 }
 
@@ -57,14 +41,14 @@ TbBool PaletteCache_TryLoad(const unsigned char source_palette[PALETTE_SIZE], st
     char path[600];
     build_cache_path(path, sizeof(path), crc);
 
-    FILE *f = fopen(path, "rb");
-    if (f == NULL) {
+    TbFileHandle fh = LbFileOpen(path, Lb_FILE_MODE_READ_ONLY);
+    if (fh == NULL) {
         return false;
     }
 
     struct PaletteCacheHeader header;
     TbBool ok = true;
-    if (fread(&header, sizeof(header), 1, f) != 1) {
+    if (LbFileRead(fh, &header, sizeof(header)) != (int)sizeof(header)) {
         ok = false;
     } else if (header.magic != PALETTE_CACHE_MAGIC || header.version != PALETTE_CACHE_VERSION
                || header.palette_crc32 != crc
@@ -72,13 +56,13 @@ TbBool PaletteCache_TryLoad(const unsigned char source_palette[PALETTE_SIZE], st
         ok = false; /* stale/foreign/corrupt, or this build's table layout
                      * changed since the file was written -- recompute. */
     }
-    if (ok && fread(out_slot->fade, sizeof(*out_slot->fade), 1, f) != 1) ok = false;
-    if (ok && fread(out_slot->alpha, sizeof(*out_slot->alpha), 1, f) != 1) ok = false;
-    if (ok && fread(out_slot->rgb2idx, sizeof(*out_slot->rgb2idx), 1, f) != 1) ok = false;
-    if (ok && fread(out_slot->red_shift, PALETTE_COLORS, 1, f) != 1) ok = false;
-    if (ok && fread(out_slot->white_shift, PALETTE_COLORS, 1, f) != 1) ok = false;
+    if (ok && LbFileRead(fh, out_slot->fade, sizeof(*out_slot->fade)) != (int)sizeof(*out_slot->fade)) ok = false;
+    if (ok && LbFileRead(fh, out_slot->alpha, sizeof(*out_slot->alpha)) != (int)sizeof(*out_slot->alpha)) ok = false;
+    if (ok && LbFileRead(fh, out_slot->rgb2idx, sizeof(*out_slot->rgb2idx)) != (int)sizeof(*out_slot->rgb2idx)) ok = false;
+    if (ok && LbFileRead(fh, out_slot->red_shift, PALETTE_COLORS) != PALETTE_COLORS) ok = false;
+    if (ok && LbFileRead(fh, out_slot->white_shift, PALETTE_COLORS) != PALETTE_COLORS) ok = false;
 
-    fclose(f);
+    LbFileClose(fh);
     return ok;
 }
 
@@ -88,16 +72,16 @@ void PaletteCache_Save(const unsigned char source_palette[PALETTE_SIZE], const s
     char path[600];
     build_cache_path(path, sizeof(path), crc);
 
-    FILE *f = fopen(path, "wb");
-    if (f == NULL) {
+    TbFileHandle fh = LbFileOpen(path, Lb_FILE_MODE_NEW);
+    if (fh == NULL) {
         return; /* unwritable -- silently skip caching, same as before */
     }
     struct PaletteCacheHeader header = { PALETTE_CACHE_MAGIC, PALETTE_CACHE_VERSION, crc, palette_cache_payload_size(slot) };
-    fwrite(&header, sizeof(header), 1, f);
-    fwrite(slot->fade, sizeof(*slot->fade), 1, f);
-    fwrite(slot->alpha, sizeof(*slot->alpha), 1, f);
-    fwrite(slot->rgb2idx, sizeof(*slot->rgb2idx), 1, f);
-    fwrite(slot->red_shift, PALETTE_COLORS, 1, f);
-    fwrite(slot->white_shift, PALETTE_COLORS, 1, f);
-    fclose(f);
+    LbFileWrite(fh, &header, sizeof(header));
+    LbFileWrite(fh, slot->fade, sizeof(*slot->fade));
+    LbFileWrite(fh, slot->alpha, sizeof(*slot->alpha));
+    LbFileWrite(fh, slot->rgb2idx, sizeof(*slot->rgb2idx));
+    LbFileWrite(fh, slot->red_shift, PALETTE_COLORS);
+    LbFileWrite(fh, slot->white_shift, PALETTE_COLORS);
+    LbFileClose(fh);
 }
