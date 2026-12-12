@@ -4,13 +4,11 @@
 #include <lauxlib.h>
 #include <lualib.h>
 
-#include "bflib_basics.h"
 #include "globals.h"
 #include "creature_control.h"
 #include "engine_camera.h"
 #include "packets.h"
 #include "player_data.h"
-#include "player_instances.h"
 #include "thing_creature.h"
 
 #include "lua_base.h"
@@ -18,8 +16,6 @@
 #include "lua_utils.h"
 
 #include "post_inc.h"
-#include "game_merge.h"
-#include "lvl_script_lib.h"
 
 /**********************************************/
 #define LUA_CAMERA_HORIZONTAL_FOV 94
