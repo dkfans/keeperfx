@@ -2,15 +2,49 @@
 
 if(WIN32)
     kfx_status("PLATFORM" "Windows / MinGW-w64 (i686)")
+elseif(IOS)
+    kfx_status("PLATFORM" "iOS / iPadOS (${CMAKE_OSX_SYSROOT}, ${CMAKE_OSX_ARCHITECTURES})")
 elseif(APPLE)
     kfx_status("PLATFORM" "macOS (${CMAKE_SYSTEM_PROCESSOR})")
 elseif(UNIX)
     kfx_status("PLATFORM" "Linux (x86_64)")
 else()
-    message(FATAL_ERROR "Unsupported platform (only Windows/MinGW, Linux and macOS are supported)")
+    message(FATAL_ERROR "Unsupported platform (only Windows/MinGW, Linux, macOS and iOS are supported)")
 endif()
 
 add_compile_definitions("DEBUG=$<IF:$<CONFIG:Debug>,1,0>")
+
+# Mobile targets (iOS/iPadOS now, Android later) build every dependency from
+# source as static libraries and leave out what they cannot use or do not need
+# yet. The options below default to OFF there and ON everywhere else.
+if(IOS OR ANDROID)
+    set(KFX_MOBILE ON)
+else()
+    set(KFX_MOBILE OFF)
+endif()
+if(KFX_MOBILE)
+    set(_kfx_desktop_default OFF)
+else()
+    set(_kfx_desktop_default ON)
+endif()
+# FFmpeg is on everywhere: mobile builds use a minimal source build of it.
+option(KFX_WITH_FFMPEG      "Movie playback (FFmpeg); without it movies are skipped" ON)
+option(KFX_WITH_CURL        "Online matchmaking (libcurl); LAN/direct IP play works without it" ${_kfx_desktop_default})
+option(KFX_WITH_PORTFORWARD "Automatic port forwarding (miniupnpc, libnatpmp)" ${_kfx_desktop_default})
+option(KFX_WITH_OPENGL      "Desktop OpenGL renderer; without it RENDERER=OPENGL falls back to software" ${_kfx_desktop_default})
+if(NOT KFX_WITH_FFMPEG)
+    add_compile_definitions(KFX_NO_FFMPEG)
+endif()
+if(NOT KFX_WITH_CURL)
+    add_compile_definitions(KFX_NO_CURL)
+endif()
+if(NOT KFX_WITH_PORTFORWARD)
+    add_compile_definitions(KFX_NO_PORTFORWARD)
+endif()
+if(NOT KFX_WITH_OPENGL)
+    add_compile_definitions(KFX_NO_OPENGL)
+endif()
+kfx_status("FEATURES" "ffmpeg=${KFX_WITH_FFMPEG} curl=${KFX_WITH_CURL} portforward=${KFX_WITH_PORTFORWARD} opengl=${KFX_WITH_OPENGL}")
 
 option(KEEPERFX_TRACY "Enable Tracy profiler instrumentation" OFF)
 

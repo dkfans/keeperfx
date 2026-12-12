@@ -117,6 +117,7 @@ struct DevInput {
 /******************************************************************************/
 extern volatile TbBool lbMouseGrab; // set to false if user sets altinput command line option
 extern volatile TbBool lbMouseGrabbed; // whether the mouse is current grabbed by the game window
+extern TbBool lbMousePointerHidden; // the game does not want the pointer drawn now (e.g. touch over a panel)
 /******************************************************************************/
 TbResult LbMouseChangeSpriteAndHotspot(const struct TbSprite *mouseSprite, long hot_x, long hot_y);
 TbResult LbMouseSetup(struct TbSprite *mouseSprite);

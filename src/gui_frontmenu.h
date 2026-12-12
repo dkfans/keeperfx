@@ -114,6 +114,7 @@ void update_query_menu();
 void turn_off_query_menus(void);
 void turn_off_all_menus(void);
 short turn_off_all_window_menus(void);
+int point_is_over_gui_menu(long x, long y);
 short turn_off_all_bottom_menus(void);
 void turn_on_main_panel_menu(void);
 void turn_off_all_panel_menus(void);

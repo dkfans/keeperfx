@@ -39,7 +39,7 @@ Currently the whole codebase of Dungeon Keeper is remade and all code has been r
 
 Installation instructions and a FAQ can be found on the [Github Wiki](https://github.com/dkfans/keeperfx/wiki).
 
-On Linux, see [KeeperFX on Linux](docs/linux.md). On macOS, see [KeeperFX on macOS](docs/macos.md) (experimental).
+On Linux, see [KeeperFX on Linux](docs/linux.md). On macOS, see [KeeperFX on macOS](docs/macos.md) (experimental). For the iPad, see [KeeperFX on iPad](docs/ipados.md) (experimental).
 
 You will need the original Dungeon Keeper files, either from an old CD or from the digital edition available on
 [EA](https://www.ea.com/games/dungeon-keeper/dungeon-keeper),

@@ -7,22 +7,27 @@ file(GLOB_RECURSE KEEPERFX_SOURCES_CXX CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/sr
 list(FILTER KEEPERFX_SOURCES_C   EXCLUDE REGEX "/src/ftests/")
 list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/src/ftests/")
 
-# Desktop platform filtering (matches the hand Makefiles).
-# Each platform compiles exactly one Platform<Name>.cpp (see PlatformManager.cpp).
+# Platform filtering. Each platform compiles exactly one Platform<Name>.cpp
+# (see PlatformManager.cpp); the Windows-only window compositor goes with it.
 if(WIN32)
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
+    set(KFX_PLATFORM_NAME Windows)
+elseif(IOS)
+    set(KFX_PLATFORM_NAME IOS)
 elseif(APPLE)
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
+    set(KFX_PLATFORM_NAME MacOS)
 else()
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
+    set(KFX_PLATFORM_NAME Linux)
+endif()
+foreach(_p Windows Linux MacOS IOS)
+    if(NOT _p STREQUAL KFX_PLATFORM_NAME)
+        list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/Platform${_p}\\.cpp$")
+    endif()
+endforeach()
+if(NOT WIN32)
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
-    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
 endif()
 # macOS: trackpad gestures that SDL does not forward (Objective-C++, AppKit).
-if(APPLE)
+if(KFX_PLATFORM_NAME STREQUAL "MacOS")
     enable_language(OBJCXX)
     list(APPEND KEEPERFX_SOURCES_CXX "${CMAKE_SOURCE_DIR}/src/kfx/platform/PlatformMacOSGestures.mm")
 endif()
@@ -47,6 +52,51 @@ target_compile_definitions(keeperfx       PUBLIC BFDEBUG_LEVEL=0)
 target_compile_definitions(keeperfx_hvlog PUBLIC BFDEBUG_LEVEL=10)
 
 set(KFX_TARGETS keeperfx keeperfx_hvlog)
+
+# iOS/iPadOS: each executable is an app bundle (<name>.app) with an Info.plist.
+if(IOS)
+    set(KFX_IOS_BUNDLE_PREFIX "io.github.keeperfx" CACHE STRING
+        "Bundle identifier prefix for the iOS app bundles")
+    foreach(_t IN LISTS KFX_TARGETS)
+        set(KFX_BUNDLE_EXECUTABLE "${_t}")
+        set(KFX_BUNDLE_ID "${KFX_IOS_BUNDLE_PREFIX}.${_t}")
+        if(_t STREQUAL "keeperfx")
+            set(KFX_BUNDLE_NAME "KeeperFX")
+        else()
+            set(KFX_BUNDLE_NAME "KeeperFX (log)")
+        endif()
+        set(KFX_BUNDLE_VERSION "${VER_MAJOR}.${VER_MINOR}.${VER_RELEASE}")
+        set(KFX_BUNDLE_BUILD "${BUILD_NUMBER}")
+        configure_file("${CMAKE_SOURCE_DIR}/build/ios/Info.plist.in"
+            "${CMAKE_BINARY_DIR}/ios/${_t}-Info.plist" @ONLY)
+        set_target_properties(${_t} PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_BINARY_DIR}/ios/${_t}-Info.plist"
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${KFX_BUNDLE_ID}")
+    endforeach()
+
+    # App icon: compile the asset catalog into each bundle (Assets.car and the
+    # icon PNGs named in Info.plist.in). The 1024 px image is made from
+    # res/keeperfx_icon512-24bpp.png on an opaque background (iOS icons
+    # cannot be transparent).
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        set(_kfx_actool_platform iphonesimulator)
+    else()
+        set(_kfx_actool_platform iphoneos)
+    endif()
+    foreach(_t IN LISTS KFX_TARGETS)
+        add_custom_command(TARGET ${_t} POST_BUILD
+            COMMAND xcrun actool "${CMAKE_SOURCE_DIR}/build/ios/Assets.xcassets"
+                --compile "$<TARGET_BUNDLE_DIR:${_t}>"
+                --platform ${_kfx_actool_platform}
+                --minimum-deployment-target ${CMAKE_OSX_DEPLOYMENT_TARGET}
+                --app-icon AppIcon --target-device ipad
+                --output-partial-info-plist "${CMAKE_BINARY_DIR}/ios/${_t}-assets.plist"
+                --output-format human-readable-text --errors
+            COMMENT "Compiling the app icon into ${_t}.app"
+            VERBATIM)
+    endforeach()
+endif()
 
 if(WIN32)
     foreach(_t IN LISTS KFX_TARGETS)
@@ -127,4 +177,17 @@ if(KFX_SAVE_TESTS)
     endif()
     add_test(NAME kfx_save_tests COMMAND kfx_save_tests)
     kfx_status("TESTS" "kfx_save_tests (ctest)")
+endif()
+
+# Touch input tests (tests/touch): the finger -> mouse button state machine only.
+# Off by default. Build with -DKFX_TOUCH_TESTS=ON, run with ctest.
+option(KFX_TOUCH_TESTS "Build the touch input tests (kfx_touch_tests)" OFF)
+if(KFX_TOUCH_TESTS)
+    enable_testing()
+    add_executable(kfx_touch_tests
+        "${CMAKE_SOURCE_DIR}/tests/touch/kfx_touch_tests.cpp"
+        "${CMAKE_SOURCE_DIR}/src/kfx/input/TouchMouse.cpp")
+    target_include_directories(kfx_touch_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    add_test(NAME kfx_touch_tests COMMAND kfx_touch_tests)
+    kfx_status("TESTS" "kfx_touch_tests (ctest)")
 endif()

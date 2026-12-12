@@ -65,6 +65,7 @@
 #include "custom_sprites.h"
 #include "config_translation.h"
 #include "api.h"
+#include "gui_touch_buttons.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -1225,10 +1226,22 @@ void frontmap_draw(void)
         draw_map_screen();
         draw_map_level_ensigns();        
         draw_map_level_descriptions();
-        set_pointer_graphic_spland(0);
+        // On a touch screen there is no pointer to show.
+        if (touch_buttons_wanted)
+            set_pointer_graphic_none();
+        else
+            set_pointer_graphic_spland(0);
         compressed_window_draw();
     }
     landview_textbox_draw(&landview_textbox);
+    touch_landview_mark_shown();
+    if ((map_info.fadeflags & MLInfoFlg_Zooming) == 0)
+    {
+        // Going back to the campaign list takes Escape - a touch screen has none.
+        // Like the in-game buttons, recoloured for the map. No translated "Back" exists yet.
+        const struct TouchButtonLook look = {landview_gui_remap, landview_text_remap};
+        draw_touch_key_button_framed("Back", KC_ESCAPE, KMod_NONE, winfont, &look);
+    }
 }
 
 void check_mouse_scroll(void)
@@ -1420,6 +1433,24 @@ void frontmap_input(void)
       if (landview_textbox_input(&landview_textbox))
         return;
       check_mouse_scroll();
+      // Touch screens: the map follows the finger.
+      if ((touch_landview_pan_x != 0.0f) || (touch_landview_pan_y != 0.0f))
+      {
+          map_info.screen_shift_x -= touch_landview_pan_x * 16 / units_per_pixel_landview;
+          map_info.screen_shift_y -= touch_landview_pan_y * 16 / units_per_pixel_landview;
+          touch_landview_pan_x = 0.0f;
+          touch_landview_pan_y = 0.0f;
+          const float max_x = LANDVIEW_MAP_WIDTH - RendererPhysicalWidth() * 16 / units_per_pixel_landview;
+          const float max_y = LANDVIEW_MAP_HEIGHT - lbDisplay.PhysicalScreenHeight * 16 / units_per_pixel_landview;
+          if (map_info.screen_shift_x > max_x) map_info.screen_shift_x = max_x;
+          if (map_info.screen_shift_y > max_y) map_info.screen_shift_y = max_y;
+          if (map_info.screen_shift_x < 0) map_info.screen_shift_x = 0;
+          if (map_info.screen_shift_y < 0) map_info.screen_shift_y = 0;
+          map_info.velocity_x = 0;
+          map_info.velocity_y = 0;
+          map_info.precise_scrshift_x = map_info.screen_shift_x * 256;
+          map_info.precise_scrshift_y = map_info.screen_shift_y * 256;
+      }
       if (is_game_key_pressed(Gkey_LVShowAllEnsigns, true, false))
       {
         if (start_params.easter_egg == true)

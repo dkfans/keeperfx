@@ -63,8 +63,8 @@ endif()
 
 # --- Install rules ---------------------------------------------------------
 
-install(TARGETS keeperfx RUNTIME DESTINATION .)
-install(TARGETS keeperfx_hvlog RUNTIME DESTINATION . OPTIONAL)
+install(TARGETS keeperfx RUNTIME DESTINATION . BUNDLE DESTINATION .)
+install(TARGETS keeperfx_hvlog RUNTIME DESTINATION . BUNDLE DESTINATION . OPTIONAL)
 install(FILES "${CMAKE_BINARY_DIR}/keeperfx.map" DESTINATION . OPTIONAL)
 install(FILES "${CMAKE_BINARY_DIR}/keeperfx_hvlog.map" DESTINATION . OPTIONAL)
 

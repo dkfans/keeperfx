@@ -55,6 +55,7 @@
 #include "creature_states.h"
 #include "gui_boxmenu.h"
 #include "gui_frontmenu.h"
+#include "gui_touch_buttons.h"
 #include "gui_frontbtns.h"
 #include "gui_tooltips.h"
 #include "gui_topmsg.h"
@@ -2189,7 +2190,21 @@ static void get_packet_control_mouse_clicks(void)
     struct Packet* pckt = get_local_packet();
     set_packet_action_for_thing_under_hand(pckt);
 
-    if ( left_button_held )
+    // While possessing, the left button attacks. A press that started on a
+    // menu (e.g. choosing an ability in the side panel by touch) is for the
+    // menu only, not an attack.
+    static TbBool left_press_on_menu = false;
+    static TbBool left_was_held = false;
+    const TbBool possessing = (get_local_view_type() == PVT_CreatureContrl);
+    if (left_button_held && !left_was_held)
+        left_press_on_menu = possessing && ((left_button_clicked_x < status_panel_width) ||
+            (point_is_over_gui_menu(left_button_clicked_x, left_button_clicked_y) >= 0));
+    left_was_held = left_button_held;
+    const TbBool skip_left = left_press_on_menu;
+    if (!left_button_held && !left_button_released)
+        left_press_on_menu = false;
+
+    if ( left_button_held && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnHeld);
     }
@@ -2199,7 +2214,7 @@ static void get_packet_control_mouse_clicks(void)
       set_players_packet_control(player, PCtr_RBtnHeld);
     }
 
-    if ( left_button_clicked )
+    if ( left_button_clicked && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnClick);
     }
@@ -2209,7 +2224,7 @@ static void get_packet_control_mouse_clicks(void)
       set_players_packet_control(player, PCtr_RBtnClick);
     }
 
-    if ( left_button_released)
+    if ( left_button_released && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnRelease);
     }
@@ -2857,16 +2872,22 @@ static void get_creature_control_nonaction_inputs(void)
     struct Thing* thing = thing_get(get_local_user_state()->controlled_thing_idx);
     TRACE_THING(thing);
     TbBool cheat_menu_active = cheat_menu_is_active();
+    // With a mouse the cursor is kept in the middle and its offset turns the
+    // creature. A touch on the side panel (abilities, query) puts the cursor
+    // there instead: that is not looking around, and the cursor must stay
+    // put for the panel button to get its click.
+    TbBool on_touch_menu = touch_buttons_wanted &&
+        ((x < status_panel_width) || (point_is_over_gui_menu(x, y) >= 0));
     if (((MyScreenWidth >> 1) != x) || ((MyScreenHeight >> 1) != y))
     {
-        if (!cheat_menu_active && !a_menu_window_is_active())
+        if (!cheat_menu_active && !a_menu_window_is_active() && !on_touch_menu)
         {
             LbMouseSetPositionInitial((MyScreenWidth / pixel_size) >> 1, (MyScreenHeight / pixel_size) >> 1);
         }
     }
     pckt->pos_x = 0;
     pckt->pos_y = 0;
-    if (!cheat_menu_active && !a_menu_window_is_active())
+    if (!cheat_menu_active && !a_menu_window_is_active() && !on_touch_menu)
     {
         long centerX = MyScreenWidth / 2;
         long centerY = MyScreenHeight / 2;
@@ -3287,7 +3308,17 @@ short get_gui_inputs(short gameplay_on)
       }
   }
   update_busy_doing_gui_on_menu();
-  
+
+  // On touch screens a tap outside a menu window closes it, as the right button does.
+  if (gameplay_on && touch_buttons_wanted && left_button_clicked && a_menu_window_is_active()
+      && !game_is_busy_doing_gui_string_input()
+      && (point_is_over_gui_menu(GetMouseX(), GetMouseY()) < 0))
+  {
+      left_button_clicked = 0;
+      if (turn_off_all_window_menus())
+          return true;
+  }
+
   // click outside of edit box to end entry
   if (game_is_busy_doing_gui_string_input()
      && (left_button_clicked || right_button_clicked)

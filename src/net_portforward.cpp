@@ -28,6 +28,7 @@
 #include "bflib_basics.h"
 #include "bflib_datetm.h"
 
+#ifndef KFX_NO_PORTFORWARD
 #define MINIUPNP_STATICLIB
 #include <miniupnpc/miniupnpc.h>
 #include <miniupnpc/upnpcommands.h>
@@ -39,6 +40,7 @@
 #else
 #include <natpmp.h>
 #endif
+#endif // KFX_NO_PORTFORWARD
 
 #include <atomic>
 #include <cstdio>
@@ -53,6 +55,12 @@
 #define UPNP_TIMEOUT_MS 3000
 
 #include "post_inc.h"
+
+#ifdef KFX_NO_PORTFORWARD
+// Built without miniupnpc/libnatpmp (KFX_WITH_PORTFORWARD=OFF, e.g. mobile
+// builds): no automatic port forwarding; UDP hole punching still works.
+void port_forward_set_mapping(uint16_t port) {}
+#else
 
 enum PortForwardMethod {
     PORT_FORWARD_NONE = 0,
@@ -309,3 +317,5 @@ void port_forward_set_mapping(uint16_t port)
 #endif
     });
 }
+
+#endif // KFX_NO_PORTFORWARD

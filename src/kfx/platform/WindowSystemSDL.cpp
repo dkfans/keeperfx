@@ -161,20 +161,25 @@ bool WindowSystemSDL::GetCursorPosition(int* out_x, int* out_y) const
         wx = gx - win_x;
         wy = gy - win_y;
     }
+    WindowToGame(wx, wy, out_x, out_y);
+    return true;
+}
+
+void WindowSystemSDL::WindowToGame(float wx, float wy, int* out_x, int* out_y) const
+{
     int px = 0, py = 0, pw = 0, ph = 0;
     GetPresentRect(&px, &py, &pw, &ph);
     float ux = 1.0f, uy = 1.0f;
     GetPixelsPerWindowUnit(&ux, &uy);
     int gx = (int)wx;
     int gy = (int)wy;
-    if (m_gameW > 0 && m_gameH > 0 && pw > 0 && ph > 0)
+    if (m_window && m_gameW > 0 && m_gameH > 0 && pw > 0 && ph > 0)
     {
         gx = (int)SDL_floor((wx * ux - px) * m_gameW / pw);
         gy = (int)SDL_floor((wy * uy - py) * m_gameH / ph);
     }
     if (out_x) *out_x = gx;
     if (out_y) *out_y = gy;
-    return true;
 }
 
 void WindowSystemSDL::GetCursorScale(float* out_sx, float* out_sy) const

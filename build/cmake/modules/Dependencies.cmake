@@ -13,6 +13,12 @@ set(KFX_DEPS_BASE "https://github.com/dkfans/kfx-deps/releases/download")
 set(D "${CMAKE_BINARY_DIR}/deps")
 set(KFX_CENTITOML_SRC "${CMAKE_SOURCE_DIR}/deps/centitoml")
 
+# Mobile targets build everything from source; see DependenciesMobile.cmake.
+if(KFX_MOBILE)
+    include(DependenciesMobile)
+    return()
+endif()
+
 # GL renderer backend: always built.
 find_package(OpenGL REQUIRED)
 
@@ -208,64 +214,10 @@ else()
     if(APPLE)
         # The kfx-deps prebuilt static libs are Linux x86_64 only, so build the
         # same libraries from source (versions match what kfx-deps builds from).
-        include(FetchContent)
-
-        # enet6: its own CMake project (feature checks for the socket API).
-        FetchContent_Declare(enet6
-            URL "https://github.com/SirLynix/enet6/archive/refs/tags/v6.1.3.tar.gz"
-            URL_HASH SHA256=58276a1c17aebd090886229de8537f93317a9abe880b8377ce800891778bb12d
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-            EXCLUDE_FROM_ALL)
-        set(BUILD_SHARED_LIBS OFF)
-        FetchContent_MakeAvailable(enet6)
-        unset(BUILD_SHARED_LIBS)
-        add_library(enet6_static ALIAS enet6)
-
-        # centijson: plain C sources; only fetch them (SOURCE_SUBDIR without a
-        # CMakeLists.txt keeps FetchContent from adding the upstream project).
-        FetchContent_Declare(centijson
-            URL "https://github.com/mity/centijson/archive/refs/tags/v0.0.1.tar.gz"
-            URL_HASH SHA256=a8076a3939358d0f4c8402b21fb9d386684f74b635d91bc8de6446df138dc734
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-            SOURCE_SUBDIR kfx-no-cmake)
-        FetchContent_MakeAvailable(centijson)
-        add_library(centijson_static STATIC
-            "${centijson_SOURCE_DIR}/src/json.c"
-            "${centijson_SOURCE_DIR}/src/json-dom.c"
-            "${centijson_SOURCE_DIR}/src/json-ptr.c"
-            "${centijson_SOURCE_DIR}/src/value.c")
-        target_include_directories(centijson_static PUBLIC "${centijson_SOURCE_DIR}/src")
-
-        # astronomy: a single C file; download just it and its header (the full
-        # repository archive is ~30 MB).
-        set(_astro_url "https://raw.githubusercontent.com/cosinekitty/astronomy/v2.1.19/source/c")
-        set(_astro_dir "${D}/astronomy-src")
-        foreach(_f_hash
-                "astronomy.c=388920479d819713963ffd0f8ab0677944f66c6c94239ceddddd3b0d5d064432"
-                "astronomy.h=83a31011957c2b87e22f0828820f370f1a495aa4d51357bb57d714cde839dc00")
-            string(REPLACE "=" ";" _f_hash "${_f_hash}")
-            list(GET _f_hash 0 _f)
-            list(GET _f_hash 1 _hash)
-            # Re-check files kept from an earlier configure; a mismatch is downloaded again.
-            if(EXISTS "${_astro_dir}/${_f}")
-                file(SHA256 "${_astro_dir}/${_f}" _have)
-                if(NOT _have STREQUAL _hash)
-                    message(STATUS "astronomy/${_f} does not match its SHA256, downloading it again")
-                    file(REMOVE "${_astro_dir}/${_f}")
-                endif()
-            endif()
-            if(NOT EXISTS "${_astro_dir}/${_f}")
-                message(STATUS "Downloading dep: astronomy/${_f}")
-                file(DOWNLOAD "${_astro_url}/${_f}" "${_astro_dir}/${_f}"
-                    EXPECTED_HASH SHA256=${_hash} STATUS _st)
-                list(GET _st 0 _code)
-                if(NOT _code EQUAL 0)
-                    message(FATAL_ERROR "Failed to download ${_astro_url}/${_f}: ${_st}")
-                endif()
-            endif()
-        endforeach()
-        add_library(astronomy_static STATIC "${_astro_dir}/astronomy.c")
-        target_include_directories(astronomy_static PUBLIC "${_astro_dir}")
+        include(SourceDeps)
+        kfx_source_enet6()
+        kfx_source_centijson()
+        kfx_source_astronomy()
 
         pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
         set(KFX_CURL_LIB PkgConfig::CURL)

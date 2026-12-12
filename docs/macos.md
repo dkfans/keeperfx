@@ -237,7 +237,8 @@ Builds you compiled yourself are not affected.
 - Platform layer: `src/kfx/platform/PlatformMacOS.cpp` (POSIX + SDL3, modelled
   on `PlatformLinux`); each platform compiles exactly one `Platform<Name>.cpp`.
 - Dependencies (`build/cmake/modules/Dependencies.cmake`, `if(APPLE)`):
-  Homebrew via pkg-config; ENet6, centijson and Astronomy built from source.
+  Homebrew via pkg-config; ENet6, centijson and Astronomy built from source
+  (`SourceDeps.cmake`, shared with the [iPad build](ipados.md)).
 - Linking uses `-Wl,-no_fixup_chains`: `#pragma pack(1)` GUI tables hold
   unaligned pointers, which Apple's chained fixups reject.
 - `kfx_rewindable` variables live in the Mach-O section `__DATA,kfx_rwd`

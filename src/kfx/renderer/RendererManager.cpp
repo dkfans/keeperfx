@@ -45,6 +45,12 @@ static IRenderer* create_renderer(RendererType type)
 
 RendererType RendererResolveType(RendererType requested)
 {
+#ifdef KFX_NO_OPENGL
+    // Built for a system without desktop OpenGL (e.g. iOS): do not try it and
+    // show a fallback message on every start, use the software renderer.
+    if (requested == RENDERER_OPENGL)
+        return RENDERER_SOFTWARE;
+#endif
     return (requested == RENDERER_AUTO) ? RENDERER_SOFTWARE : requested;
 }
 

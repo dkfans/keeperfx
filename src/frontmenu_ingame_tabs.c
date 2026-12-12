@@ -80,6 +80,8 @@
 #include "kjm_input.h"
 #include "custom_sprites.h"
 #include "sprites.h"
+#include "bflib_datetm.h"
+#include "gui_touch_buttons.h"
 #include "post_inc.h"
 #include "room_workshop.h"
 
@@ -400,8 +402,58 @@ void maintain_turn_on_autopilot(struct GuiButton *gbtn)
     }
 }
 
+/**
+ * On touch screens, choosing the chosen item again cancels it (a mouse
+ * user does that with the right button, which a tap does not give).
+ * @return True if the player was in the given state with that item chosen
+ *     and is now back to controlling the dungeon.
+ */
+static TbBool touch_unchoose(PlayerState work_state, TbBool item_chosen)
+{
+    if (!touch_buttons_wanted || !item_chosen)
+        return false;
+    const struct UserState* ustate = get_user_state_prediction(get_my_user());
+    if (ustate->work_state != work_state)
+        return false;
+    set_players_packet_action(get_my_player(), PckA_SetPlyrState, PSt_CtrlDungeon, 0, 0, 0);
+    return true;
+}
+
+/** Two touches on the same button within this time make a double tap. */
+#define TOUCH_DOUBLE_TAP_MS 400
+
+/**
+ * On touch screens, a double tap on a side panel button does what the
+ * right button does (e.g. moves the view to the next room of the kind).
+ * @return True if this touch was the second of a double tap and was handled.
+ */
+static TbBool touch_double_tap(struct GuiButton *gbtn)
+{
+    static const struct GuiButton *last_btn = NULL;
+    static long last_value = 0;
+    static TbClockMSec last_time = 0;
+    if (!touch_buttons_wanted)
+        return false;
+    TbClockMSec now = LbTimerClock();
+    if ((last_btn == gbtn) && (last_value == gbtn->content.lval) &&
+        (now - last_time <= TOUCH_DOUBLE_TAP_MS) && (gbtn->rclick_event != NULL))
+    {
+        last_btn = NULL;
+        gbtn->rclick_event(gbtn);
+        return true;
+    }
+    last_btn = gbtn;
+    last_value = gbtn->content.lval;
+    last_time = now;
+    return false;
+}
+
 void gui_choose_room(struct GuiButton *gbtn)
 {
+    if (touch_double_tap(gbtn))
+        return;
+    if (touch_unchoose(PSt_BuildRoom, game.chosen_room_kind == gbtn->content.lval))
+        return;
     // prepare to enter room build mode
     activate_room_build_mode(gbtn->content.lval, gbtn->tooltip_stridx);
 }
@@ -571,6 +623,8 @@ void gui_area_progress_bar_wide(struct GuiButton *gbtn, int units_per_px, int pr
 
 void gui_remove_area_for_rooms(struct GuiButton *gbtn)
 {
+    if (touch_unchoose(PSt_Sell, true))
+        return;
     game.chosen_room_kind = 0;
     game.chosen_room_spridx = 0;
     game.chosen_room_tooltip = 0;
@@ -733,6 +787,15 @@ void gui_set_page(struct GuiButton* gbtn)
  */
 void gui_choose_spell(struct GuiButton *gbtn)
 {
+    if (touch_double_tap(gbtn))
+        return;
+    PowerKind pwkind = gbtn->content.lval % game.conf.magic_conf.power_types_count;
+    const struct PowerConfigStats *powerst = get_power_model_stats(pwkind);
+    // Call to Arms and Sight of Evil already switch off when chosen again.
+    if ((powerst->work_state != PSt_None) && (powerst->work_state != PSt_CallToArms) &&
+        (powerst->work_state != PSt_SightOfEvil) && (powerst->work_state != PSt_CtrlDungeon) &&
+        touch_unchoose(powerst->work_state, game.chosen_spell_type == pwkind))
+        return;
     //NOTE by Petter: factored out original gui_choose_spell code to choose_spell
     choose_spell(gbtn->content.lval, gbtn->tooltip_stridx);
 }
@@ -896,6 +959,11 @@ void choose_workshop_item(int manufctr_idx, TextStringId tooltip_id)
 
 void gui_choose_workshop_item(struct GuiButton *gbtn)
 {
+    if (touch_double_tap(gbtn))
+        return;
+    struct ManufactureData* manufctr = get_manufacture_data(gbtn->content.lval);
+    if (touch_unchoose(manufctr->work_state, game.manufactr_element == gbtn->content.lval))
+        return;
     choose_workshop_item(gbtn->content.lval, gbtn->tooltip_stridx);
 }
 
@@ -1878,6 +1946,22 @@ void gui_area_experience_button(struct GuiButton *gbtn)
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx);
         //TODO maybe show some info about dead creature too?
     }
+}
+
+/**
+ * Chooses the creature ability shown on the button, like its number key.
+ * The original game only had the keys; this makes the buttons work for touch
+ * screens (and mice, when the cursor is free over the panel).
+ */
+void gui_choose_instance(struct GuiButton *gbtn)
+{
+    struct Thing* ctrltng = thing_get(get_local_user_state()->controlled_thing_idx);
+    if (!thing_is_creature(ctrltng))
+        return;
+    int inst_id = creature_instance_get_available_id_for_pos(ctrltng, gbtn->content.lval);
+    if (!creature_instance_is_available(ctrltng, inst_id))
+        return;
+    set_players_packet_action(get_my_player(), PckA_CtrlCrtrSetInstnc, inst_id, 0, 0, 0);
 }
 
 void gui_area_instance_button(struct GuiButton *gbtn)
