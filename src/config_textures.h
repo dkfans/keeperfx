@@ -18,9 +18,9 @@
 #define DK_CFGTEXTURES_H
 
 #include "globals.h"
-#include "bflib_basics.h"
 
 #include "config.h"
+#include "config_magic.h"
 #include "engine_textures.h"
 
 #ifdef __cplusplus
