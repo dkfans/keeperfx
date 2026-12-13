@@ -18,7 +18,13 @@ void GLContextSDL::RequestWindowAttributes(bool debug_context)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#if defined(__APPLE__)
+    // macOS only provides core profiles 3.2+ as forward-compatible contexts.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG |
+        (debug_context ? SDL_GL_CONTEXT_DEBUG_FLAG : 0));
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, debug_context ? SDL_GL_CONTEXT_DEBUG_FLAG : 0);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     // World geometry depth-tests tile/flat-poly draws for correct
     // near/far ordering -- request a depth buffer explicitly rather than
