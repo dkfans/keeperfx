@@ -152,7 +152,7 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
         CONDITIONAL_ASSIGN_ARR2_SOUND(section, "FootstepSound", tileset_footstep_snd[slot], tileset_footstep_cnt[slot]);
         
         CONDITIONAL_ASSIGN_EFFECT_OR_EL_MODEL(section, "DigHitEffect", tileset_dig[slot].effect_model);
-        CONDITIONAL_ASSIGN_ARR2_SOUND(section, "DigHitSound ", tileset_dig[slot].sndsample_idx, tileset_dig[slot].sndsample_range);
+        CONDITIONAL_ASSIGN_ARR2_SOUND(section, "DigHitSound", tileset_dig[slot].sndsample_idx, tileset_dig[slot].sndsample_range);
     }
     value_fini(&file_root);
     return true;

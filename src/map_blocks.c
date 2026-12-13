@@ -137,7 +137,7 @@ void create_gold_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
         rubble = tileset_rubble[path_tileset_id_at_pos(pos)];
         if (rubble != TngEffElm_None)
         {
-            create_effect(&pos, rubble, owner);
+            create_used_effect_or_element(&pos, rubble, owner,0);
         }
         create_effect(&pos, TngEff_GoldRubble2, owner);
         pos.z.val += COORD_PER_STL;
