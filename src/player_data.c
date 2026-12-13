@@ -625,6 +625,8 @@ void set_user_work_state(NetUserId user, short nwrk_state, int32_t chosen_kind)
      || (nwrk_state == PSt_QueryAll) || (nwrk_state == PSt_CreatrInfoAll)
      || (nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_CtrlPassngr)
      || (nwrk_state == PSt_FreeCtrlDirect) || (nwrk_state == PSt_FreeCtrlPassngr));
+  const TbBool is_possession_destination = ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_CtrlPassngr)
+     || (nwrk_state == PSt_FreeCtrlDirect) || (nwrk_state == PSt_FreeCtrlPassngr));
   const TbBool was_possessing = ((ustate->work_state == PSt_CtrlDirect) || (ustate->work_state == PSt_CtrlPassngr)
      || (ustate->work_state == PSt_FreeCtrlDirect) || (ustate->work_state == PSt_FreeCtrlPassngr));
   const TbBool switching_possession_flavour =
@@ -632,14 +634,17 @@ void set_user_work_state(NetUserId user, short nwrk_state, int32_t chosen_kind)
      || ((ustate->view_type == PVT_CreaturePasngr) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)))
      || ((ustate->instance_num == PI_DirctCtrl) && ((nwrk_state == PSt_CtrlPassngr) || (nwrk_state == PSt_FreeCtrlPassngr)))
      || ((ustate->instance_num == PI_PsngrCtrl) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)));
-  if (was_possessing && (!keeps_selected_thing || switching_possession_flavour))
+  if (was_possessing && (!is_possession_destination || switching_possession_flavour))
   {
-      // Changing to a non-possession work state (e.g. selecting a cheat mode
-      // while possessing) clears the selected thing below. Without leaving
-      // possession first, the user would stay in the first person view with
-      // no controlled creature and the new work state would never receive
-      // dungeon view inputs. This must run while the old work state is still
-      // set, as leaving checks it for the free possession modes.
+      // Changing to any non-possession work state (e.g. selecting a cheat
+      // mode, including the query modes, while possessing) must leave
+      // possession first. Query states merely retain the selected thing
+      // (keeps_selected_thing) - they are not possession destinations, so
+      // possession must still be exited for them; otherwise the work state
+      // changes while the first person view remains, a later change clears
+      // the controlled creature without leaving, and the interface breaks.
+      // This must run while the old work state is still set, as leaving
+      // checks it for the free possession modes.
       start_leave_controlled_creature(user);
   }
   ustate->continue_work_state = ustate->work_state;
