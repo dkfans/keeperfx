@@ -473,6 +473,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
     struct SlabMap* slb;
     struct SlabConfigStats* slabst;
     MapSubtlCoord hit_stl_x, hit_stl_y;
+    struct ShotHitConfig hit;
     struct Coord3d hitpos;
     if (digging)
     {
@@ -602,26 +603,26 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             }
         } else
         {
-            struct ShotHitConfig *hit = &shotst->hit_generic;
+            hit = shotst->hit_generic;
             if (digging) {
                 slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
                 slabst = get_slab_stats(slb);
                 if ((old_health > slb->health) || (slabst->gold_held > 0))
                 {
-                    hit = &shotst->dig;
-                    if (hit->effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+                    hit = shotst->dig;
+                    if (hit.effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
                     {
-                        hit->effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
+                        hit.effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
                     }
-                    if (hit->sndsample_idx == 0)
+                    if (hit.sndsample_idx == 0)
                     {
-                        hit->sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
-                        hit->sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
+                        hit.sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
+                        hit.sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
                     }
                 }
             }
-            create_shot_hit_effect(shotng, hit);
-            if (!hit->withstand) {
+            create_shot_hit_effect(shotng, &hit);
+            if (!hit.withstand) {
                 destroy_shot = 1;
             }
         }
@@ -653,28 +654,28 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
                 reveal_secret_door_to_player(doortng,shotng->owner);
             } else
             {
-                struct ShotHitConfig *hit = &shotst->hit_generic;
+                hit = shotst->hit_generic;
                 if (digging) 
                 {
                     slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
                     slabst = get_slab_stats(slb);
                     if ((old_health > slb->health) || (slabst->gold_held > 0))
                     {
-                        hit = &shotst->dig;
-                        if (hit->effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+                        hit = shotst->dig;
+                        if (hit.effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
                         {
-                            hit->effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
+                            hit.effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
                         }
-                        if (hit->sndsample_idx == 0)
+                        if (hit.sndsample_idx == 0)
                         {
-                            hit->sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
-                            hit->sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
+                            hit.sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
+                            hit.sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
                         }
                     }
                 }
-                create_shot_hit_effect(shotng, hit);
+                create_shot_hit_effect(shotng, &hit);
 
-                if (!hit->withstand) {
+                if (!hit.withstand) {
                     destroy_shot = 1;
                 }
             }
