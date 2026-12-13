@@ -36,24 +36,38 @@ extern "C" {
  * @param p Pointer to the byte buffer
  * @return The 32-bit value
  */
+#ifdef USE_BIG_ENDIAN
 static inline uint32_t read_le32(const uint8_t *p)
 {
-    return ((uint32_t)p[0])
-         | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16)
-         | ((uint32_t)p[3] << 24);
+    return ((uint32_t)p[3])
+         | ((uint32_t)p[2] << 8)
+         | ((uint32_t)p[1] << 16)
+         | ((uint32_t)p[0] << 24);
 }
+#else
+static inline uint32_t read_le32(const uint8_t *p)
+{
+    return *(const uint32_t *)p;
+}
+#endif
 
 /**
  * Read a 16-bit unsigned integer in little-endian format from memory.
  * @param p Pointer to the byte buffer
  * @return The 16-bit value
  */
+#ifdef USE_BIG_ENDIAN
 static inline uint16_t read_le16(const uint8_t *p)
 {
-    return ((uint16_t)p[0])
-         | ((uint16_t)p[1] << 8);
+    return ((uint16_t)p[1])
+         | ((uint16_t)p[0] << 8);
 }
+#else
+static inline uint16_t read_le16(const uint8_t *p)
+{
+    return *(const uint16_t *)p;
+}
+#endif
 
 /**
  * Read a 16-bit signed integer in little-endian format from memory.
@@ -94,6 +108,12 @@ static inline int8_t read_le8s(const uint8_t *p)
  * @param p Pointer to the byte buffer
  * @return The 32-bit value
  */
+#ifdef USE_BIG_ENDIAN
+static inline uint32_t read_be32(const uint8_t *p)
+{
+    return *(const uint32_t *)p;
+}
+#else
 static inline uint32_t read_be32(const uint8_t *p)
 {
     return ((uint32_t)p[3])
@@ -101,17 +121,25 @@ static inline uint32_t read_be32(const uint8_t *p)
          | ((uint32_t)p[1] << 16)
          | ((uint32_t)p[0] << 24);
 }
+#endif
 
 /**
  * Read a 16-bit unsigned integer in big-endian format from memory.
  * @param p Pointer to the byte buffer
  * @return The 16-bit value
  */
+#ifdef USE_BIG_ENDIAN
+static inline uint16_t read_be16(const uint8_t *p)
+{
+    return *(const uint16_t *)p;
+}
+#else
 static inline uint16_t read_be16(const uint8_t *p)
 {
     return ((uint16_t)p[1])
          | ((uint16_t)p[0] << 8);
 }
+#endif
 
 /**
  * Read a 16-bit signed integer in big-endian format from memory.
@@ -132,24 +160,38 @@ static inline int16_t read_be16s(const uint8_t *p)
  * @param p Pointer to the byte buffer
  * @param v The 32-bit value to write
  */
+#ifdef USE_BIG_ENDIAN
 static inline void write_le32(uint8_t *p, uint32_t v)
 {
-    p[0] = (uint8_t)(v & 0xFF);
-    p[1] = (uint8_t)((v >> 8) & 0xFF);
-    p[2] = (uint8_t)((v >> 16) & 0xFF);
-    p[3] = (uint8_t)((v >> 24) & 0xFF);
+    p[3] = (uint8_t)(v & 0xFF);
+    p[2] = (uint8_t)((v >> 8) & 0xFF);
+    p[1] = (uint8_t)((v >> 16) & 0xFF);
+    p[0] = (uint8_t)((v >> 24) & 0xFF);
 }
+#else
+static inline void write_le32(uint8_t *p, uint32_t v)
+{
+    *(uint32_t *)p = v;
+}
+#endif
 
 /**
  * Write a 16-bit unsigned integer in little-endian format to memory.
  * @param p Pointer to the byte buffer
  * @param v The 16-bit value to write
  */
+#ifdef USE_BIG_ENDIAN
 static inline void write_le16(uint8_t *p, uint16_t v)
 {
-    p[0] = (uint8_t)(v & 0xFF);
-    p[1] = (uint8_t)((v >> 8) & 0xFF);
+    p[1] = (uint8_t)(v & 0xFF);
+    p[0] = (uint8_t)((v >> 8) & 0xFF);
 }
+#else
+static inline void write_le16(uint8_t *p, uint16_t v)
+{
+    *(uint16_t *)p = v;
+}
+#endif
 
 /**
  * Write an 8-bit unsigned integer.
@@ -170,6 +212,12 @@ static inline void write_le8(uint8_t *p, uint8_t v)
  * @param p Pointer to the byte buffer
  * @param v The 32-bit value to write
  */
+#ifdef USE_BIG_ENDIAN
+static inline void write_be32(uint8_t *p, uint32_t v)
+{
+    *(uint32_t *)p = v;
+}
+#else
 static inline void write_be32(uint8_t *p, uint32_t v)
 {
     p[3] = (uint8_t)(v & 0xFF);
@@ -177,36 +225,24 @@ static inline void write_be32(uint8_t *p, uint32_t v)
     p[1] = (uint8_t)((v >> 16) & 0xFF);
     p[0] = (uint8_t)((v >> 24) & 0xFF);
 }
+#endif
 
 /**
  * Write a 16-bit unsigned integer in big-endian format to memory.
  * @param p Pointer to the byte buffer
  * @param v The 16-bit value to write
  */
+#ifdef USE_BIG_ENDIAN
+static inline void write_be16(uint8_t *p, uint16_t v)
+{
+    *(uint16_t *)p = v;
+}
+#else
 static inline void write_be16(uint8_t *p, uint16_t v)
 {
     p[1] = (uint8_t)(v & 0xFF);
     p[0] = (uint8_t)((v >> 8) & 0xFF);
 }
-
-/******************************************************************************/
-/* Fallback Macros for ntohl/ntohs if not defined */
-/******************************************************************************/
-
-#ifndef ntohl
-#define ntohl(x) (x)
-#endif
-
-#ifndef ntohs
-#define ntohs(x) (x)
-#endif
-
-#ifndef htonl
-#define htonl(x) (x)
-#endif
-
-#ifndef htons
-#define htons(x) (x)
 #endif
 
 /******************************************************************************/
