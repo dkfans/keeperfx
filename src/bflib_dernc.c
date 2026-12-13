@@ -81,6 +81,13 @@ static unsigned long bit_read (bit_stream *bs, unsigned long mask,
 
 static unsigned long mirror(unsigned long x, int n);
 
+
+static TbBool rnc_header_has_signature(const void *buf)
+{
+    const unsigned char *p = (const unsigned char *)buf;
+    return (p[0] == 'R' && p[1] == 'N' && p[2] == 'C' && p[3] == 0x01);
+}
+
 // Decompress a packed data block. Returns the unpacked length if
 // successful, or negative error codes if not.
 
@@ -102,7 +109,7 @@ long rnc_unpack (const void *packed, void *unpacked, unsigned int flags
 
     memcpy(&header, packed, sizeof(header));
 
-    if (header.signature != RNC_SIGNATURE) {
+    if (!rnc_header_has_signature(&header)) {
         if (!(flags & RNC_IGNORE_HEADER_VAL_ERROR)) {
             return RNC_HEADER_VAL_ERROR;
         }
@@ -441,7 +448,7 @@ long LbFileLengthRnc(const char *fname)
         LbFileClose(handle);
         return -1;
     }
-    if (header.signature == RNC_SIGNATURE)
+    if (rnc_header_has_signature(&header))
     {
 #if (BFDEBUG_LEVEL > 19)
         LbSyncLog("%s: file size from RNC header: %u bytes\n", fname, header.packed_size);
@@ -465,7 +472,7 @@ long UnpackM1(void * buffer, ulong bufsize)
     rnc_header header;
     memcpy(&header, buffer, sizeof(header));
     //If file isn't compressed - return with zero
-    if (header.signature != RNC_SIGNATURE)
+    if (!rnc_header_has_signature(&header))
         return 0;
 
     // flip big-endian values
