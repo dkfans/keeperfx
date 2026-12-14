@@ -38,15 +38,15 @@
 #include "config_creature.h"
 #include "config_crtrstates.h"
 #include "config_effects.h"
-#include "power_specials.h"
+#include "config_magic.h"
+#include "config_terrain.h"
+#include "config_textures.h"
 #include "room_data.h"
 #include "room_util.h"
 #include "map_blocks.h"
 #include "map_utils.h"
 #include "spdigger_stack.h"
 #include "tasks_list.h"
-#include "config_magic.h"
-#include "config_terrain.h"
 #include "gui_soundmsgs.h"
 #include "sounds.h"
 #include "game_legacy.h"
@@ -669,7 +669,15 @@ long instf_dig(struct Thing *creatng, int32_t *param)
         if (!slab_kind_is_indestructible(slb->kind))
             slb->health -= dig_damage;
         struct ShotConfigStats* shotst = get_shot_model_stats(ShM_Dig);
-        thing_play_sample(creatng, shotst->dig.sndsample_idx + SOUND_RANDOM(shotst->dig.sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
+        short sndsample_idx = shotst->dig.sndsample_idx;
+        unsigned char sndsample_range = shotst->dig.sndsample_range;
+
+        if (sndsample_idx == 0)
+        {
+            sndsample_idx = tileset_dig[path_tileset_id_at_pos(creatng->mappos)].sndsample_idx;
+            sndsample_range = tileset_dig[path_tileset_id_at_pos(creatng->mappos)].sndsample_range;
+        }
+        thing_play_sample(creatng, sndsample_idx + SOUND_RANDOM(sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
         create_effect(&creatng->mappos, shotst->dig.effect_model, creatng->owner);
         if (taskkind == SDDigTask_MineGold)
         {
