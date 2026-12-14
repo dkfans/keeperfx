@@ -1031,7 +1031,7 @@ TbBool load_map_and_window(LevelNumber lvnum)
     // Prepare pointer to window data
     map_window.Data = &ptr[WINDOW_Y_SIZE*sizeof(int32_t)];
 	
-#ifdef USE_BIG_ENDIAN
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 	static int32_t map_window_lines[WINDOW_Y_SIZE];
 
 	for (int i = 0; i < WINDOW_Y_SIZE; i++)

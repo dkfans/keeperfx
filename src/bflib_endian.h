@@ -40,16 +40,16 @@ static inline uint16_t u16swap(uint16_t v)
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     static inline uint32_t read_le32(const uint8_t *p)
     {
-        return ((uint32_t)p[3])
-            | ((uint32_t)p[2] << 8)
-            | ((uint32_t)p[1] << 16)
-            | ((uint32_t)p[0] << 24);
+        return ((uint32_t)p[0])
+            | ((uint32_t)p[1] << 8)
+            | ((uint32_t)p[2] << 16)
+            | ((uint32_t)p[3] << 24);
     }
 
     static inline uint16_t read_le16(const uint8_t *p)
     {
-        return ((uint16_t)p[1])
-            | ((uint16_t)p[0] << 8);
+        return ((uint16_t)p[0])
+            | ((uint16_t)p[1] << 8);
     }
 
     static inline uint32_t u32be(uint32_t v) { return v; }
@@ -60,12 +60,16 @@ static inline uint16_t u16swap(uint16_t v)
 #else
     static inline uint32_t read_le32(const uint8_t *p)
     {
-        return *(const uint32_t *)p;
+        return ((uint32_t)p[0])
+            | ((uint32_t)p[1] << 8)
+            | ((uint32_t)p[2] << 16)
+            | ((uint32_t)p[3] << 24);
     }
 
     static inline uint16_t read_le16(const uint8_t *p)
     {
-        return *(const uint16_t *)p;
+        return ((uint16_t)p[0])
+            | ((uint16_t)p[1] << 8);
     }
 
     static inline uint32_t u32be(uint32_t v) { return u32swap(v); }
