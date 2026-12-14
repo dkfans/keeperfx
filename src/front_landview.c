@@ -66,6 +66,7 @@
 #include "config_translation.h"
 #include "api.h"
 #include "post_inc.h"
+#include "bflib_endian.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -1029,6 +1030,18 @@ TbBool load_map_and_window(LevelNumber lvnum)
     map_window.Lines = (int32_t *)&ptr[0];
     // Prepare pointer to window data
     map_window.Data = &ptr[WINDOW_Y_SIZE*sizeof(int32_t)];
+	
+#ifdef USE_BIG_ENDIAN
+	static int32_t map_window_lines[WINDOW_Y_SIZE];
+
+	for (int i = 0; i < WINDOW_Y_SIZE; i++)
+	{
+		map_window_lines[i] = (int32_t)read_le32(&ptr[i * 4]);
+	}
+
+	map_window.Lines = map_window_lines;
+	map_window.Data = &ptr[WINDOW_Y_SIZE * 4];	
+#endif		
     // Fill the rest of huge sprite
     map_window.SWidth = WINDOW_X_SIZE;
     map_window.SHeight = WINDOW_Y_SIZE;

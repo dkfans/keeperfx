@@ -35,6 +35,7 @@
 #include "bflib_basics.h"
 #include "bflib_fileio.h"
 #include "globals.h"
+#include "bflib_endian.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -329,7 +330,7 @@ static long huf_read (huf_table *h, bit_stream *bs,
 static void bitread_init (bit_stream *bs, unsigned char **p, unsigned char *pend)
 {
     if (pend-(*p) >= 0)
-        bs->bitbuf = lword (*p);
+        bs->bitbuf = read_le16(*p);
     else
         bs->bitbuf = 0;
     bs->bitcount = 16;
@@ -343,7 +344,7 @@ static void bitread_fix (bit_stream *bs, unsigned char **p, unsigned char *pend)
     bs->bitcount -= 16;
     bs->bitbuf &= (1<<bs->bitcount)-1; // remove the top 16 bits
     if (pend-(*p) >= 0)
-        bs->bitbuf |= (lword(*p)<<bs->bitcount);// replace with what's at *p
+        bs->bitbuf |= (read_le16(*p)<<bs->bitcount);// replace with what's at *p
     bs->bitcount += 16;
 }
 
@@ -363,7 +364,7 @@ static void bit_advance (bit_stream *bs, int n, unsigned char **p, unsigned char
     {
         (*p) += 2;
         if (pend-(*p) >= 0)
-            bs->bitbuf |= (lword(*p)<<bs->bitcount);
+            bs->bitbuf |= (read_le16(*p)<<bs->bitcount);
         bs->bitcount += 16;
     }
 }

@@ -38,7 +38,7 @@
 #include "engine_render.h"
 #include "player_instances.h"
 #include "post_inc.h"
-#include "keeper_endian.h"
+#include "bflib_endian.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -634,7 +634,7 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
     struct KeeperSprite *tmp = malloc(items * sizeof(struct KeeperSprite));
     for (int i = 0; i < items; i++, src++)
     {
-        tmp[i].DataOffset = le32toh(src->DataOffset);
+        tmp[i].DataOffset = u32le(src->DataOffset);
         tmp[i].SWidth = src->SWidth;
         tmp[i].SHeight = src->SHeight;
         tmp[i].FrameWidth = src->FrameWidth;
@@ -643,8 +643,8 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
         tmp[i].FramesCount = src->FramesCount;
         tmp[i].FrameOffsW = src->FrameOffsW;
         tmp[i].FrameOffsH = src->FrameOffsH;
-        tmp[i].offset_x = le16toh(src->offset_x);
-        tmp[i].offset_y = le16toh(src->offset_y);
+        tmp[i].offset_x = u16le(src->offset_x);
+        tmp[i].offset_y = u16le(src->offset_y);
         tmp[i].shadow_offset = 0;
         tmp[i].frame_flags = 0;
     }

@@ -3,7 +3,7 @@
 #include "bflib_filelst.h"
 #include "bflib_dernc.h"
 #include "globals.h"        // SYNCLOG
-#include "keeper_endian.h"
+#include "bflib_endian.h"
 #include "kfx/renderer/RendererBridge_UI.h" // RendererForgetSprites
 #include <vector>
 #include <memory>
