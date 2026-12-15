@@ -306,6 +306,8 @@ static bool trackpad_wheel_event(const SDL_MouseWheelEvent *wheel)
     // stream as precise until it pauses.
     if ((trackpadPreciseScrollTime == 0) || (now - trackpadPreciseScrollTime > 250))
         return false;
+    // Whole-valued deltas inside a recognised stream keep it on this path.
+    trackpadPreciseScrollTime = now;
     if (camera_gestures_allowed())
     {
         float scale_x = 1.0f, scale_y = 1.0f;
@@ -611,6 +613,10 @@ TbBool LbPollInputs(void)
 #if KFX_TRACKPAD_GESTURES
     trackpad_take_rotation();
 #endif
+    // Gestures collected while the camera may not move (a menu opened, chat,
+    // another view) are dropped rather than applied later.
+    if (!camera_gestures_allowed())
+        camera_gesture_reset();
 
     return (lbUserQuit < 1);
 }

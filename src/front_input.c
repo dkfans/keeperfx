@@ -660,23 +660,42 @@ static TbBool wheel_reserved_by_menu(void)
 /** True when trackpad/touch gestures should move the dungeon camera instead of acting as the wheel. */
 TbBool camera_gestures_allowed(void)
 {
-    return (get_local_view_type() == PVT_DungeonTop) && !is_observer_camera_active() && !wheel_reserved_by_menu()
-        && ((get_local_user_state()->init_flags & UsrIF_KeyboardInputDisabled) == 0);
+    if ((get_local_view_type() != PVT_DungeonTop) || is_observer_camera_active() || wheel_reserved_by_menu())
+        return false;
+    // Inputs that get_inputs() does not process now (chat, text entry, map
+    // fade, disabled input) and windows that scroll with the wheel.
+    const unsigned long blocked_flags = UsrIF_KeyboardInputDisabled | UsrIF_MouseInputDisabled | UsrIF_NewMPMessage;
+    if (((get_local_user_state()->init_flags & blocked_flags) != 0) || (get_local_map_fade() != PVT_None)
+        || game_is_busy_doing_gui_string_input())
+        return false;
+    if (menu_is_active(GMnu_ERROR_BOX))
+        return false;
+    if (menu_is_active(GMnu_TEXT_INFO) && is_game_key_pressed(Gkey_RotateMod, false, true))
+        return false;
+    return true;
 }
 
 /** Applies the trackpad/touch camera gestures collected since the last frame (pan, zoom, rotate). */
 static void get_camera_gesture_inputs(struct Packet *pckt)
 {
     struct CameraGestureInput gesture;
+    if (!camera_gestures_allowed()) {
+        camera_gesture_reset();
+        return;
+    }
     if (!camera_gesture_take(&gesture)) {
         return;
     }
     struct Camera *cam = get_local_active_camera();
     if ((gesture.pan_x != 0) || (gesture.pan_y != 0)) {
         // The renderer draws map units at zoom/65536 screen pixels (rotpers_parallel_3() in
-        // engine_render.c); in the isometric view the camera tilt also shortens ground distances
-        // towards the horizon. The camera moves against the content.
-        const int32_t zoom = scale_camera_zoom_to_screen(cam->zoom) / pixel_size;
+        // engine_render.c), the front view at an eighth of that zoom (draw_frontview_engine());
+        // in the isometric view the camera tilt also shortens ground distances towards the
+        // horizon. The camera moves against the content.
+        int32_t zoom = scale_camera_zoom_to_screen(cam->zoom) / pixel_size;
+        if (cam->view_mode == PVM_FrontView) {
+            zoom >>= 3;
+        }
         if (zoom > 0) {
             const float units_per_pixel = 65536.0f / zoom;
             float tilt = 1.0f;
