@@ -231,7 +231,7 @@ The game cursor jumps to the first finger that touches the screen.
 | Gesture | Mouse |
 |---|---|
 | Tap | left click |
-| Touch and move | left button held while moving (e.g. tag an area to dig) |
+| Touch and move | on the dungeon view: move the map, or after holding still tag an area (see [Camera](#camera)); elsewhere (menus, sliders, the side panel): left button held while moving |
 | Two fingers tap together | right click (at the first finger) |
 | Keep one finger on the target, tap anywhere with another finger | right click on the target; tap again for another right click (e.g. slap repeatedly) |
 | Keep one finger on the target and another finger down for a moment | right button held |
@@ -240,21 +240,31 @@ The game cursor jumps to the first finger that touches the screen.
 
 ### Camera
 
-In the dungeon view two fingers also move the camera:
+On the dungeon view (not on the side panel or a menu window):
 
-| Gesture | Camera |
+| Gesture | Action |
 |---|---|
-| Move two fingers together | move the map (it follows the fingers) |
+| Move one finger | move the map (it follows the finger); lifting it does not click |
+| Hold one finger still for a moment, then move it | left button held: tag an area to dig, or drag a room |
+| Move one finger while a room, trap or door is chosen, or while selling | left button held at once: size the room, place or sell along the way (the map does not move) |
 | Pinch / spread | zoom out / in |
 | Twist two fingers | rotate the view around the fingers |
 
-A two-finger touch is decided by the second finger: if it moves, the touch
-moves the camera and presses no buttons until all fingers lift; if it lifts
-first, it is a right click; if it stays still, the right button is held (after
+A finger that starts moving at once moves the map; one that stays still for
+about 0.3 s presses the left button there (the tile under it is tagged) and
+then drags with it. Two fingers do not move the map. A two-finger touch does one thing until the
+fingers lift: the first few millimetres of pinching or twisting decide
+whether it zooms or rotates, so zooming never turns the view. During a pinch or twist the
+cursor sits between the fingers, and the view zooms and turns around that
+point. A second finger that comes down while one finger moves the map can zoom or
+rotate; it never clicks.
+
+The other two-finger touches stay as above: both fingers tap for a right
+click, and if the second finger stays still the right button is held (after
 about 0.3 s, or as soon as the first finger moves). The first finger presses
-the left button only when it lifts or moves, so a second finger can still
-turn the touch into a right click or a camera gesture. A mouse, a trackpad
-or an Apple Pencil keep working as usual.
+the left button only when it lifts, so a second finger can still turn the
+touch into a right click or a two-finger gesture. A mouse, a trackpad or an
+Apple Pencil keep working as usual.
 
 In the simulator, ⌥-drag pinches and twists, ⌥⇧-drag moves two fingers
 together.
@@ -263,7 +273,7 @@ together.
 
 | To | Do |
 |---|---|
-| Dig | tap a rock tile, or touch and drag over several (tags them) |
+| Dig | tap a rock tile, or hold a finger on one and then drag over several (tags them) |
 | Undo a dig tag | tap the tagged tile again |
 | Pick up a creature or gold | tap it (the Hand takes it) |
 | Drop what the Hand holds | right click: tap with two fingers, or keep one finger on the spot and tap with another |
@@ -271,6 +281,7 @@ together.
 | Build a room, cast a spell, place a trap or door | choose it in the side panel, then tap (or drag for rooms) in the dungeon |
 | Stop building / casting | tap the chosen button in the side panel again, or right click |
 | Go to the next room / trap / door of a kind | double tap its button in the side panel |
+| Battle window: go to a creature / pick it up | tap it / tap it again quickly (with a spell chosen, a tap casts it on the creature) |
 | Possess a creature | choose the **Possess** spell in the side panel, then tap the creature |
 | Open a map (e.g. the overview) | the map buttons at the top of the side panel |
 | Game menu (options, save, load) | the menu button at the top of the side panel; a tap outside the window closes it |
@@ -309,6 +320,7 @@ used together with looking around. The pointer is not shown.
 | Screen | Touch |
 |---|---|
 | Menus | tap the buttons; scroll lists with their arrows |
+| Message window (events, objectives) | drag a finger over the text to scroll it |
 | Campaign map | drag a finger to scroll the map; tap a flag to choose the level (a drag never starts one); the **Back** button in the top right corner goes back to the campaign list. The pointer is hidden. |
 | Level description and other screens with a continue button | tap |
 | Torture screen | tap to torture; the **Finish Level** button leaves it |
@@ -323,6 +335,7 @@ used together with looking around. The pointer is not shown.
 | **Exit** | top right | while possessing a creature | right mouse button |
 | **Ascend** / **Descend** | right edge | while possessing a flying creature | the ascend / descend keys |
 | **Back** | top right | on the campaign map | Esc |
+| **Heart** / **Pause** | side panel, below the room and spell buttons | while playing a level | H / P |
 
 What the buttons do in the game, and which actions still need a keyboard,
 is listed in [Mouse actions](mouse-actions.md).

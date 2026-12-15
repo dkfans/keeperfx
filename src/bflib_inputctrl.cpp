@@ -48,6 +48,7 @@
 #include "gui_touch_buttons.h"
 #include "gui_frontmenu.h"
 #include "frontend.h" // status_panel_width
+#include "player_data.h"
 #include "post_inc.h"
 
 using namespace std;
@@ -452,7 +453,7 @@ static void touch_apply_actions(const kfx::TouchMouseActions &actions)
             break;
         }
     }
-    // Two fingers moving: pan, pinch and twist move the dungeon camera.
+    // Finger gestures on the dungeon view: pan, pinch and twist move the camera.
     const kfx::TouchCameraDelta &cam = actions.camera;
     if (cam.active && camera_gestures_allowed())
     {
@@ -846,7 +847,22 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
     {
     case SDL_EVENT_FINGER_DOWN:
     {
-        kfx::TouchMouseActions actions = touchMouse.FingerDown(finger->fingerID, x, y, SDL_GetTicks());
+        // On the dungeon view (not on the side panel or a menu) one finger
+        // moves the camera and two fingers moving together tag an area.
+        // With a room, trap or door chosen, or in sell mode, a one-finger
+        // drag acts like the held left button instead.
+        bool camera_touch = false;
+        bool drag_left = false;
+        if (!touchMouse.HasAnyFinger() && camera_gestures_allowed())
+        {
+            long sx = 0, sy = 0;
+            touch_window_to_screen(x, y, &sx, &sy);
+            camera_touch = !(local_state.show_gui && (sx < status_panel_width)) && (point_is_over_gui_menu(sx, sy) < 0);
+            const PlayerState work_state = get_user_state_prediction(get_my_user())->work_state;
+            drag_left = (work_state == PSt_BuildRoom) || (work_state == PSt_PlaceTrap) ||
+                (work_state == PSt_PlaceDoor) || (work_state == PSt_Sell);
+        }
+        kfx::TouchMouseActions actions = touchMouse.FingerDown(finger->fingerID, x, y, SDL_GetTicks(), camera_touch, drag_left);
         if (touchMouse.IsPrimary(finger->fingerID))
         {
             // A new primary finger: the cursor jumps to it.

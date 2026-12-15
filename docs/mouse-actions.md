@@ -83,8 +83,10 @@ RMB cancels any selected tool or power and gives the Hand back.
 
 The mouse wheel scrolls and zooms; with the *query* modifier key it switches
 the tabs of the creature information panel.
-On a Mac trackpad and on touch screens, two fingers move, zoom and rotate the
-dungeon view (see [macOS](macos.md#5-run) and [iPad](ipados.md#touch)).
+On a Mac trackpad two fingers move, zoom and rotate the dungeon view (see
+[macOS](macos.md#5-run)); on touch screens one finger moves it (hold the finger
+still first to tag instead) and two fingers zoom and rotate it (see
+[iPad](ipados.md#camera)).
 
 ## Actions that need a keyboard
 

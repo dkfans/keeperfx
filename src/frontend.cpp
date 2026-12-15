@@ -49,6 +49,7 @@
 #include "scrcapt.h"
 #include "gui_draw.h"
 #include "kjm_input.h"
+#include "gui_touch_buttons.h"
 #include "vidmode.h"
 #include "front_simple.h"
 #include "front_input.h"
@@ -1563,6 +1564,31 @@ void draw_scrolling_button_string(struct GuiButton *gbtn, const char *text)
   RendererSetDrawFlags(flg_mem);
 }
 
+/** Touch screens: a finger dragged over the text scrolls it (the cursor follows the finger). */
+static void touch_drag_scroll_text(struct GuiButton *gbtn, struct TextScrollWindow *scrollwnd)
+{
+    static long last_y = 0;
+    static TbBool dragging = false;
+    const TbBool started_here = (left_button_held_x >= gbtn->scr_pos_x) && (left_button_held_x < gbtn->scr_pos_x + gbtn->width)
+        && (left_button_held_y >= gbtn->scr_pos_y) && (left_button_held_y < gbtn->scr_pos_y + gbtn->height);
+    if (!touch_buttons_wanted || !lbDisplay.MLeftButton || !started_here)
+    {
+        dragging = false;
+        return;
+    }
+    const long mouse_y = GetMouseY();
+    if (dragging && (scrollwnd->text_height > scrollwnd->window_height))
+    {
+        scrollwnd->start_y += mouse_y - last_y;
+        if (scrollwnd->start_y < scrollwnd->window_height - scrollwnd->text_height)
+            scrollwnd->start_y = scrollwnd->window_height - scrollwnd->text_height;
+        if (scrollwnd->start_y > 0)
+            scrollwnd->start_y = 0;
+    }
+    dragging = true;
+    last_y = mouse_y;
+}
+
 void gui_area_scroll_window(struct GuiButton *gbtn)
 {
     struct TextScrollWindow *scrollwnd;
@@ -1574,6 +1600,7 @@ void gui_area_scroll_window(struct GuiButton *gbtn)
         ERRORLOG("Button doesn't point to a TextScrollWindow data item");
         return;
     }
+    touch_drag_scroll_text(gbtn, scrollwnd);
     draw_scrolling_button_string(gbtn, scrollwnd->text);
 }
 

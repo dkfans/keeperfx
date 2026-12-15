@@ -88,21 +88,30 @@ public:
     explicit TouchMouse(float move_threshold = 10.0f, uint64_t hold_ms = 300)
         : m_threshold(move_threshold), m_hold_ms(hold_ms) {}
 
-    TouchMouseActions FingerDown(uint64_t id, float x, float y, uint64_t now_ms = 0);
+    /** camera_touch: the first finger of a touch is on the dungeon view, where
+     *  moving one finger moves the camera and a finger held still for
+     *  hold_ms drags with the left button (tag an area); otherwise a
+     *  one-finger drag is a left drag (menus, sliders). drag_presses_left:
+     *  on a camera touch, a one-finger drag is a left drag at once instead
+     *  of moving the camera (e.g. while a room is chosen, to size it).
+     *  Both are ignored for the other fingers. */
+    TouchMouseActions FingerDown(uint64_t id, float x, float y, uint64_t now_ms = 0, bool camera_touch = false,
+        bool drag_presses_left = false);
     TouchMouseActions FingerMove(uint64_t id, float x, float y);
     TouchMouseActions FingerUp(uint64_t id);
     /** All fingers are gone (e.g. the system took over the touches). */
     TouchMouseActions Cancel();
-    /** Call regularly (each frame): turns a still two-finger touch into a held right button. */
+    /** Call regularly (each frame): turns a still two-finger touch into a held
+     *  right button and a still finger on a camera touch into a left drag. */
     TouchMouseActions Update(uint64_t now_ms);
 
     /** True while cursor motion from the primary finger must be held back. */
-    bool HoldsMotion() const { return m_state == State::Pending || m_state == State::TwoPending || m_state == State::Camera; }
+    bool HoldsMotion() const { return m_state == State::Pending || m_state == State::TwoPending || m_state == State::Camera || m_state == State::Pan; }
     /** True if the finger is the primary one (moves the cursor). */
     bool IsPrimary(uint64_t id) const { return m_has_primary && id == m_primary; }
     bool LeftPressed() const { return m_state == State::Left; }
     bool RightPressed() const { return m_state == State::Right; }
-    bool CameraActive() const { return m_state == State::Camera; }
+    bool CameraActive() const { return m_state == State::Camera || m_state == State::Pan; }
     /** True while any finger is on the screen. */
     bool HasAnyFinger() const { return m_has_primary || m_num_others > 0; }
 
@@ -114,10 +123,13 @@ private:
         TwoPending, // primary + second finger: click, right drag/hold or camera?
         Right,      // right button held until the other fingers lift
         Camera,     // camera gesture until all fingers lift
+        Pan,        // camera touch: one finger moves the camera
         Pointing,   // primary down after a right click, no button
         Done,       // gesture finished, waiting for the remaining fingers to lift
     };
     static constexpr int MaxOthers = 10;
+    /** What a two-finger camera gesture does; camera touches choose one at the start. */
+    enum class CameraMode : uint8_t { Any, None, Zoom, Rotate };
 
     struct Finger {
         float start_x = 0.0f, start_y = 0.0f; // where the current decision started
@@ -132,6 +144,8 @@ private:
     int FindOther(uint64_t id) const;
     bool Moved(const Finger &f, float limit) const;
     void CameraDelta(TouchCameraDelta &out);
+    /** Two fingers on a camera touch moved: zoom or rotate (or not yet known)? */
+    void ChooseTwoFingerGesture(TouchMouseActions &out);
 
     float m_threshold;
     uint64_t m_hold_ms;
@@ -142,8 +156,13 @@ private:
     Finger m_second;         // the finger that started the two-finger touch
     bool m_has_second = false;
     uint64_t m_two_since = 0;
+    uint64_t m_down_since = 0;    // when the primary went down
     float m_rotate_pending = 0.0f;
     bool m_rotating = false;
+    bool m_camera_touch = false;  // see FingerDown()
+    bool m_drag_left = false;     // see FingerDown()
+    bool m_no_buttons = false;    // the two-finger touch started during a one-finger pan
+    CameraMode m_cam_mode = CameraMode::Any;
     uint64_t m_others[MaxOthers];
     int m_num_others = 0;
 };

@@ -27,6 +27,8 @@
 #include "custom_sprites.h"
 #include "gui_draw.h"
 #include "sprites.h"
+#include "config_settings.h"
+#include "front_input.h"
 #include "kfx/renderer/RendererManager.h"
 #include "post_inc.h"
 
@@ -130,6 +132,122 @@ void draw_touch_key_button(const char *label, TbKeyCode key, TbKeyMods mods,
     const struct TbSpriteSheet *font, TbBool in_game)
 {
     draw_touch_key_button_at(TBP_TopRight, label, key, mods, font, in_game);
+}
+
+/** Remembers a key button drawn by other code, for touch_key_button_at(). */
+static void touch_key_button_drawn(enum TouchButtonPlace place, long x, long y, long width, long height,
+    TbKeyCode key, TbKeyMods mods)
+{
+    struct TouchKeyButton *btn = &touch_key_buttons[place];
+    btn->drawn = true;
+    btn->drawn_at = LbTimerClock();
+    btn->x = x;
+    btn->y = y;
+    btn->width = width;
+    btn->height = height;
+    btn->key = key;
+    btn->mods = mods;
+}
+
+/** Draws a filled heart of the given width centred on cx,cy, row by row. */
+static void draw_touch_heart(long cx, long cy, long size, TbPixel colour)
+{
+    if (size < 4)
+        return;
+    // (x^2 + y^2 - 1)^3 - x^2 y^3 <= 0, for x in [-1.2, 1.2], y in [-1, 1.25].
+    const long rows = size;
+    for (long r = 0; r < rows; r++)
+    {
+        const float y = 1.25f - 2.4f * (float)r / (float)rows;
+        long left = 0;
+        long right = -1;
+        for (long c = 0; c < size; c++)
+        {
+            const float x = -1.2f + 2.4f * (float)c / (float)size;
+            const float a = x * x + y * y - 1.0f;
+            if (a * a * a - x * x * y * y * y <= 0.0f)
+            {
+                if (right < left)
+                    left = c;
+                right = c;
+            }
+        }
+        if (right >= left)
+            LbDrawBox(cx - size / 2 + left, cy - rows / 2 + r, right - left + 1, 1, colour);
+    }
+}
+
+/** One side panel button: an empty panel cell with an icon, pressed while held. */
+static void draw_touch_panel_button(enum TouchButtonPlace place, long x, long y, int units_per_px,
+    const struct GameKey *gkey, TbBool heart)
+{
+    const struct TbSprite *cell = get_panel_sprite(GPS_rpanel_frame_portrt_empty);
+    if ((cell == NULL) || (cell->SWidth == 0))
+        return;
+    const long w = cell->SWidth * units_per_px / 16;
+    const long h = cell->SHeight * units_per_px / 16;
+    const TbBool held = (touch_key_button_held == gkey->code);
+    LbSpriteDrawResized(x, y, units_per_px, cell);
+    // Pressed: the icon sinks a little, as the panel's buttons do.
+    const long sink = held ? (2 * units_per_px / 16) : 0;
+    if (heart)
+    {
+        // A heart in the red of the panel's icons, with a dark shadow.
+        const TbPixel red = LbPaletteFindColour(RendererGetActivePalette(), 56, 8, 4);
+        const TbPixel shade = LbPaletteFindColour(RendererGetActivePalette(), 20, 4, 2);
+        const long size = w * 5 / 8;
+        const long sh = units_per_px / 16 + 1;
+        draw_touch_heart(x + w / 2 + sink + sh, y + h / 2 + sink + sh, size, shade);
+        draw_touch_heart(x + w / 2 + sink, y + h / 2 + sink, size, red);
+    } else
+    {
+        // Two bars in the gold of the panel's icons.
+        const TbPixel gold = LbPaletteFindColour(RendererGetActivePalette(), 60, 44, 8);
+        const TbPixel shade = LbPaletteFindColour(RendererGetActivePalette(), 20, 10, 2);
+        const long bar_w = w / 6;
+        const long bar_h = h / 2;
+        const long gap = w / 8;
+        const long bx = x + (w - 2 * bar_w - gap) / 2 + sink;
+        const long by = y + (h - bar_h) / 2 + sink;
+        const long sh = units_per_px / 16 + 1;
+        LbDrawBox(bx + sh, by + sh, bar_w, bar_h, shade);
+        LbDrawBox(bx + bar_w + gap + sh, by + sh, bar_w, bar_h, shade);
+        LbDrawBox(bx, by, bar_w, bar_h, gold);
+        LbDrawBox(bx + bar_w + gap, by, bar_w, bar_h, gold);
+    }
+    touch_key_button_drawn(place, x, y, w, h, gkey->code, gkey->mods);
+}
+
+void draw_touch_panel_buttons(long x, long y, long width, long height, int units_per_px)
+{
+    if (!touch_buttons_wanted)
+        return;
+    const struct TbSprite *cell = get_panel_sprite(GPS_rpanel_frame_portrt_empty);
+    if ((cell == NULL) || (cell->SHeight == 0))
+        return;
+    // Smaller than the panel's own cells, and in the upper part of the area:
+    // on some screens only the top of it is visible.
+    units_per_px = units_per_px * 2 / 3;
+    if (units_per_px < 1)
+        return;
+    long w = cell->SWidth * units_per_px / 16;
+    long h = cell->SHeight * units_per_px / 16;
+    if (h > height * 3 / 4)
+    {
+        units_per_px = units_per_px * (height * 3 / 4) / h;
+        if (units_per_px < 1)
+            return;
+        w = cell->SWidth * units_per_px / 16;
+        h = cell->SHeight * units_per_px / 16;
+    }
+    const long gap = w / 2;
+    const long bx = x + (width - 2 * w - gap) / 2;
+    const long by = y + (height - h) / 2;
+    unsigned short flags = RendererGetDrawFlags();
+    RendererSetDrawFlags(0);
+    draw_touch_panel_button(TBP_PanelHeart, bx, by, units_per_px, &settings.kbkeys[Gkey_ZoomRoomHeart], true);
+    draw_touch_panel_button(TBP_PanelPause, bx + w + gap, by, units_per_px, &settings.kbkeys[Gkey_TogglePause], false);
+    RendererSetDrawFlags(flags);
 }
 
 /** The in-game stone texture, loaded for screens which do not load it. */

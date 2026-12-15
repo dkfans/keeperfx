@@ -36,6 +36,8 @@ enum TouchButtonPlace {
     TBP_TopRight = 0,
     TBP_RightUpper, /**< right edge, just above the middle */
     TBP_RightLower, /**< right edge, just below the middle */
+    TBP_PanelHeart, /**< side panel, below its buttons: go to the dungeon heart */
+    TBP_PanelPause, /**< side panel, below its buttons: pause */
     TBP_Count,
 };
 
@@ -79,6 +81,15 @@ void draw_touch_key_button_framed(const char *label, TbKeyCode key, TbKeyMods mo
 /** Draws a key button in the top right corner, see draw_touch_key_button_at(). */
 void draw_touch_key_button(const char *label, TbKeyCode key, TbKeyMods mods,
     const struct TbSpriteSheet *font, TbBool in_game);
+
+/**
+ * Draws the side panel's touch buttons (go to the dungeon heart, pause) in
+ * the empty area below the panel's buttons, looking like the panel's own
+ * buttons. They press the keys bound to those actions.
+ * @param x, y, width, height The empty area, in screen pixels.
+ * @param units_per_px The side panel's scale.
+ */
+void draw_touch_panel_buttons(long x, long y, long width, long height, int units_per_px);
 
 /**
  * Returns the key of the button drawn at a mouse position, if any.

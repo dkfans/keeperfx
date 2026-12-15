@@ -2735,6 +2735,14 @@ void draw_whole_status_panel(void)
     if (RendererPhysicalHeight() - gmnu->height >= placefill_threshold)
     {
         draw_placefiller(0, gmnu->pos_y + gmnu->height, fs_units_per_px);
+        // Touch screens: go to the heart and pause, which need keys otherwise.
+        const long fill_y = gmnu->pos_y + gmnu->height;
+        // The upper half of the filler; screens that cut it show about that much.
+        long fill_h = RendererPhysicalHeight() - fill_y;
+        const struct TbSprite *fill = get_panel_sprite(GPS_rpanel_rpanel_extra);
+        if ((fill != NULL) && (fill->SHeight * fs_units_per_px / 32 < fill_h))
+            fill_h = fill->SHeight * fs_units_per_px / 32;
+        draw_touch_panel_buttons(gmnu->pos_x, fill_y, gmnu->width, fill_h, fs_units_per_px);
     }
 }
 

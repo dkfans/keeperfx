@@ -42,7 +42,8 @@ int TouchMouse::FindOther(uint64_t id) const
     return -1;
 }
 
-TouchMouseActions TouchMouse::FingerDown(uint64_t id, float x, float y, uint64_t now_ms)
+TouchMouseActions TouchMouse::FingerDown(uint64_t id, float x, float y, uint64_t now_ms, bool camera_touch,
+    bool drag_presses_left)
 {
     TouchMouseActions out;
     if (m_state == State::Idle && !HasAnyFinger())
@@ -51,6 +52,9 @@ TouchMouseActions TouchMouse::FingerDown(uint64_t id, float x, float y, uint64_t
         m_primary = id;
         m_main.Reset(x, y);
         m_has_second = false;
+        m_camera_touch = camera_touch;
+        m_drag_left = camera_touch && drag_presses_left;
+        m_down_since = now_ms;
         m_state = State::Pending;
         return out;
     }
@@ -61,13 +65,17 @@ TouchMouseActions TouchMouse::FingerDown(uint64_t id, float x, float y, uint64_t
     {
     case State::Pending:
     case State::Pointing:
-        // A two-finger touch starts; what it is gets decided by what happens next.
+    case State::Pan:
+        // A two-finger touch starts; what it is gets decided by what happens
+        // next. After a one-finger pan it can only move the camera further.
+        m_no_buttons = (m_state == State::Pan);
         m_main.Reset(m_main.x, m_main.y);
         m_second.Reset(x, y);
         m_has_second = true;
         m_two_since = now_ms;
         m_rotate_pending = 0.0f;
         m_rotating = false;
+        m_cam_mode = CameraMode::Any;
         m_state = State::TwoPending;
         break;
     case State::Left:
@@ -135,6 +143,82 @@ void TouchMouse::CameraDelta(TouchCameraDelta &out)
     m_main.cam_y = m_main.y;
     m_second.cam_x = m_second.x;
     m_second.cam_y = m_second.y;
+    // A camera touch does one thing per gesture.
+    switch (m_cam_mode)
+    {
+    case CameraMode::None:
+        out.active = false;
+        out.pan_x = out.pan_y = 0.0f;
+        out.scale = 1.0f;
+        out.rotate = 0.0f;
+        break;
+    case CameraMode::Zoom:
+        out.pan_x = out.pan_y = 0.0f;
+        out.rotate = 0.0f;
+        break;
+    case CameraMode::Rotate:
+        out.pan_x = out.pan_y = 0.0f;
+        out.scale = 1.0f;
+        break;
+    case CameraMode::Any:
+        break;
+    }
+}
+
+void TouchMouse::ChooseTwoFingerGesture(TouchMouseActions &out)
+{
+    // Compare how far the fingers went in each way since they came down:
+    // the centre moving (nothing), the distance changing (zoom) or the
+    // fingers turning around the centre (rotate, as the arc they travel).
+    const float old_cx = (m_main.start_x + m_second.start_x) * 0.5f;
+    const float old_cy = (m_main.start_y + m_second.start_y) * 0.5f;
+    const float new_cx = (m_main.x + m_second.x) * 0.5f;
+    const float new_cy = (m_main.y + m_second.y) * 0.5f;
+    const float old_dx = m_second.start_x - m_main.start_x;
+    const float old_dy = m_second.start_y - m_main.start_y;
+    const float new_dx = m_second.x - m_main.x;
+    const float new_dy = m_second.y - m_main.y;
+    const float old_dist = std::sqrt(old_dx * old_dx + old_dy * old_dy);
+    const float new_dist = std::sqrt(new_dx * new_dx + new_dy * new_dy);
+    const float move = std::sqrt((new_cx - old_cx) * (new_cx - old_cx) + (new_cy - old_cy) * (new_cy - old_cy));
+    const float spread = std::fabs(new_dist - old_dist);
+    float turn = 0.0f;
+    if (old_dist > 1.0f && new_dist > 1.0f)
+    {
+        float angle = std::atan2(new_dy, new_dx) - std::atan2(old_dy, old_dx);
+        if (angle > Pi)
+            angle -= 2.0f * Pi;
+        else if (angle < -Pi)
+            angle += 2.0f * Pi;
+        turn = std::fabs(angle) * old_dist * 0.5f;
+    }
+    m_state = State::Camera;
+    // Two fingers do not move the map (one finger does): while they only
+    // move together, wait until they pinch or twist far enough to tell.
+    if ((move >= spread && move >= turn) || (spread <= m_threshold && turn <= m_threshold))
+    {
+        m_cam_mode = CameraMode::None;
+        CameraDelta(out.camera);
+        return;
+    }
+    if (spread >= turn)
+    {
+        m_cam_mode = CameraMode::Zoom;
+    }
+    else
+    {
+        m_cam_mode = CameraMode::Rotate;
+        m_rotating = true; // no dead zone: rotating is all this gesture does
+    }
+    // The motion so far counts (the camera positions are still the start ones).
+    if (m_cam_mode == CameraMode::Zoom || m_cam_mode == CameraMode::Rotate)
+    {
+        m_main.cam_x = m_main.start_x;
+        m_main.cam_y = m_main.start_y;
+        m_second.cam_x = m_second.start_x;
+        m_second.cam_y = m_second.start_y;
+    }
+    CameraDelta(out.camera);
 }
 
 TouchMouseActions TouchMouse::FingerMove(uint64_t id, float x, float y)
@@ -154,16 +238,42 @@ TouchMouseActions TouchMouse::FingerMove(uint64_t id, float x, float y)
     case State::Pending:
         if (Moved(m_main, m_threshold))
         {
+            if (m_camera_touch && !m_drag_left)
+            {
+                // One finger on the dungeon view moves the camera.
+                m_state = State::Pan;
+                out.camera.active = true;
+                out.camera.pan_x = m_main.x - m_main.cam_x;
+                out.camera.pan_y = m_main.y - m_main.cam_y;
+                out.camera.center_x = m_main.x;
+                out.camera.center_y = m_main.y;
+                m_main.cam_x = m_main.x;
+                m_main.cam_y = m_main.y;
+                break;
+            }
             // Left drag from the point where the finger went down.
             out.Add(TouchMouseAction::LeftDown);
             out.Add(TouchMouseAction::ReleaseMotion);
             m_state = State::Left;
         }
         break;
+    case State::Pan:
+        if (f == &m_main)
+        {
+            out.camera.active = true;
+            out.camera.pan_x = m_main.x - m_main.cam_x;
+            out.camera.pan_y = m_main.y - m_main.cam_y;
+            out.camera.center_x = m_main.x;
+            out.camera.center_y = m_main.y;
+            m_main.cam_x = m_main.x;
+            m_main.cam_y = m_main.y;
+        }
+        break;
     case State::TwoPending:
-        // A right drag (only the primary moves) is decided in Update(), once
-        // the motion of both fingers from the same batch of events is known.
-        if (Moved(m_second, m_threshold))
+        // Camera touches and a right drag (only the primary moves) are
+        // decided in Update(), once the motion of both fingers from the same
+        // batch of events is known.
+        if (!m_camera_touch && Moved(m_second, m_threshold))
         {
             m_state = State::Camera;
             CameraDelta(out.camera);
@@ -171,7 +281,12 @@ TouchMouseActions TouchMouse::FingerMove(uint64_t id, float x, float y)
         break;
     case State::Camera:
         if (m_has_primary && m_has_second)
-            CameraDelta(out.camera);
+        {
+            if (m_cam_mode == CameraMode::None)
+                ChooseTwoFingerGesture(out);
+            else
+                CameraDelta(out.camera);
+        }
         break;
     default:
         break;
@@ -198,9 +313,15 @@ TouchMouseActions TouchMouse::FingerUp(uint64_t id)
             m_state = State::Idle;
             break;
         case State::Pointing:
+        case State::Pan:
             m_state = State::Idle;
             break;
         case State::TwoPending:
+            if (m_no_buttons)
+            {
+                m_state = State::Done;
+                break;
+            }
             // Two-finger tap: right click where the primary is.
             out.Add(TouchMouseAction::RightDown);
             out.Add(TouchMouseAction::RightUp);
@@ -228,7 +349,13 @@ TouchMouseActions TouchMouse::FingerUp(uint64_t id)
     switch (m_state)
     {
     case State::TwoPending:
-        if (was_second)
+        if (was_second && m_no_buttons)
+        {
+            m_state = State::Pan; // back to the one-finger pan
+            m_main.cam_x = m_main.x;
+            m_main.cam_y = m_main.y;
+        }
+        else if (was_second)
         {
             // Point and tap: right click at the primary, which stays and points.
             out.Add(TouchMouseAction::RightDown);
@@ -255,11 +382,27 @@ TouchMouseActions TouchMouse::FingerUp(uint64_t id)
 TouchMouseActions TouchMouse::Update(uint64_t now_ms)
 {
     TouchMouseActions out;
+    if (m_state == State::Pending && m_camera_touch && now_ms - m_down_since >= m_hold_ms)
+    {
+        // A finger held still on the dungeon view: drag with the left button
+        // from there (tag an area to dig, drag a room).
+        out.Add(TouchMouseAction::LeftDown);
+        out.Add(TouchMouseAction::ReleaseMotion);
+        m_state = State::Left;
+        return out;
+    }
     if (m_state != State::TwoPending)
         return out;
     // Right drag: the primary moved while the second finger only holds the
     // button. Or the second finger stays: the right button is held.
     const bool right_drag = Moved(m_main, 2.0f * m_threshold) && !Moved(m_second, 0.5f * m_threshold);
+    if (m_camera_touch && (!right_drag || m_no_buttons) && (Moved(m_main, m_threshold) || Moved(m_second, m_threshold)))
+    {
+        ChooseTwoFingerGesture(out);
+        return out;
+    }
+    if (m_no_buttons)
+        return out;
     if (right_drag || (now_ms - m_two_since >= m_hold_ms))
     {
         out.Add(TouchMouseAction::RightDown);
@@ -284,6 +427,7 @@ TouchMouseActions TouchMouse::Cancel()
     case State::Right:
         out.Add(TouchMouseAction::RightUp);
         break;
+    case State::Pan:
     case State::Camera:
     case State::Pointing:
     case State::Done:
