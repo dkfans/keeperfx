@@ -96,7 +96,9 @@ static void test_right_drag_when_only_primary_moves()
     EXPECT(t.FingerDown(1, 100, 100), "");
     EXPECT(t.FingerDown(2, 900, 700), "");
     EXPECT(t.FingerMove(1, 110, 100), ""); // not far enough yet
-    EXPECT(t.FingerMove(1, 300, 300), "RD M");
+    EXPECT(t.Update(0), "");
+    EXPECT(t.FingerMove(1, 300, 300), "");
+    EXPECT(t.Update(0), "RD M");
     EXPECT_TRUE(t.RightPressed() && !t.HoldsMotion());
     // A third finger changes nothing.
     EXPECT(t.FingerDown(3, 500, 500), "");
@@ -119,6 +121,22 @@ static void test_right_held_after_hold_time()
 }
 
 static bool near(float a, float b, float eps) { return a - b < eps && b - a < eps; }
+
+static void test_two_finger_pan_primary_event_first()
+{
+    // Both fingers move in the same batch of events; the primary's motion
+    // arrives first. That is a pan, not a right drag.
+    TouchMouse t(10.0f);
+    EXPECT(t.FingerDown(1, 100, 100), "");
+    EXPECT(t.FingerDown(2, 300, 100), "");
+    EXPECT(t.FingerMove(1, 100, 130), "");
+    TouchMouseActions a = t.FingerMove(2, 300, 130);
+    EXPECT(a, "");
+    EXPECT_TRUE(t.CameraActive() && a.camera.active);
+    EXPECT(t.Update(0), "");
+    EXPECT(t.FingerUp(1), "");
+    EXPECT(t.FingerUp(2), "");
+}
 
 static void test_two_finger_pan()
 {
@@ -185,7 +203,8 @@ static void test_cancel_releases_buttons()
     EXPECT(t.Cancel(), "M");
     EXPECT(t.FingerDown(1, 100, 100), "");
     EXPECT(t.FingerDown(2, 100, 100), "");
-    EXPECT(t.FingerMove(1, 300, 300), "RD M");
+    EXPECT(t.FingerMove(1, 300, 300), "");
+    EXPECT(t.Update(0), "RD M");
     EXPECT(t.Cancel(), "RU");
     // Late events for cancelled fingers are ignored.
     EXPECT(t.FingerUp(1), "");
@@ -215,6 +234,7 @@ int main()
     test_right_drag_when_only_primary_moves();
     test_right_held_after_hold_time();
     test_two_finger_pan();
+    test_two_finger_pan_primary_event_first();
     test_pinch_and_twist();
     test_second_finger_during_left_drag();
     test_cancel_releases_buttons();

@@ -310,10 +310,49 @@ static bool touchRightUpPending = false;
 
 /* A finger on an on-screen key button holds its key instead of a mouse button. */
 static bool touchKeyHeld = false;
-static bool touchKeyUpPending = false;
 static SDL_FingerID touchKeyFinger = 0;
 static TbKeyCode touchKey = KC_UNASSIGNED;
 static TbKeyMods touchKeyMods = KMod_NONE;
+static Uint64 touchKeyDownTime = 0;
+
+/* Key releases of buttons that were let go. Like a tap, a quick press lasts
+ * until the game has read it (it clears lbKeyOn[]) or, for keys that are
+ * only polled, at least TouchKeyMinHoldMs; screens that do not read input
+ * every poll (e.g. while the frontend draws) still see the press. */
+#define TOUCH_KEY_UPS_MAX 4
+static const Uint64 TouchKeyMinHoldMs = 100;
+struct TouchKeyUp {
+    TbKeyCode key;
+    Uint64 down_time;
+};
+static struct TouchKeyUp touchKeyUps[TOUCH_KEY_UPS_MAX];
+static int touchKeyUpCount = 0;
+
+static void touch_key_up_queue(TbKeyCode key, Uint64 down_time)
+{
+    if (touchKeyUpCount >= TOUCH_KEY_UPS_MAX)
+    {
+        // Full: release the oldest now.
+        keyboardControl(KActn_KEYUP, touchKeyUps[0].key, KMod_NONE, 0);
+        memmove(&touchKeyUps[0], &touchKeyUps[1], sizeof(touchKeyUps[0]) * (TOUCH_KEY_UPS_MAX - 1));
+        touchKeyUpCount--;
+    }
+    touchKeyUps[touchKeyUpCount].key = key;
+    touchKeyUps[touchKeyUpCount].down_time = down_time;
+    touchKeyUpCount++;
+}
+
+/** A new press of a key that still waits for its release keeps it down. */
+static void touch_key_up_forget(TbKeyCode key)
+{
+    int n = 0;
+    for (int i = 0; i < touchKeyUpCount; i++)
+    {
+        if (touchKeyUps[i].key != key)
+            touchKeyUps[n++] = touchKeyUps[i];
+    }
+    touchKeyUpCount = n;
+}
 
 /** Set when a pending left release belongs to a tap whose cursor the game may have moved. */
 static bool touchLeftUpAtFinger = false;
@@ -322,15 +361,17 @@ static void touch_move_cursor(float wx, float wy);
 static void touch_release_pending_buttons(void)
 {
     struct TbPoint delta = {0, 0};
-    if (touchKeyUpPending)
+    const Uint64 now = SDL_GetTicks();
+    int n = 0;
+    for (int i = 0; i < touchKeyUpCount; i++)
     {
-        // Like a tap, a quick press on a key button lasts at least one frame.
-        touchKeyUpPending = false;
-        if (touchKey == KC_MOUSE2)
-            touchRightUpPending = true; // released below once the press was read
+        const struct TouchKeyUp *up = &touchKeyUps[i];
+        if ((lbKeyOn[up->key] == 0) || (now - up->down_time >= TouchKeyMinHoldMs))
+            keyboardControl(KActn_KEYUP, up->key, KMod_NONE, 0);
         else
-            keyboardControl(KActn_KEYUP, touchKey, KMod_NONE, 0);
+            touchKeyUps[n++] = *up;
     }
+    touchKeyUpCount = n;
     if (touchLeftUpPending && !lbDisplay.LeftButton)
     {
         touchLeftUpPending = false;
@@ -420,6 +461,11 @@ static void touch_apply_actions(const kfx::TouchMouseActions &actions)
         ws->GetCursorScale(&scale_x, &scale_y);
         int center_x = 0, center_y = 0;
         ws->WindowToGame(cam.center_x, cam.center_y, &center_x, &center_y);
+        // Zoom and rotation pivot on the map point under the cursor (the
+        // zoom packet and screen_to_map() use the renderer's cursor hit), so
+        // the cursor goes to the middle between the fingers.
+        if ((cam.scale != 1.0f) || (cam.rotate != 0.0f))
+            touch_move_cursor(cam.center_x, cam.center_y);
         camera_gesture_add_pan(cam.pan_x * scale_x, cam.pan_y * scale_y);
         if (cam.scale != 1.0f)
             camera_gesture_add_zoom(cam.scale, center_x, center_y);
@@ -586,7 +632,7 @@ static bool touch_possession_finger(const SDL_TouchFingerEvent *finger, float x,
     {
         long sx = 0, sy = 0;
         touch_window_to_screen(x, y, &sx, &sy);
-        if ((sx < status_panel_width) || (point_is_over_gui_menu(sx, sy) >= 0))
+        if ((local_state.show_gui && (sx < status_panel_width)) || (point_is_over_gui_menu(sx, sy) >= 0))
             return false; // the side panel (creature abilities) and other menus
         TouchPossessionFinger &f = (x >= win_w * 0.5f) ? touchStick : touchLook;
         if (f.active)
@@ -750,7 +796,10 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
         {
             touchKeyHeld = false;
             touch_key_button_held = KC_UNASSIGNED;
-            touchKeyUpPending = true;
+            if (touchKey == KC_MOUSE2)
+                touchRightUpPending = true; // released once the press was read
+            else
+                touch_key_up_queue(touchKey, touchKeyDownTime);
         }
         return;
     }
@@ -762,7 +811,9 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
         SDL_StopTextInput(window);
         SDL_StartTextInput(window);
     }
-    if (finger->type == SDL_EVENT_FINGER_DOWN && !touchKeyHeld && (possession || !touchMouse.HasAnyFinger()))
+    // Not while a finger drags the campaign map: its release must reach the map.
+    if (finger->type == SDL_EVENT_FINGER_DOWN && !touchKeyHeld && !touchMapFinger.active &&
+        (possession || !touchMouse.HasAnyFinger()))
     {
         int game_x = 0, game_y = 0;
         GetSDLWindowSystem()->WindowToGame(x, y, &game_x, &game_y);
@@ -770,8 +821,8 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
         {
             touchKeyHeld = true;
             touch_key_button_held = touchKey;
-            touchKeyUpPending = false;
             touchKeyFinger = finger->fingerID;
+            touchKeyDownTime = SDL_GetTicks();
             if (touchKey == KC_MOUSE2)
             {
                 // A button standing in for the right mouse button.
@@ -779,7 +830,10 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
                 touchRightUpPending = false;
                 mouseControl(MActn_RBUTTONDOWN, &delta);
             } else
+            {
+                touch_key_up_forget(touchKey);
                 keyboardControl(KActn_KEYDOWN, touchKey, touchKeyMods, 0);
+            }
             return;
         }
     }

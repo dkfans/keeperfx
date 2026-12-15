@@ -161,17 +161,12 @@ TouchMouseActions TouchMouse::FingerMove(uint64_t id, float x, float y)
         }
         break;
     case State::TwoPending:
+        // A right drag (only the primary moves) is decided in Update(), once
+        // the motion of both fingers from the same batch of events is known.
         if (Moved(m_second, m_threshold))
         {
             m_state = State::Camera;
             CameraDelta(out.camera);
-        }
-        else if (Moved(m_main, 2.0f * m_threshold) && !Moved(m_second, 0.5f * m_threshold))
-        {
-            // Right drag: the second finger only holds the button.
-            out.Add(TouchMouseAction::RightDown);
-            out.Add(TouchMouseAction::ReleaseMotion);
-            m_state = State::Right;
         }
         break;
     case State::Camera:
@@ -260,9 +255,13 @@ TouchMouseActions TouchMouse::FingerUp(uint64_t id)
 TouchMouseActions TouchMouse::Update(uint64_t now_ms)
 {
     TouchMouseActions out;
-    if (m_state == State::TwoPending && now_ms - m_two_since >= m_hold_ms)
+    if (m_state != State::TwoPending)
+        return out;
+    // Right drag: the primary moved while the second finger only holds the
+    // button. Or the second finger stays: the right button is held.
+    const bool right_drag = Moved(m_main, 2.0f * m_threshold) && !Moved(m_second, 0.5f * m_threshold);
+    if (right_drag || (now_ms - m_two_since >= m_hold_ms))
     {
-        // The second finger stays: the right button is held.
         out.Add(TouchMouseAction::RightDown);
         out.Add(TouchMouseAction::ReleaseMotion);
         m_state = State::Right;

@@ -32,6 +32,15 @@ option(KFX_WITH_FFMPEG      "Movie playback (FFmpeg); without it movies are skip
 option(KFX_WITH_CURL        "Online matchmaking (libcurl); LAN/direct IP play works without it" ${_kfx_desktop_default})
 option(KFX_WITH_PORTFORWARD "Automatic port forwarding (miniupnpc, libnatpmp)" ${_kfx_desktop_default})
 option(KFX_WITH_OPENGL      "Desktop OpenGL renderer; without it RENDERER=OPENGL falls back to software" ${_kfx_desktop_default})
+# Desktop builds always find and link these libraries; switching a feature off
+# is only wired up for the mobile builds (DependenciesMobile.cmake).
+if(NOT KFX_MOBILE)
+    foreach(_opt KFX_WITH_FFMPEG KFX_WITH_CURL KFX_WITH_PORTFORWARD KFX_WITH_OPENGL)
+        if(NOT ${_opt})
+            message(FATAL_ERROR "${_opt}=OFF is only supported for mobile builds so far")
+        endif()
+    endforeach()
+endif()
 if(NOT KFX_WITH_FFMPEG)
     add_compile_definitions(KFX_NO_FFMPEG)
 endif()

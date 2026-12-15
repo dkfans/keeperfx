@@ -2197,7 +2197,7 @@ static void get_packet_control_mouse_clicks(void)
     static TbBool left_was_held = false;
     const TbBool possessing = (get_local_view_type() == PVT_CreatureContrl);
     if (left_button_held && !left_was_held)
-        left_press_on_menu = possessing && ((left_button_clicked_x < status_panel_width) ||
+        left_press_on_menu = possessing && ((local_state.show_gui && (left_button_clicked_x < status_panel_width)) ||
             (point_is_over_gui_menu(left_button_clicked_x, left_button_clicked_y) >= 0));
     left_was_held = left_button_held;
     const TbBool skip_left = left_press_on_menu;
@@ -2877,7 +2877,7 @@ static void get_creature_control_nonaction_inputs(void)
     // there instead: that is not looking around, and the cursor must stay
     // put for the panel button to get its click.
     TbBool on_touch_menu = touch_buttons_wanted &&
-        ((x < status_panel_width) || (point_is_over_gui_menu(x, y) >= 0));
+        ((local_state.show_gui && (x < status_panel_width)) || (point_is_over_gui_menu(x, y) >= 0));
     if (((MyScreenWidth >> 1) != x) || ((MyScreenHeight >> 1) != y))
     {
         if (!cheat_menu_active && !a_menu_window_is_active() && !on_touch_menu)
@@ -3310,11 +3310,25 @@ short get_gui_inputs(short gameplay_on)
   update_busy_doing_gui_on_menu();
 
   // On touch screens a tap outside a menu window closes it, as the right button does.
+  // The whole touch belongs to closing it: its hold and release must not reach
+  // gameplay either (e.g. cast a chosen spell where the finger lifts).
+  static TbBool touch_dismissing_menu = false;
+  if (touch_dismissing_menu)
+  {
+      if (!left_button_held && !lbDisplay.MLeftButton)
+          touch_dismissing_menu = false;
+      left_button_clicked = 0;
+      left_button_held = 0;
+      left_button_released = 0;
+  }
   if (gameplay_on && touch_buttons_wanted && left_button_clicked && a_menu_window_is_active()
       && !game_is_busy_doing_gui_string_input()
       && (point_is_over_gui_menu(GetMouseX(), GetMouseY()) < 0))
   {
       left_button_clicked = 0;
+      left_button_held = 0;
+      left_button_released = 0;
+      touch_dismissing_menu = true;
       if (turn_off_all_window_menus())
           return true;
   }
