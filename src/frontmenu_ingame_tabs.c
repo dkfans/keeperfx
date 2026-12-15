@@ -1577,6 +1577,10 @@ unsigned short get_creature_pick_flags(TbBool pick_up)
     {
         pick_flags |= TPF_OrderedPick | TPF_ReverseOrder;
     }
+    if (pick_up && (lbKeyOn[KC_LALT] || lbKeyOn[KC_RALT]))
+    {
+        pick_flags |= TPF_FillHand;
+    }
     return pick_flags;
 }
 

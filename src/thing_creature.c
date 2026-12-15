@@ -5745,21 +5745,60 @@ struct Thing *pick_up_creature_of_model_and_gui_job(long crmodel, long job_idx, 
         return INVALID_THING;
     }
     struct Dungeon* dungeon = get_dungeon(plyr_idx);
+    // actn_par3/4 share space with camera coordinates, so the fill-hand request is packed into par2:
+    // bits 0-7 pick flags, bit 8 fill marker, bits 12-15 job_idx+1, bits 16-23 creature model.
+    long fill_par2 = 0;
+    if ((pick_flags & TPF_FillHand) != 0)
+        fill_par2 = (pick_flags & 0xFF) | 0x100 | (((job_idx + 1) & 0x0F) << 12) | ((crmodel & 0xFF) << 16);
     if (crmodel < game.conf.crtr_conf.model_count)
     {
         if ((job_idx == -1) || (((job_idx & 0x03) <= 2) && dungeon->guijob_all_creatrs_count[crmodel][job_idx & 0x03]))
         {
-            set_players_packet_action(get_player(plyr_idx), PckA_UsePwrHandPick, thing->index, 0, 0, 0);
+            set_players_packet_action(get_player(plyr_idx), PckA_UsePwrHandPick, thing->index, fill_par2, 0, 0);
         }
     } else
     if (crmodel == CREATURE_ANY)
     {
-        set_players_packet_action(get_player(plyr_idx), PckA_UsePwrHandPick, thing->index, 0, 0, 0);
+        set_players_packet_action(get_player(plyr_idx), PckA_UsePwrHandPick, thing->index, fill_par2, 0, 0);
     } else
     {
         ERRORLOG("Creature model %d out of range.",(int)crmodel);
     }
     return thing;
+}
+
+/**
+ * Picks up further creatures of given model and GUI job until the power hand is full
+ * or there are no more pickable matching creatures. Runs while processing packets,
+ * so it must not depend on local-only state.
+ */
+void fill_power_hand_with_creatures_of_model_and_gui_job(long crmodel, long job_idx, PlayerNumber plyr_idx, NetUserId user, unsigned char pick_flags)
+{
+    struct UserState* ustate = get_user_state(user);
+    if (user_state_invalid(ustate))
+        return;
+    if ((crmodel != CREATURE_ANY) && ((crmodel < 0) || (crmodel >= game.conf.crtr_conf.model_count)))
+        return;
+    if ((job_idx < -1) || (job_idx > 2))
+        return;
+    for (int guard = 0; guard < MAX_THINGS_IN_HAND; guard++)
+    {
+        if (power_hand_is_full(user))
+            break;
+        struct Thing* thing;
+        if ((pick_flags & TPF_OrderedPick) == 0)
+            thing = find_players_first_creature_of_breed_and_gui_job(crmodel, job_idx, plyr_idx, 1);
+        else if ((pick_flags & TPF_ReverseOrder) != 0)
+            thing = find_players_lowest_level_creature_of_breed_and_gui_job(crmodel, job_idx, plyr_idx, 1);
+        else
+            thing = find_players_highest_level_creature_of_breed_and_gui_job(crmodel, job_idx, plyr_idx, 1);
+        if (thing_is_invalid(thing))
+            break;
+        int before = ustate->num_things_in_hand;
+        magic_use_available_power_on_thing(plyr_idx, user, PwrK_HAND, 0, thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, PwMod_PickUpEvent);
+        if (ustate->num_things_in_hand <= before)
+            break;
+    }
 }
 
 /**

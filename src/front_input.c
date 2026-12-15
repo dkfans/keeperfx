@@ -3183,6 +3183,10 @@ void input(void)
         unset_packet_control(pckt, PCtr_SpecialMenuOpen);
 
     get_inputs();
+    if (lbKeyOn[KC_LALT] || lbKeyOn[KC_RALT])
+        pckt->control_flags |= PCtr_DropAllMod;
+    else
+        pckt->control_flags &= ~PCtr_DropAllMod;
     if ((game.mode_flags & MFlg_IsDemoMode) == 0 && !replay.load_enable) {
         update_local_view_prediction(pckt);
     }
