@@ -30,6 +30,7 @@
 #include "bflib_vidraw.h"
 #include "bflib_text.h"
 #include "bflib_string.h"
+#include "bflib_endian.h"
 
 //TODO: this breaks my convention - non-bflib call from bflib (used for asian fonts)
 #include "frontend.h"
@@ -1671,8 +1672,8 @@ static short load_unifont_file(struct AsianFont * dbcfont)
     for (unsigned int i = 0; i < UNIFONT_INDEX_COUNT; ++i)
     {
         unsigned int pos = i * UNIFONT_INDEX_SIZE;
-        widths[i] = (unsigned short)lword(&index_buf[pos]);
-        offsets[i] = (unsigned int)llong(&index_buf[pos + 2]);
+        widths[i] = read_le16(&index_buf[pos]);
+        offsets[i] = read_le32(&index_buf[pos + 2]);
         if (widths[i] != 0)
         {
             unsigned int row_bytes = (widths[i] + 7) >> 3;

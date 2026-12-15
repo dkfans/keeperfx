@@ -7,6 +7,7 @@
 
 #include "bflib_basics.h"
 #include "bflib_sndlib.h"
+#include "bflib_endian.h"
 #include "globals.h"
 #include "thing_data.h"
 #include "config_translation.h"

@@ -89,20 +89,6 @@ struct KeeperSprite {
   short frame_flags;
 };
 
-struct KeeperSpriteDisk {
-    uint32_t DataOffset;
-    unsigned char SWidth;
-    unsigned char SHeight;
-    unsigned char FrameWidth;
-    unsigned char FrameHeight;
-    unsigned char Rotable;
-    unsigned char FramesCount;
-    unsigned char FrameOffsW;
-    unsigned char FrameOffsH;
-    short offset_x;
-    short offset_y;
-};
-
 /******************************************************************************/
 //extern unsigned short creature_graphics[][22];
 extern struct KeeperSprite *creature_table;
