@@ -25,6 +25,7 @@
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
 #include "bflib_text.h"
+#include "bflib_endian.h"
 
 #include "front_simple.h"
 #include "config.h"
@@ -663,6 +664,18 @@ TbBool find_and_load_lof_files(void)
     return result;
 }
 
+static void read_column(struct Column *col, const uint8_t *p)
+{
+    col->use           = read_le16s(p + 0);
+    col->bitfields     = p[2];
+    col->solidmask     = read_le16(p + 3);
+    col->floor_texture = read_le16(p + 5);
+    col->orient        = p[7];
+
+    for (int n = 0; n < COLUMN_STACK_HEIGHT; n++)
+        col->cubes[n] = read_le16(p + 8 + n * 2);
+}
+
 TbBool load_column_file(LevelNumber lv_num)
 {
     int32_t fsize = 8;
@@ -671,7 +684,7 @@ TbBool load_column_file(LevelNumber lv_num)
       return false;
     clear_columns();
     unsigned long i = 0;
-    long total = llong(&buf[i]);
+    long total = read_le32(&buf[i]);
     i += 4;
     // Validate total amount of columns
     if ((total < 0) || (total > (fsize-8)/sizeof(struct Column)))
@@ -690,8 +703,8 @@ TbBool load_column_file(LevelNumber lv_num)
     for (long k = 0; k < total; k++)
     {
         struct Column* colmn = &game.columns_data[k];
-        memcpy(colmn, &buf[i], sizeof(struct Column));
-        //Update top cube in the column
+		read_column(colmn, &buf[i]);      
+		//Update top cube in the column
         unsigned short n = find_column_height(colmn);
         set_column_floor_filled_subtiles(colmn, n);
         i += sizeof(struct Column);
@@ -716,8 +729,8 @@ TbBool load_map_data_file(LevelNumber lv_num)
         for (x=0; x < (game.map_subtiles_x+1); x++)
         {
             mapblk = get_map_block_at(x,y);
-            mapblk->col_idx = -lword(&buf[i]);
-            i += 2;
+			mapblk->col_idx = -read_le16s(&buf[i]);   
+			i += 2;
         }
     }
     free(buf);
@@ -745,7 +758,7 @@ static TbBool load_thing_file(LevelNumber lv_num)
     if (buf == NULL)
       return false;
     unsigned long i = 0;
-    long total = lword(&buf[i]);
+    long total = read_le16(&buf[i]);
     i += 2;
     // Validate total amount of things
     if ((total < 0) || (total > (fsize-2)/sizeof(struct LegacyInitThing)))
@@ -764,14 +777,14 @@ static TbBool load_thing_file(LevelNumber lv_num)
         struct LegacyInitThing litng;
         struct InitThing itng;
         memcpy(&litng, &buf[i], sizeof(struct LegacyInitThing));
-        itng.mappos.x.val = litng.mappos.x.val;
-        itng.mappos.y.val = litng.mappos.y.val;
-        itng.mappos.z.val = litng.mappos.z.val;
+        itng.mappos.x.val = u16le(litng.mappos.x.val);
+        itng.mappos.y.val = u16le(litng.mappos.y.val);
+        itng.mappos.z.val = u16le(litng.mappos.z.val);
         itng.oclass = litng.oclass;
         itng.model  = litng.model;
         itng.owner  = litng.owner;
-        itng.range  = litng.range;
-        itng.index  = litng.index;
+        itng.range  = u16le(litng.range);
+        itng.index  = u16le(litng.index);
         memcpy(&itng.params, &litng.params, 8);
 
         thing_create_thing(&itng);
@@ -875,7 +888,7 @@ TbBool load_action_point_file(LevelNumber lv_num)
   if (buf == NULL)
     return false;
   unsigned long i = 0;
-  long total = llong(&buf[i]);
+  long total = read_le32(&buf[i]);
   i += 4;
   // Validate total amount of action points
   if ((total < 0) || (total > (fsize-4)/sizeof(struct LegacyInitActionPoint)))
@@ -894,10 +907,10 @@ TbBool load_action_point_file(LevelNumber lv_num)
       struct LegacyInitActionPoint legiapt;
       struct InitActionPoint iapt;
       memcpy(&legiapt, &buf[i], sizeof(struct LegacyInitActionPoint));
-      iapt.mappos.x.val = legiapt.mappos.x.val;
-      iapt.mappos.y.val = legiapt.mappos.y.val;
-      iapt.num          = legiapt.num;
-      iapt.range        = legiapt.range;
+      iapt.mappos.x.val = u16le(legiapt.mappos.x.val);
+      iapt.mappos.y.val = u16le(legiapt.mappos.y.val);
+      iapt.num          = u16le(legiapt.num);
+      iapt.range        = u16le(legiapt.range);
       if (actnpoint_create_actnpoint(&iapt) == INVALID_ACTION_POINT)
           ERRORLOG("Cannot allocate action point %ld during APT load", k);
     i += sizeof(struct LegacyInitActionPoint);
@@ -1206,7 +1219,7 @@ short load_map_slab_file(unsigned long lv_num)
         for (x = 0; x < game.map_tiles_x; x++)
         {
             slb = get_slabmap_block(x, y);
-            n = lword(&buf[i]);
+            n = read_le16(&buf[i]);
             if (n > game.conf.slab_conf.slab_types_count)
             {
                 WARNMSG("Found invalid Slab Type %d at Tile %ld,%ld, exceeds limit of %d", (int)n, x, y, game.conf.slab_conf.slab_types_count);
@@ -1252,7 +1265,7 @@ static TbBool load_static_light_file(unsigned long lv_num)
         return false;
     light_initialise();
     unsigned long i = 0;
-    long total = llong(&buf[i]);
+    long total = read_le32(&buf[i]);
     i += 4;
     // Validate total amount of lights
     if ((total < 0) || (total > (fsize-4)/sizeof(struct LegacyInitLight)))
@@ -1275,14 +1288,16 @@ static TbBool load_static_light_file(unsigned long lv_num)
         struct LegacyInitLight legilght;
         struct InitLight ilght;
         memcpy(&legilght, &buf[i], sizeof(struct LegacyInitLight));
-        ilght.attached_slb = legilght.attached_slb;
-        ilght.flags      = legilght.flags;
+
+
+        ilght.attached_slb = u16le(legilght.attached_slb);
+        ilght.flags        = legilght.flags;
         ilght.intensity    = legilght.intensity;
         ilght.is_dynamic   = legilght.is_dynamic;
-        ilght.radius       = legilght.radius;
-        ilght.mappos.x.val = legilght.mappos.x.val;
-        ilght.mappos.y.val = legilght.mappos.y.val;
-        ilght.mappos.z.val = legilght.mappos.z.val;
+        ilght.radius       = u16le(legilght.radius);
+        ilght.mappos.x.val = u16le(legilght.mappos.x.val);
+        ilght.mappos.y.val = u16le(legilght.mappos.y.val);
+        ilght.mappos.z.val = u16le(legilght.mappos.z.val);
 
         if (light_create_light(&ilght) == 0)
         {

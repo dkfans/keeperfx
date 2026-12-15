@@ -36,7 +36,7 @@ extern "C" {
 // Maximum disk path size OS can handle
 #if defined(_WIN32)
 #define OS_ABSPATH_SIZE  260 /* ANSI */
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 #define OS_ABSPATH_SIZE  4096
 #else
 // arbitrary fallback
@@ -174,26 +174,7 @@ int LbLogSetPrefixFmt(struct TbLog *log, const char *format, ...) __attribute__ 
 /******************************************************************************/
 typedef void (*TbNetworkCallbackFunc)(struct TbNetworkCallbackData *, void *);
 /******************************************************************************/
-unsigned long llong (unsigned char *p) __attribute__ ((nonnull(1)));
-unsigned long lword (unsigned char *p) __attribute__ ((nonnull(1)));
 
-/* swap byte order for u32 */
-static inline uint32_t u32swap(uint32_t v)
-{
-    return v >> 24 | (v >> 8 & 0xFF00) | (v << 8 & 0xFF0000) | v << 24;
-}
-
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-/** Converts between native and big-endian byte order. */
-static inline uint32_t u32be(uint32_t v) { return v; }
-/** Converts between native and little-endian byte order. */
-static inline uint32_t u32le(uint32_t v) { return u32swap(v); }
-#else
-/** Converts between native and big-endian byte order. */
-static inline uint32_t u32be(uint32_t v) { return u32swap(v); }
-/** Converts between native and little-endian byte order. */
-static inline uint32_t u32le(uint32_t v) { return v; }
-#endif
 
 long saturate_set_signed(long long val,unsigned short nbits);
 unsigned long saturate_set_unsigned(unsigned long long val,unsigned short nbits);

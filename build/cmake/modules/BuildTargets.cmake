@@ -8,11 +8,18 @@ list(FILTER KEEPERFX_SOURCES_C   EXCLUDE REGEX "/src/ftests/")
 list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/src/ftests/")
 
 # Desktop platform filtering (matches the hand Makefiles).
+# Each platform compiles exactly one Platform<Name>.cpp (see PlatformManager.cpp).
 if(WIN32)
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
-elseif(UNIX AND NOT APPLE)
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
+elseif(APPLE)
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
     list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformLinux\\.cpp$")
+else()
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformWindows\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/WindowCompositorWin\\.cpp$")
+    list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/PlatformMacOS\\.cpp$")
 endif()
 
 # Window icon
@@ -54,13 +61,11 @@ if(WIN32)
     endif()
 
     if(NOT MSVC)
-        # keeperfx.exe itself is statically linked against libgcc/libstdc++
-        # (see apply_keeperfx_link_flags), but vcpkg builds its own packages
-        # (openal-soft, fmt) with that toolchain's own default flags, which
-        # link them dynamically against libgcc_s_dw2-1.dll/libstdc++-6.dll/
-        # libwinpthread-1.dll. Those normally live alongside the compiler
-        # itself in a standard MinGW layout - copy them next to the exe so
-        # the game can actually launch (no install step needed for this).
+        # vcpkg builds link the exe and the vcpkg DLLs against the shared
+        # libgcc_s_dw2-1.dll/libstdc++-6.dll/libwinpthread-1.dll (see
+        # apply_keeperfx_link_flags). Those normally live alongside the compiler
+        # in a standard MinGW layout - copy them next to the exe so the game can
+        # launch (no install step needed for this).
         get_filename_component(_kfx_mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
         foreach(_t IN LISTS KFX_TARGETS)
             foreach(_dll libgcc_s_dw2-1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
