@@ -222,7 +222,9 @@ stand in for the mouse buttons, two-finger gestures move the camera, and
 on-screen buttons stand in for the few keys that are needed. A mouse, a
 trackpad, an Apple Pencil or a keyboard keep working as usual and can be
 mixed with touches; the on-screen buttons hide when a key is pressed or a
-mouse moves, and come back with the next touch.
+mouse moves, and come back with the next touch. Moving the cursor to a
+screen edge pans the camera only while a mouse or trackpad is used: after a
+touch the cursor stays where the finger left it.
 
 ### Fingers as mouse buttons
 

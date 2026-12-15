@@ -60,6 +60,11 @@ extern "C" {
 volatile int lbUserQuit = 0;
 
 unsigned char last_used_input_device = 0;
+#if KFX_TOUCH_MOUSE_BUTTONS
+TbBool mouse_edge_panning_allowed = false;
+#else
+TbBool mouse_edge_panning_allowed = true;
+#endif
 
 static TbBool isMouseActive = true;
 static TbBool isMouseActivated = false;
@@ -787,6 +792,7 @@ static void touch_finger_event(const SDL_TouchFingerEvent *finger)
     const bool primary = touchMouse.IsPrimary(finger->fingerID);
     last_used_input_device = ID_Keyboard_Mouse;
     touch_buttons_wanted = true;
+    mouse_edge_panning_allowed = false;
     const bool possession = touch_possession_controls_shown();
     if (touchKeyHeld && (finger->fingerID == touchKeyFinger || !possession))
     {
@@ -990,6 +996,7 @@ static void process_event(const SDL_Event *ev)
         if (ev->motion.which == SDL_TOUCH_MOUSEID)
             break;
         touch_buttons_wanted = false; // there is a mouse
+        mouse_edge_panning_allowed = true;
 #endif
         if (!isMouseActive)
         {

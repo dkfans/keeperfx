@@ -730,7 +730,8 @@ static TbBool cursor_entered_panning_edge(void)
 {
     static TbBool cursor_was_at_edge = false;
     TbBool cursor_at_edge = false;
-    if (get_local_view_type() == PVT_DungeonTop && IsMouseInsideWindow() && !is_feature_on(Ft_DisableCursorCameraPanning)) {
+    if (get_local_view_type() == PVT_DungeonTop && IsMouseInsideWindow() && !is_feature_on(Ft_DisableCursorCameraPanning)
+        && mouse_edge_panning_allowed) {
         const int32_t edge_scrolling_border = max(4, scale_fixed_DK_value(4));
         const int32_t mouse_x = GetMouseX();
         const int32_t mouse_y = GetMouseY();
@@ -2334,7 +2335,7 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
     {
         return; // don't pan the camera if the mouse has left the window
     }
-    if (is_feature_on(Ft_DisableCursorCameraPanning) == false) {
+    if ((is_feature_on(Ft_DisableCursorCameraPanning) == false) && mouse_edge_panning_allowed) {
         int32_t mx = my_mouse_x;
         int32_t my = my_mouse_y;
         int32_t edge_scrolling_border = max(4, scale_fixed_DK_value(4));
