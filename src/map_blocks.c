@@ -145,6 +145,105 @@ void create_gold_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
 }
 
 /**
+ * Determines the target subtile for a digging shot based on its collision direction.
+ * Checks whether the target can be dug at a diagonal angle.
+ * @param thing shot or creature angle
+ * @param blocked_flags
+ * @param can_dig Output indicating whether the target can be dug.
+ * @return Encoded coordinates of the target subtile.
+ */
+SubtlCodedCoords get_dig_target_subtile(struct Thing* thing, uint32_t blocked_flags, TbBool* can_dig)
+{
+    MapSubtlCoord stl_x;
+    MapSubtlCoord stl_y;
+    unsigned short k;
+    switch (blocked_flags)
+    {
+    case SlbBloF_WalledX:
+    {
+        k = thing->move_angle_xy & 0xFC00;
+        if (k != 0)
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num;
+        }
+        else
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num;
+        }
+        *can_dig = true;
+        break;
+    }
+    case SlbBloF_WalledY:
+    {
+        k = thing->move_angle_xy & 0xFE00;
+        if ((k != ANGLE_NORTH) && (k != ANGLE_WEST))
+        {
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num + 1;
+        }
+        else
+        {
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num - 1;
+        }
+        *can_dig = true;
+        break;
+    }
+    case SlbBloF_WalledX | SlbBloF_WalledY:
+    case SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ:
+    {
+        k = (thing->move_angle_xy & DEGREES_315) | DEGREES_45;
+        switch (k)
+        {
+        case ANGLE_NORTHEAST:
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num - 1;
+            break;
+        }
+        case ANGLE_SOUTHEAST:
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num + 1;
+            break;
+        }
+        case ANGLE_SOUTHWEST:
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num + 1;
+            break;
+        }
+        case ANGLE_NORTHWEST:
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num - 1;
+            break;
+        }
+        default:
+        {
+            ERRORLOG("Tried to dig from subtile (%d, %d) diagonally, but angle was not diagonal: thing move angle was %d, and got a digging angle of %d.", thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing->move_angle_xy, k);
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num;
+            break;
+        }
+        }
+        *can_dig = subtile_is_diggable_at_diagonal_angle(thing, k, stl_x, stl_y);
+        break;
+    }
+    default:
+    {
+        stl_x = thing->mappos.x.stl.num;
+        stl_y = thing->mappos.y.stl.num;
+        *can_dig = true;
+        break;
+    }
+    }
+    return get_subtile_number(stl_x, stl_y);
+}
+
+/**
  * Creates dirt rubble effects when a gold block is destroyed.
  * Originally was create_rubble_for_dug_block().
  * @param stl_x

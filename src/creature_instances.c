@@ -643,8 +643,8 @@ CrInstance process_creature_ranged_buff_spell_casting(struct Thing* creatng)
 
 long instf_dig(struct Thing *creatng, int32_t *param)
 {
-    long stl_x;
-    long stl_y;
+    uint32_t stl_x;
+    uint32_t stl_y;
     long taskkind;
     long gold;
     SYNCDBG(16,"Starting");
@@ -663,6 +663,15 @@ long instf_dig(struct Thing *creatng, int32_t *param)
     if (slabmap_block_invalid(slb)) {
         return 0;
     }
+
+    struct Coord3d hitpos;
+    uint32_t blocked_flags = get_thing_blocked_flags_at(creatng, &hitpos);
+    TbBool can_dig;
+    SubtlCodedCoords result = get_dig_target_subtile(creatng, blocked_flags, &can_dig);
+    hitpos.x.stl.num = stl_num_decode_x(result);;
+    hitpos.y.stl.num = stl_num_decode_y(result);
+    hitpos.z = creatng->mappos.z;
+
     long dig_damage = calculate_damage_did_to_slab_with_single_hit(creatng, slb);
     if ((slb->health > dig_damage) || slab_kind_is_indestructible(slb->kind))
     {
@@ -671,14 +680,18 @@ long instf_dig(struct Thing *creatng, int32_t *param)
         struct ShotConfigStats* shotst = get_shot_model_stats(ShM_Dig);
         short sndsample_idx = shotst->dig.sndsample_idx;
         unsigned char sndsample_range = shotst->dig.sndsample_range;
-
+        EffectOrEffElModel hit_effect_model = shotst->dig.effect_model;
+        if (hit_effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+        {
+            hit_effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
+        }
         if (sndsample_idx == 0)
         {
-            sndsample_idx = tileset_dig[path_tileset_id_at_pos(creatng->mappos)].sndsample_idx;
-            sndsample_range = tileset_dig[path_tileset_id_at_pos(creatng->mappos)].sndsample_range;
+            sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
+            sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
         }
         thing_play_sample(creatng, sndsample_idx + SOUND_RANDOM(sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
-        create_effect(&creatng->mappos, shotst->dig.effect_model, creatng->owner);
+        create_used_effect_or_element(&creatng->mappos, hit_effect_model, creatng->owner,0);
         if (taskkind == SDDigTask_MineGold)
         {
             gold = calculate_gold_digged_out_of_slab_with_single_hit(dig_damage, slb);
