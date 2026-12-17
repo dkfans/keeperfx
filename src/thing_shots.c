@@ -473,6 +473,7 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
     HitPoints old_health = 0;
     struct SlabMap* slb;
     MapSubtlCoord hit_stl_x, hit_stl_y;
+    struct ShotHitConfig hit;
     if (digging)
     {
         SubtlCodedCoords hit_stl_num = process_dig_shot_hit_wall(shotng, blocked_flags, &old_health);
@@ -598,14 +599,28 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
             }
         } else
         {
-            const struct ShotHitConfig *hit = &shotst->hit_generic;
-            if (digging) {
+            hit = shotst->hit_generic;
+            if (digging)
+            {
                 slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
-                if ((old_health > slb->health) || (slb->kind == SlbT_GEMS)) {
-                    hit = &shotst->dig;
+                if ((old_health > slb->health) || (slb->kind == SlbT_GEMS))
+                {
+                    hit = shotst->dig;
+                    target_pos = shotng->mappos;
+                    target_pos.x.stl.num = hit_stl_x;
+                    target_pos.y.stl.num = hit_stl_y;
+                    if (hit.effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+                    {
+                        hit.effect_model = tileset_dig[path_tileset_id_at_pos(target_pos)].effect_model;
+                    }
+                    if (hit.sndsample_idx == 0)
+                    {
+                        hit.sndsample_idx = tileset_dig[path_tileset_id_at_pos(target_pos)].sndsample_idx;
+                        hit.sndsample_range = tileset_dig[path_tileset_id_at_pos(target_pos)].sndsample_range;
+                    }
                 }
             }
-            create_shot_hit_effect(shotng, hit);
+            create_shot_hit_effect(shotng, &hit);
             if (!shotst->hit_generic.withstand) {
                 destroy_shot = 1;
             }
@@ -637,8 +652,9 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
                 reveal_secret_door_to_player(doortng,shotng->owner);
             } else
             {
-                struct ShotHitConfig hit = shotst->hit_generic;
-                if (digging) {
+                hit = shotst->hit_generic;
+                if (digging) 
+                {
                     slb = get_slabmap_for_subtile(hit_stl_x, hit_stl_y);
                     if ((old_health > slb->health) || (slb->kind == SlbT_GEMS))
                     {
@@ -658,7 +674,6 @@ TbBool shot_hit_wall_at(struct Thing *shotng, struct Coord3d *pos)
                     }
                 }
                 create_shot_hit_effect(shotng, &hit);
-
                 if (!shotst->hit_generic.withstand) {
                     destroy_shot = 1;
                 }
