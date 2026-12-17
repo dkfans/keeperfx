@@ -49,6 +49,7 @@
 #include "scrcapt.h"
 #include "gui_draw.h"
 #include "kjm_input.h"
+#include "gui_touch_buttons.h"
 #include "vidmode.h"
 #include "front_simple.h"
 #include "front_input.h"
@@ -113,6 +114,15 @@ MenuID vid_change_query_menu = GMnu_CREATURE_QUERY1;
 TbBool right_click_tag_mode_toggle = false;
 unsigned char default_tag_mode = 1;
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+#define KFX_MOBILE_APP 1
+#else
+#define KFX_MOBILE_APP 0
+#endif
+
 struct GuiButtonInit frontend_main_menu_buttons[] = {
   { LbBtnT_NormalBtn,  BID_MENU_TITLE, 0, 0, NULL,               NULL,        NULL,                 0, 999,  26, 999,  26, 371, 46, frontend_draw_large_menu_button,  0, GUIStr_Empty,  0,       {1},            0, NULL },
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, frontend_start_new_game,NULL,frontend_over_button,     3, 999,  92, 999,  92, 371, 46, frontend_draw_campaign_menu_button,  0, GUIStr_Empty,  0,       {2},            0, frontend_campaign_menu_button_maintain },
@@ -122,7 +132,11 @@ struct GuiButtonInit frontend_main_menu_buttons[] = {
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, frontend_netservice_change_state,NULL, frontend_over_button,4,999,276,999,276,371, 46, frontend_draw_large_menu_button,  0, GUIStr_Empty,  0,       {4},            0, frontend_main_menu_netservice_maintain },
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, frontend_change_state,NULL, frontend_over_button,   27, 999, 322,   999, 322, 371, 46, frontend_draw_large_menu_button,  0, GUIStr_Empty,  0,      {97},            0, NULL },
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, frontend_ldcampaign_change_state,NULL, frontend_over_button,18,999,368,999,368,371,46, frontend_draw_large_menu_button,  0, GUIStr_Empty,  0,     {104},            0, frontend_main_menu_highscores_maintain },
+#if !KFX_MOBILE_APP
+  // Quit. Phone and tablet apps are not quit from inside (iOS and Android
+  // close them from the system app switcher).
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, frontend_change_state,NULL, frontend_over_button,      9, 999, 414, 999, 414, 371, 46, frontend_draw_large_menu_button,  0, GUIStr_Empty,  0,       {5},            0, NULL },
+#endif
   { LbBtnT_NormalBtn,  BID_DEFAULT, 0, 0, NULL,               NULL,        NULL,                 0, 0,   455, 0,   455, 371, 46, frontend_draw_product_version,    0, GUIStr_Empty,  0,       {0},            0, NULL },
   {-1,  BID_DEFAULT, 0, 0, NULL,               NULL,        NULL,                 0,   0,   0,   0,   0,   0,  0, NULL,                             0, GUIStr_Empty,  0,       {0},            0, NULL },
 };
@@ -1550,6 +1564,31 @@ void draw_scrolling_button_string(struct GuiButton *gbtn, const char *text)
   RendererSetDrawFlags(flg_mem);
 }
 
+/** Touch screens: a finger dragged over the text scrolls it (the cursor follows the finger). */
+static void touch_drag_scroll_text(struct GuiButton *gbtn, struct TextScrollWindow *scrollwnd)
+{
+    static long last_y = 0;
+    static TbBool dragging = false;
+    const TbBool started_here = (left_button_held_x >= gbtn->scr_pos_x) && (left_button_held_x < gbtn->scr_pos_x + gbtn->width)
+        && (left_button_held_y >= gbtn->scr_pos_y) && (left_button_held_y < gbtn->scr_pos_y + gbtn->height);
+    if (!touch_buttons_wanted || !lbDisplay.MLeftButton || !started_here)
+    {
+        dragging = false;
+        return;
+    }
+    const long mouse_y = GetMouseY();
+    if (dragging && (scrollwnd->text_height > scrollwnd->window_height))
+    {
+        scrollwnd->start_y += mouse_y - last_y;
+        if (scrollwnd->start_y < scrollwnd->window_height - scrollwnd->text_height)
+            scrollwnd->start_y = scrollwnd->window_height - scrollwnd->text_height;
+        if (scrollwnd->start_y > 0)
+            scrollwnd->start_y = 0;
+    }
+    dragging = true;
+    last_y = mouse_y;
+}
+
 void gui_area_scroll_window(struct GuiButton *gbtn)
 {
     struct TextScrollWindow *scrollwnd;
@@ -1561,6 +1600,7 @@ void gui_area_scroll_window(struct GuiButton *gbtn)
         ERRORLOG("Button doesn't point to a TextScrollWindow data item");
         return;
     }
+    touch_drag_scroll_text(gbtn, scrollwnd);
     draw_scrolling_button_string(gbtn, scrollwnd->text);
 }
 
@@ -3476,6 +3516,7 @@ void draw_debug_messages() {
  */
 short frontend_draw(void)
 {
+    lbMousePointerHidden = false;
     poll_inputs();
     short result;
     switch (frontend_menu_state)

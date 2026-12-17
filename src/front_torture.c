@@ -50,6 +50,8 @@
 #include "game_legacy.h"
 
 #include "keeperfx.hpp"
+#include "config_strings.h"
+#include "gui_touch_buttons.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -227,6 +229,11 @@ TbBool fronttorture_draw(void)
       spr = get_sprite(doors[i].sprites, 1);
     }
     LbSpriteDrawResized(spx + doors[i].pos_spr_x*units_per_px/16, spy + doors[i].pos_spr_y*units_per_px/16, units_per_px, spr);
+  }
+  if (get_my_player()->victory_state == VicS_WonLevel)
+  {
+      // Leaving takes Space, Enter or Escape - a touch screen has none of them.
+      draw_touch_key_button(get_string(GUIStr_FinishLevel), KC_SPACE, KMod_NONE, frontend_font[1], false);
   }
   return true;
 }

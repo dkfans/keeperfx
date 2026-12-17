@@ -55,6 +55,7 @@
 #include "creature_states.h"
 #include "gui_boxmenu.h"
 #include "gui_frontmenu.h"
+#include "gui_touch_buttons.h"
 #include "gui_frontbtns.h"
 #include "gui_tooltips.h"
 #include "gui_topmsg.h"
@@ -89,6 +90,7 @@
 #include "keeperfx.hpp"
 
 #include <math.h>
+#include "kfx/input/CameraGesture.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -656,11 +658,80 @@ static TbBool wheel_reserved_by_menu(void)
         || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE);
 }
 
+/** True when trackpad/touch gestures should move the dungeon camera instead of acting as the wheel. */
+TbBool camera_gestures_allowed(void)
+{
+    if ((get_local_view_type() != PVT_DungeonTop) || is_observer_camera_active() || wheel_reserved_by_menu())
+        return false;
+    // Inputs that get_inputs() does not process now (chat, text entry, map
+    // fade, disabled input) and windows that scroll with the wheel.
+    const unsigned long blocked_flags = UsrIF_KeyboardInputDisabled | UsrIF_MouseInputDisabled | UsrIF_NewMPMessage;
+    if (((get_local_user_state()->init_flags & blocked_flags) != 0) || (get_local_map_fade() != PVT_None)
+        || game_is_busy_doing_gui_string_input())
+        return false;
+    if (menu_is_active(GMnu_ERROR_BOX))
+        return false;
+    if (menu_is_active(GMnu_TEXT_INFO) && is_game_key_pressed(Gkey_RotateMod, false, true))
+        return false;
+    return true;
+}
+
+/** Applies the trackpad/touch camera gestures collected since the last frame (pan, zoom, rotate). */
+static void get_camera_gesture_inputs(struct Packet *pckt)
+{
+    struct CameraGestureInput gesture;
+    if (!camera_gestures_allowed()) {
+        camera_gesture_reset();
+        return;
+    }
+    if (!camera_gesture_take(&gesture)) {
+        return;
+    }
+    struct Camera *cam = get_local_active_camera();
+    if ((gesture.pan_x != 0) || (gesture.pan_y != 0)) {
+        // The renderer draws map units at zoom/65536 screen pixels (rotpers_parallel_3() in
+        // engine_render.c), the front view at an eighth of that zoom (draw_frontview_engine());
+        // in the isometric view the camera tilt also shortens ground distances towards the
+        // horizon. The camera moves against the content.
+        int32_t zoom = scale_camera_zoom_to_screen(cam->zoom) / pixel_size;
+        if (cam->view_mode == PVM_FrontView) {
+            zoom >>= 3;
+        }
+        if (zoom > 0) {
+            const float units_per_pixel = 65536.0f / zoom;
+            float tilt = 1.0f;
+            if (cam->view_mode != PVM_FrontView) {
+                tilt = fabsf((float)LbSinL(cam->rotation_angle_y) / 65536.0f);
+                if (tilt < 0.2f) {
+                    tilt = 0.2f;
+                }
+            }
+            pan_local_camera((MapCoordDelta)(-gesture.pan_x * units_per_pixel), (MapCoordDelta)(-gesture.pan_y * units_per_pixel / tilt));
+        }
+    }
+    if (gesture.zoom_steps != 0) {
+        if ((pckt->control_flags & PCtr_MapCoordsValid) != 0) {
+            set_packet_control(pckt, PCtr_ViewZoomPos);
+        }
+        set_packet_control(pckt, (gesture.zoom_steps > 0) ? PCtr_ViewZoomIn : PCtr_ViewZoomOut);
+    }
+    if (gesture.rotate != 0) {
+        struct Coord3d pivot;
+        memset(&pivot, 0, sizeof(pivot));
+        if (gesture.has_pivot && screen_to_map(cam, gesture.pivot_x, gesture.pivot_y, &pivot)) {
+            turn_local_camera(gesture.rotate, pivot.x.val, pivot.y.val);
+        } else {
+            turn_local_camera(gesture.rotate, -1, -1);
+        }
+    }
+}
+
 static TbBool cursor_entered_panning_edge(void)
 {
     static TbBool cursor_was_at_edge = false;
     TbBool cursor_at_edge = false;
-    if (get_local_view_type() == PVT_DungeonTop && IsMouseInsideWindow() && !is_feature_on(Ft_DisableCursorCameraPanning)) {
+    if (get_local_view_type() == PVT_DungeonTop && IsMouseInsideWindow() && !is_feature_on(Ft_DisableCursorCameraPanning)
+        && mouse_edge_panning_allowed) {
         const int32_t edge_scrolling_border = max(4, scale_fixed_DK_value(4));
         const int32_t mouse_x = GetMouseX();
         const int32_t mouse_y = GetMouseY();
@@ -2120,7 +2191,21 @@ static void get_packet_control_mouse_clicks(void)
     struct Packet* pckt = get_local_packet();
     set_packet_action_for_thing_under_hand(pckt);
 
-    if ( left_button_held )
+    // While possessing, the left button attacks. A press that started on a
+    // menu (e.g. choosing an ability in the side panel by touch) is for the
+    // menu only, not an attack.
+    static TbBool left_press_on_menu = false;
+    static TbBool left_was_held = false;
+    const TbBool possessing = (get_local_view_type() == PVT_CreatureContrl);
+    if (left_button_held && !left_was_held)
+        left_press_on_menu = possessing && ((local_state.show_gui && (left_button_clicked_x < status_panel_width)) ||
+            (point_is_over_gui_menu(left_button_clicked_x, left_button_clicked_y) >= 0));
+    left_was_held = left_button_held;
+    const TbBool skip_left = left_press_on_menu;
+    if (!left_button_held && !left_button_released)
+        left_press_on_menu = false;
+
+    if ( left_button_held && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnHeld);
     }
@@ -2130,7 +2215,7 @@ static void get_packet_control_mouse_clicks(void)
       set_players_packet_control(player, PCtr_RBtnHeld);
     }
 
-    if ( left_button_clicked )
+    if ( left_button_clicked && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnClick);
     }
@@ -2140,7 +2225,7 @@ static void get_packet_control_mouse_clicks(void)
       set_players_packet_control(player, PCtr_RBtnClick);
     }
 
-    if ( left_button_released)
+    if ( left_button_released && !skip_left )
     {
       set_players_packet_control(player, PCtr_LBtnRelease);
     }
@@ -2250,7 +2335,7 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
     {
         return; // don't pan the camera if the mouse has left the window
     }
-    if (is_feature_on(Ft_DisableCursorCameraPanning) == false) {
+    if ((is_feature_on(Ft_DisableCursorCameraPanning) == false) && mouse_edge_panning_allowed) {
         int32_t mx = my_mouse_x;
         int32_t my = my_mouse_y;
         int32_t edge_scrolling_border = max(4, scale_fixed_DK_value(4));
@@ -2292,6 +2377,7 @@ static void get_isometric_view_nonaction_inputs(struct Packet* packet)
     TbBool no_mods = ((rotate_pressed != 0) || (speed_pressed != 0) || (check_current_gui_layer(GuiLayer_OneClick)));
 
     get_isometric_or_front_view_mouse_inputs(packet, rotate_pressed, no_mods);
+    get_camera_gesture_inputs(packet);
     // Only update the camera as often as normal despite frameskip
     if (move_camera_this_turn)
     {
@@ -2393,6 +2479,7 @@ static void get_front_view_nonaction_inputs(struct Packet* pckt)
       pckt->additional_packet_values |= PCAdV_AlternatePressed;
 
     get_isometric_or_front_view_mouse_inputs(pckt,rotate_pressed,no_mods);
+    get_camera_gesture_inputs(pckt);
     // Only update the camera as often as normal despite frameskip
     if (move_camera_this_turn)
     {
@@ -2786,16 +2873,22 @@ static void get_creature_control_nonaction_inputs(void)
     struct Thing* thing = thing_get(get_local_user_state()->controlled_thing_idx);
     TRACE_THING(thing);
     TbBool cheat_menu_active = cheat_menu_is_active();
+    // With a mouse the cursor is kept in the middle and its offset turns the
+    // creature. A touch on the side panel (abilities, query) puts the cursor
+    // there instead: that is not looking around, and the cursor must stay
+    // put for the panel button to get its click.
+    TbBool on_touch_menu = touch_buttons_wanted &&
+        ((local_state.show_gui && (x < status_panel_width)) || (point_is_over_gui_menu(x, y) >= 0));
     if (((MyScreenWidth >> 1) != x) || ((MyScreenHeight >> 1) != y))
     {
-        if (!cheat_menu_active && !a_menu_window_is_active())
+        if (!cheat_menu_active && !a_menu_window_is_active() && !on_touch_menu)
         {
             LbMouseSetPositionInitial((MyScreenWidth / pixel_size) >> 1, (MyScreenHeight / pixel_size) >> 1);
         }
     }
     pckt->pos_x = 0;
     pckt->pos_y = 0;
-    if (!cheat_menu_active && !a_menu_window_is_active())
+    if (!cheat_menu_active && !a_menu_window_is_active() && !on_touch_menu)
     {
         long centerX = MyScreenWidth / 2;
         long centerY = MyScreenHeight / 2;
@@ -3216,7 +3309,31 @@ short get_gui_inputs(short gameplay_on)
       }
   }
   update_busy_doing_gui_on_menu();
-  
+
+  // On touch screens a tap outside a menu window closes it, as the right button does.
+  // The whole touch belongs to closing it: its hold and release must not reach
+  // gameplay either (e.g. cast a chosen spell where the finger lifts).
+  static TbBool touch_dismissing_menu = false;
+  if (touch_dismissing_menu)
+  {
+      if (!left_button_held && !lbDisplay.MLeftButton)
+          touch_dismissing_menu = false;
+      left_button_clicked = 0;
+      left_button_held = 0;
+      left_button_released = 0;
+  }
+  if (gameplay_on && touch_buttons_wanted && left_button_clicked && a_menu_window_is_active()
+      && !game_is_busy_doing_gui_string_input()
+      && (point_is_over_gui_menu(GetMouseX(), GetMouseY()) < 0))
+  {
+      left_button_clicked = 0;
+      left_button_held = 0;
+      left_button_released = 0;
+      touch_dismissing_menu = true;
+      if (turn_off_all_window_menus())
+          return true;
+  }
+
   // click outside of edit box to end entry
   if (game_is_busy_doing_gui_string_input()
      && (left_button_clicked || right_button_clicked)

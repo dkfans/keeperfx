@@ -55,6 +55,7 @@ struct DevInput joy;
 */
 volatile TbBool lbMouseGrab = true;
 volatile TbBool lbMouseGrabbed = true;
+TbBool lbMousePointerHidden = false;
 volatile TbDisplayStructEx lbDisplayEx;
 /******************************************************************************/
 TbResult LbMouseChangeSpriteAndHotspot(const struct TbSprite *pointerSprite, long hot_x, long hot_y)
