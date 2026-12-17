@@ -6961,7 +6961,7 @@ struct Thing *script_create_creature_at_location(PlayerNumber plyr_idx, ThingMod
         break;
     case SpwnT_Fall:
         thing->mappos.z.val = get_ceiling_height(&thing->mappos);
-        create_effect(&thing->mappos, TngEff_CeilingBreach, thing->owner);
+        create_used_effect_or_element(&thing->mappos, tileset_ceiling[path_tileset_id_at_pos(thing->mappos)], thing->owner, 0);
         initialise_thing_state(thing, CrSt_CreatureHeroEntering);
         set_flag(thing->rendering_flags, TRF_Invisible);
         struct CreatureControl* cctrl = creature_control_get_from_thing(thing);

@@ -56,6 +56,7 @@ static char tileset_name[TEXTURE_VARIATIONS_COUNT][COMMAND_WORD_LEN];
 struct NamedCommand texture_pack_desc[TEXTURE_VARIATIONS_COUNT + 2];
 ThingModel tileset_footprint[TEXTURE_VARIATIONS_COUNT];
 EffectOrEffElModel tileset_rubble[TEXTURE_VARIATIONS_COUNT];
+EffectOrEffElModel tileset_ceiling[TEXTURE_VARIATIONS_COUNT];
 unsigned short tileset_footstep_snd[TEXTURE_VARIATIONS_COUNT];
 struct ShotHitConfig tileset_dig[TEXTURE_VARIATIONS_COUNT];
 int tileset_footstep_cnt[TEXTURE_VARIATIONS_COUNT];
@@ -134,6 +135,7 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
         if ((flags & CnfLd_AcceptPartial) == 0)
         {
             tileset_rubble[slot] = TngEff_DirtRubble;
+            tileset_ceiling[slot] = TngEff_CeilingBreach;
             tileset_dig[slot].effect_model = 0;
             tileset_dig[slot].sndsample_idx = 0;
             tileset_dig[slot].sndsample_range = 0;
@@ -151,6 +153,7 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
         CONDITIONAL_ASSIGN_EFFECT_OR_EL_MODEL(section, "Rubble", tileset_rubble[slot]);
         CONDITIONAL_ASSIGN_ARR2_SOUND(section, "FootstepSound", tileset_footstep_snd[slot], tileset_footstep_cnt[slot]);
         
+        CONDITIONAL_ASSIGN_EFFECT_OR_EL_MODEL(section, "CeilingBreachEffect", tileset_ceiling[slot]);
         CONDITIONAL_ASSIGN_EFFECT_OR_EL_MODEL(section, "DigHitEffect", tileset_dig[slot].effect_model);
         CONDITIONAL_ASSIGN_ARR2_SOUND(section, "DigHitSound", tileset_dig[slot].sndsample_idx, tileset_dig[slot].sndsample_range);
     }

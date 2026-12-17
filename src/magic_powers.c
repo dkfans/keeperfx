@@ -29,6 +29,7 @@
 #include "player_data.h"
 #include "player_instances.h"
 #include "config_players.h"
+#include "config_textures.h"
 #include "player_utils.h"
 #include "dungeon_data.h"
 #include "thing_list.h"
@@ -1386,7 +1387,7 @@ static TbResult magic_use_power_tunneller(PowerKind power_kind, PlayerNumber ply
     pos.y.val = subtile_coord_center(stl_y);
     pos.z.val = get_ceiling_height(&pos);
     thing = create_creature(&pos, powerst->creature_model, plyr_idx);
-    create_effect(&thing->mappos, TngEff_CeilingBreach, thing->owner); //do breach before fail, for better player feedback
+    create_used_effect_or_element(&thing->mappos, tileset_ceiling[path_tileset_id_at_pos(pos)], thing->owner, 0); //do breach before fail, for better player feedback
     if (thing_is_invalid(thing))
     {
         ERRORLOG("There was place to create new creature, but creation failed");
