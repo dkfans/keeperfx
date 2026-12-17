@@ -85,18 +85,17 @@ function(apply_keeperfx_link_flags TARGET)
         # linker syntax, meaningless to link.exe. Let CMake's own MSVC
         # defaults link normally rather than passing them through unchanged.
     elseif(WIN32)
-        # -static-libgcc/-static-libstdc++ are driver flags (mirrors the
-        # Makefile's LINKFLAGS): they make g++ statically link its own
-        # automatically-appended runtime refs. Without them the exe depends on
-        # shared libgcc_s_dw2-1.dll/libstdc++-6.dll at runtime even though the
-        # "-static stdc++ ... -dynamic" below (a linker -Bstatic/-Bdynamic
-        # toggle for explicitly-listed libs) looks like it should cover it -
-        # that toggle is back to -dynamic by the time g++ appends its own
-        # implicit libs, so it doesn't apply to them.
         target_link_options(${TARGET} PRIVATE
-            -mwindows -static-libgcc -static-libstdc++
-            -Wl,--enable-auto-import -Wl,-Map,${TARGET}.map)
-        target_link_libraries(${TARGET} PUBLIC -static stdc++ winpthread -dynamic)
+            -mwindows -Wl,--enable-auto-import -Wl,-Map,${TARGET}.map)
+        # vcpkg DLLs (OpenAL, fmt) use the shared libgcc/libstdc++. The exe must
+        # use them too: with a static copy, a C++ throw in the exe aborts instead
+        # of being caught. Without vcpkg everything is linked statically.
+        if(NOT VCPKG_TOOLCHAIN)
+            # -static-libstdc++ covers the libs g++ appends itself, which the
+            # -static/-dynamic toggle below does not reach.
+            target_link_options(${TARGET} PRIVATE -static-libgcc -static-libstdc++)
+            target_link_libraries(${TARGET} PUBLIC -static stdc++ winpthread -dynamic)
+        endif()
     else()
         target_link_options(${TARGET} PRIVATE -g -rdynamic)
         if(APPLE)
