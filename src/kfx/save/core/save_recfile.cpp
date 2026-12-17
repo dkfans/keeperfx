@@ -108,7 +108,7 @@ enum SaveResult save_recfile_parse(const uint8_t *file, uint32_t len, uint32_t k
         *count = 0;
         return result;
     }
-    *records = malloc(array.size());
+    *records = KfxAlloc(array.size());
     if (*records == nullptr)
     {
         *count = 0;

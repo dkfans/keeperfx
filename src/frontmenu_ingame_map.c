@@ -705,9 +705,9 @@ static void setup_map_shape(long units_per_px)
     {
         MapDiagonalLength = 2*(PANEL_MAP_RADIUS*units_per_px/16);
         free(MapShapeStart);
-        MapShapeStart = (int32_t *)calloc(MapDiagonalLength, sizeof(int32_t));
+        MapShapeStart = (int32_t *)KfxCalloc(MapDiagonalLength, sizeof(int32_t));
         free(MapShapeEnd);
-        MapShapeEnd = (int32_t *)calloc(MapDiagonalLength, sizeof(int32_t));
+        MapShapeEnd = (int32_t *)KfxCalloc(MapDiagonalLength, sizeof(int32_t));
     }
     if ((MapShapeStart == NULL) || (MapShapeEnd == NULL)) {
         MapDiagonalLength = 0;

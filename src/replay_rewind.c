@@ -217,11 +217,11 @@ static TbBool init_buffers(void)
     }
     if (!kernel_tracking || (snapshot_size == 0)) return false;
 
-    snapshot = (unsigned char *)calloc(1, snapshot_size);
-    fragment_stage = (unsigned char *)calloc(1, snapshot_size - snapshot_fragments_start);
-    chunk_dirty = (unsigned char *)calloc(1, max(kernel_memtracker_get_chunk_count(), 1));
+    snapshot = (unsigned char *)KfxCalloc(1, snapshot_size);
+    fragment_stage = (unsigned char *)KfxCalloc(1, snapshot_size - snapshot_fragments_start);
+    chunk_dirty = (unsigned char *)KfxCalloc(1, max(kernel_memtracker_get_chunk_count(), 1));
     ring_cap = (size_t)replay_rewind_buffer_kb * 1024;
-    ring = (unsigned char *)malloc(ring_cap);
+    ring = (unsigned char *)KfxAlloc(ring_cap);
     if ((snapshot == NULL) || (fragment_stage == NULL) || (chunk_dirty == NULL) || (ring == NULL))
     {
         ERRORLOG("Cannot allocate replay rewind buffers");

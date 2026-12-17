@@ -173,8 +173,8 @@ enum SaveResult Inspect(IFileSystem &filesystem, const char *fname, CatalogueEnt
 
 enum SaveResult Verify(IFileSystem &filesystem, const char *fname, SaveError *err)
 {
-    std::unique_ptr<Game, savebytes::FreeDeleter> game_state(static_cast<Game *>(calloc(1, sizeof(Game))));
-    std::unique_ptr<IntralevelData, savebytes::FreeDeleter> ilvl(static_cast<IntralevelData *>(calloc(1, sizeof(IntralevelData))));
+    std::unique_ptr<Game, savebytes::FreeDeleter> game_state(static_cast<Game *>(KfxCalloc(1, sizeof(Game))));
+    std::unique_ptr<IntralevelData, savebytes::FreeDeleter> ilvl(static_cast<IntralevelData *>(KfxCalloc(1, sizeof(IntralevelData))));
     if (!game_state || !ilvl)
         return save_fail(err, SVR_NoMemory, "out of memory");
     CatalogueEntry centry;

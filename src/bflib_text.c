@@ -158,7 +158,7 @@ size_t convert_codepage_to_utf8_buffer(const char *src, size_t src_size, char *d
     if (wlen <= 0)
         return 0;
 
-    WCHAR *wbuf = (WCHAR *)malloc((size_t)wlen * sizeof(WCHAR));
+    WCHAR *wbuf = (WCHAR *)KfxAlloc((size_t)wlen * sizeof(WCHAR));
     if (wbuf == NULL)
         return 0;
 

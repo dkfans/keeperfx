@@ -631,7 +631,7 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
 {
     size_t items = disk_size / sizeof(struct KeeperSpriteDisk);
     struct KeeperSpriteDisk* src = (struct KeeperSpriteDisk*)src_buf;
-    struct KeeperSprite *tmp = malloc(items * sizeof(struct KeeperSprite));
+    struct KeeperSprite *tmp = KfxAlloc(items * sizeof(struct KeeperSprite));
     for (int i = 0; i < items; i++, src++)
     {
         tmp[i].DataOffset = u32le(src->DataOffset);

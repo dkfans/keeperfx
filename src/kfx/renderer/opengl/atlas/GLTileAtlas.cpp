@@ -34,7 +34,7 @@ bool GLTileAtlas::Init()
 
     if (!m_r8_scratch)
     {
-        m_r8_scratch = (uint8_t*)malloc((size_t)k_atlas_w * k_atlas_h);
+        m_r8_scratch = (uint8_t*)KfxAlloc((size_t)k_atlas_w * k_atlas_h);
         if (!m_r8_scratch)
         {
             ERRORLOG("GLTileAtlas::Init — failed to allocate R8 scratch buffer");

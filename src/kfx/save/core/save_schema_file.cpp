@@ -97,7 +97,7 @@ static char *read_string(ByteReader &reader, bool &oom)
     const uint8_t *bytes = reader.TakeString(&length);
     if (bytes == nullptr)
         return nullptr;
-    char *copy = static_cast<char *>(malloc(static_cast<size_t>(length) + 1));
+    char *copy = static_cast<char *>(KfxAlloc(static_cast<size_t>(length) + 1));
     if (copy == nullptr)
     {
         oom = true;
@@ -133,7 +133,7 @@ static void read_field(ByteReader &reader, bool &oom, SaveFileField *file_field)
         reader.Fail();
         return;
     }
-    file_field->members = static_cast<SaveFileMember *>(calloc(member_count ? member_count : 1, sizeof(SaveFileMember)));
+    file_field->members = static_cast<SaveFileMember *>(KfxCalloc(member_count ? member_count : 1, sizeof(SaveFileMember)));
     if (file_field->members == nullptr)
     {
         oom = true;
@@ -157,7 +157,7 @@ static void read_struct(ByteReader &reader, bool &oom, SaveFileStruct *file_stru
         reader.Fail();
         return;
     }
-    file_struct->fields = static_cast<SaveFileField *>(calloc(field_count ? field_count : 1, sizeof(SaveFileField)));
+    file_struct->fields = static_cast<SaveFileField *>(KfxCalloc(field_count ? field_count : 1, sizeof(SaveFileField)));
     if (file_struct->fields == nullptr)
     {
         oom = true;
@@ -176,7 +176,7 @@ enum SaveResult save_schema_decode(const uint8_t *data, uint32_t len, struct Sav
     const auto count = reader.Get<uint32_t>();
     if (!reader.ok() || (count > reader.left() / 4))
         return save_fail(err, SVR_Damaged, "schema is damaged");
-    schema->structs = static_cast<SaveFileStruct *>(calloc(count ? count : 1, sizeof(SaveFileStruct)));
+    schema->structs = static_cast<SaveFileStruct *>(KfxCalloc(count ? count : 1, sizeof(SaveFileStruct)));
     if (schema->structs == nullptr)
         return save_fail(err, SVR_NoMemory, "out of memory reading the schema");
     schema->struct_count = count;

@@ -1689,7 +1689,7 @@ TbBool search_target_generic
 
     TbBool ok = true;
     // To improve performance, use a smaller number than CREATURES_COUNT.
-    ThingIndex* results = (ThingIndex*)malloc(MAX_CREATURES_SEARCHED * sizeof(ThingIndex));
+    ThingIndex* results = (ThingIndex*)KfxAlloc(MAX_CREATURES_SEARCHED * sizeof(ThingIndex));
     memset(results, 0, MAX_CREATURES_SEARCHED * sizeof(ThingIndex));
     *found_count = 0;
     // Note that we only support buff right now, so we only search source's owner's creature.

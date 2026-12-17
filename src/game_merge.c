@@ -42,7 +42,7 @@ TbBool set_custom_intralevel_data(const void *data, uint32_t len)
     char *copy = NULL;
     if (len > 0)
     {
-        copy = (char *)malloc(len);
+        copy = (char *)KfxAlloc(len);
         if (copy == NULL)
             return false;
         memcpy(copy, data, len);

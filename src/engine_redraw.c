@@ -106,8 +106,8 @@ static void ensure_map_fade_tables(int width, int height)
         return;
     free(xtab);
     free(ytab);
-    xtab = (int32_t*)malloc(sizeof(int32_t) * 2 * width);
-    ytab = (int32_t*)malloc(sizeof(int32_t) * 2 * height);
+    xtab = (int32_t*)KfxAlloc(sizeof(int32_t) * 2 * width);
+    ytab = (int32_t*)KfxAlloc(sizeof(int32_t) * 2 * height);
     mapfade_tab_w = (xtab != NULL) ? width : 0;
     mapfade_tab_h = (ytab != NULL) ? height : 0;
 }
@@ -119,12 +119,12 @@ static void ensure_map_fade_buffers(int width, int height)
         return;
     free(map_fade_src);
     free(map_fade_dest);
-    map_fade_src = (unsigned char*)malloc((size_t)width * (size_t)height);
-    map_fade_dest = (unsigned char*)malloc((size_t)width * (size_t)height);
+    map_fade_src = (unsigned char*)KfxAlloc((size_t)width * (size_t)height);
+    map_fade_dest = (unsigned char*)KfxAlloc((size_t)width * (size_t)height);
     mapfade_buf_w = (map_fade_src != NULL && map_fade_dest != NULL) ? width : 0;
     mapfade_buf_h = (map_fade_src != NULL && map_fade_dest != NULL) ? height : 0;
     if (map_fade_ghost_table == NULL)
-        map_fade_ghost_table = (unsigned char*)malloc(PALETTE_COLORS * PALETTE_COLORS);
+        map_fade_ghost_table = (unsigned char*)KfxAlloc(PALETTE_COLORS * PALETTE_COLORS);
 }
 /******************************************************************************/
 enum { CUSTOM_BUFF_SLOTS = 4, CUSTOM_BUFF_ICONS = 32 };

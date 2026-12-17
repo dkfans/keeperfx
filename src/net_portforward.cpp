@@ -77,7 +77,7 @@ static int is_cgnat_detected() {
     if (GetAdaptersInfo(NULL, &buffer_size) != ERROR_BUFFER_OVERFLOW) {
         return 0;
     }
-    IP_ADAPTER_INFO *adapter_info = (IP_ADAPTER_INFO *)malloc(buffer_size);
+    IP_ADAPTER_INFO *adapter_info = (IP_ADAPTER_INFO *)KfxAlloc(buffer_size);
     if (!adapter_info) {
         return 0;
     }

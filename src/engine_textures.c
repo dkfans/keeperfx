@@ -127,7 +127,7 @@ static void show_set(int32_t set, unsigned char *buf)
 
 void texture_sets_init(void)
 {
-    texture_sets[0].buffer = (unsigned char *)malloc(TILE_SET_BYTES);
+    texture_sets[0].buffer = (unsigned char *)KfxAlloc(TILE_SET_BYTES);
     if (texture_sets[0].buffer == NULL)
     {
         ERRORLOG("Can't allocate the level tile set (%u bytes)", (unsigned)TILE_SET_BYTES);

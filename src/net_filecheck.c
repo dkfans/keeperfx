@@ -43,7 +43,7 @@ TbBigChecksum calculate_file_checksum(const char *fname)
     if (file_size <= 0) {
         return checksum;
     }
-    unsigned char *file_buf = malloc(file_size);
+    unsigned char *file_buf = KfxAlloc(file_size);
     if (file_buf != NULL && LbFileLoadAt(fname, file_buf) == file_size) {
         CHECKSUM_ADD(checksum, rnc_crc(file_buf, file_size));
     }

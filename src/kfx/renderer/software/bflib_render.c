@@ -35,7 +35,7 @@ struct PolyPoint *polyscans = NULL;
 
 void setup_bflib_render()
 {
-    polyscans = malloc(sizeof(struct PolyPoint) * 4096);
+    polyscans = KfxAlloc(sizeof(struct PolyPoint) * 4096);
     memset(polyscans, 0, sizeof(struct PolyPoint) * 4096);
 }
 

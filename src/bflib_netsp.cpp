@@ -500,7 +500,7 @@ TbError ServiceProvider::Receive(unsigned long flags)
           }
 
           msgLen = dataLen + 4;
-          somePtr = calloc(msgLen, 1); //TODO NET check that this is freed somewhere...
+          somePtr = KfxCalloc(msgLen, 1); //TODO NET check that this is freed somewhere...
           ReadMessage(&playerId, somePtr, &msgLen);
           recvCallbacks->unhandledMessageTypeCallback(playerId, somePtr);
 

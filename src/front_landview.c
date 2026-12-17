@@ -1011,7 +1011,7 @@ TbBool load_map_and_window(LevelNumber lvnum)
         RendererWaitIdle();
         free(map_window_buf);
     }
-    map_window_buf = (unsigned char *)malloc(wlen);
+    map_window_buf = (unsigned char *)KfxAlloc(wlen);
     if (map_window_buf == NULL)
     {
         ERRORLOG("Not enough memory for Land Map Window \"%s.dat\"",land_window);

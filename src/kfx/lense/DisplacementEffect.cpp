@@ -77,7 +77,7 @@ void DisplacementEffect::BuildLookupTable(long width, long height)
     
     // Allocate lookup table
     size_t table_size = width * height * sizeof(DisplaceLookupEntry);
-    m_lookup_table = (DisplaceLookupEntry*)malloc(table_size);
+    m_lookup_table = (DisplaceLookupEntry*)KfxAlloc(table_size);
     if (m_lookup_table == nullptr)
     {
         ERRORLOG("Failed to allocate displacement lookup table (%" PRIuSIZE " bytes)", SZCAST(table_size));

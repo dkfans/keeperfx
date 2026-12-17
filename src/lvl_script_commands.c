@@ -5593,7 +5593,7 @@ static void set_player_colour_process(struct ScriptContext *context)
 
 static void set_game_rule_check(const struct ScriptLine* scline)
 {
-    char* rulevalue_str = malloc(MAX_TEXT_LENGTH);
+    char* rulevalue_str = KfxAlloc(MAX_TEXT_LENGTH);
     if (rulevalue_str == NULL)
         return;
     snprintf(rulevalue_str, MAX_TEXT_LENGTH, "%s", scline->tp[1]);

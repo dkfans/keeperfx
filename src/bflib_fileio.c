@@ -138,7 +138,7 @@ int LbFilePosition(TbFileHandle handle)
 int create_directory_for_file(const char * fname)
 {
   const int size = strlen(fname) + 1;
-  char * tmp = (char *) malloc(size);
+  char * tmp = (char *) KfxAlloc(size);
   const char * separator = strchr(fname[0] == '/' ? fname + 1 : fname, '/');
 
   while (separator != NULL) {

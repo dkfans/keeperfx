@@ -121,7 +121,7 @@ static TbBool load_gui_strings_data_from_file(const char *fname, unsigned short 
   }
 
   size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-  char *gui_strings_data = (char *)calloc(out_buf_size, 1);
+  char *gui_strings_data = (char *)KfxCalloc(out_buf_size, 1);
   if (gui_strings_data == NULL)
   {
     free(raw_data);
@@ -276,7 +276,7 @@ TbBool load_campaign_strings_data_from_file(const char *fname, unsigned short fl
   }
 
   size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-  char *strings_data = (char *)calloc(out_buf_size, 1);
+  char *strings_data = (char *)KfxCalloc(out_buf_size, 1);
   if (strings_data == NULL)
   {
     free(raw_data);

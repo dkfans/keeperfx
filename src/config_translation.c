@@ -102,7 +102,7 @@ static void add_entry_to_translation_table(const char *alias, const char *text)
     size_t len = strlen(text);
 
 
-    entry->text = (char *)calloc(len + 1, 1);
+    entry->text = (char *)KfxCalloc(len + 1, 1);
     if (!entry->text)
     {
         ERRORLOG("Out of memory allocating translation text for alias \"%s\".", alias);
@@ -164,7 +164,7 @@ static TbBool load_translation_config_file(const char* filepath, unsigned short 
         return false;
     }
 
-    char *buf = (char *)calloc(len + 256, 1);
+    char *buf = (char *)KfxCalloc(len + 256, 1);
     if (!buf)
     {
         ERRORLOG("Out of memory loading translation file \"%s\".", filepath);

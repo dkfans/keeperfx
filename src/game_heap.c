@@ -75,6 +75,6 @@ void reset_heap_manager(void)
 void *he_alloc(size_t size)
 {
     // We could need some wrapper
-    return malloc(size);
+    return KfxAlloc(size);
 }
 /******************************************************************************/

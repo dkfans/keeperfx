@@ -4030,7 +4030,7 @@ void destroy_room_leaving_unclaimed_ground(struct Room *room, TbBool create_rubb
 {
     unsigned long k = 0;
     unsigned long count = room->slabs_count;
-    SlabCodedCoords* slbs = malloc(count * sizeof(SlabCodedCoords));
+    SlabCodedCoords* slbs = KfxAlloc(count * sizeof(SlabCodedCoords));
     SlabCodedCoords i = room->slabs_list;
     while (i != 0)
     {

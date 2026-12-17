@@ -1328,7 +1328,7 @@ void draw_consolelog()
             }
 
             //char line_buffer[sub_len + 1];
-            char *line_buffer = (char*)malloc((sub_len + 1) * sizeof(char));
+            char *line_buffer = (char*)KfxAlloc((sub_len + 1) * sizeof(char));
             if (!line_buffer) continue;
             strncpy(line_buffer, text + offset, sub_len);
             line_buffer[sub_len] = '\0';

@@ -141,7 +141,7 @@ unsigned char *load_single_map_file_to_buffer(LevelNumber lvnum,const char *fext
           SYNCMSG("Optional file \"map%05u.%s\" doesn't exist or is too small.", lvnum, fext);
       return NULL;
   }
-  unsigned char* buf = calloc(fsize + 16, 1);
+  unsigned char* buf = KfxCalloc(fsize + 16, 1);
   if (buf == NULL)
   {
     if ((flags & LMFF_Optional) == 0)
@@ -308,7 +308,7 @@ short level_lif_file_parse(const char *fname, char *buf, long buflen)
  */
 TbBool find_and_load_lif_files(void)
 {
-    unsigned char* buf = calloc(MAX_LIF_SIZE, 1);
+    unsigned char* buf = KfxCalloc(MAX_LIF_SIZE, 1);
     if (buf == NULL)
     {
         ERRORLOG("Can't allocate memory for .LIF files parsing.");
@@ -633,7 +633,7 @@ TbBool level_lof_file_parse(const char *fname, char *buf, long len)
 TbBool find_and_load_lof_files(void)
 {
     SYNCDBG(16,"Starting");
-    unsigned char* buf = calloc(MAX_LIF_SIZE, 1);
+    unsigned char* buf = KfxCalloc(MAX_LIF_SIZE, 1);
     if (buf == NULL)
     {
       ERRORLOG("Can't allocate memory for .LOF files parsing.");
@@ -1386,7 +1386,7 @@ void load_map_string_data(struct GameCampaign *campgn, LevelNumber lvnum, short 
         return;
     }
     size_t size = filelen + 256;
-    char* raw_data = calloc(size, sizeof(char));
+    char* raw_data = KfxCalloc(size, sizeof(char));
     if (raw_data == NULL)
     {
         ERRORLOG("Can't allocate memory for Map Strings data");
@@ -1401,7 +1401,7 @@ void load_map_string_data(struct GameCampaign *campgn, LevelNumber lvnum, short 
     }
 
     size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-    level_strings_data = (char *)calloc(out_buf_size, 1);
+    level_strings_data = (char *)KfxCalloc(out_buf_size, 1);
     if (level_strings_data == NULL)
     {
         free(raw_data);

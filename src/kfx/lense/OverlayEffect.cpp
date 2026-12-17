@@ -124,7 +124,7 @@ TbBool COverlayRenderer::LoadOverlay(long lens_idx)
         // This allows simple file-based mods without requiring ZIP/JSON
         // For overlays without registry, assume 256x256 (standard size)
         const int default_size = 256;
-        m_overlay_data = (unsigned char*)malloc(default_size * default_size);
+        m_overlay_data = (unsigned char*)KfxAlloc(default_size * default_size);
         
         if (m_overlay_data == NULL)
         {

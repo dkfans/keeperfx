@@ -135,7 +135,7 @@ TbBool read_map_zip_entry(LevelNumber lvnum, const char *entry_name, unsigned ch
                 }
                 else
                 {
-                    unsigned char *data = malloc((size_t)zip_info.uncompressed_size);
+                    unsigned char *data = KfxAlloc((size_t)zip_info.uncompressed_size);
                     if (data != NULL)
                     {
                         if (UNZ_OK == unzOpenCurrentFile(zip))

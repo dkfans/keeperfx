@@ -986,7 +986,7 @@ TbBool LbTextDraw(int posx, int posy, const char *text)
  */
 TbBool LbTextDrawResizedFmt(int posx, int posy, int units_per_px, const char *fmt, ...)
 {
-    char * text = (char *)malloc(8192);
+    char * text = (char *)KfxAlloc(8192);
     if (text == NULL) return false;
     va_list val;
     va_start(val, fmt);
@@ -1625,7 +1625,7 @@ static short load_unifont_file(struct AsianFont * dbcfont)
         return 1;
     }
     long index_bytes = UNIFONT_INDEX_COUNT * UNIFONT_INDEX_SIZE;
-    unsigned char *index_buf = (unsigned char *)malloc(index_bytes);
+    unsigned char *index_buf = (unsigned char *)KfxAlloc(index_bytes);
     if (index_buf == NULL)
     {
         ERRORLOG("Can't allocate memory for unifont index");
@@ -1640,7 +1640,7 @@ static short load_unifont_file(struct AsianFont * dbcfont)
         return 3;
     }
     long data_len = filelen - index_bytes;
-    unsigned char *data_buf = (unsigned char *)malloc(data_len > 0 ? data_len : 1);
+    unsigned char *data_buf = (unsigned char *)KfxAlloc(data_len > 0 ? data_len : 1);
     if (data_buf == NULL)
     {
         ERRORLOG("Can't allocate memory for unifont data");
@@ -1658,8 +1658,8 @@ static short load_unifont_file(struct AsianFont * dbcfont)
     }
     LbFileClose(fhandle);
 
-    unsigned short *widths = (unsigned short *)malloc(UNIFONT_INDEX_COUNT * sizeof(*widths));
-    unsigned int *offsets = (unsigned int *)malloc(UNIFONT_INDEX_COUNT * sizeof(*offsets));
+    unsigned short *widths = (unsigned short *)KfxAlloc(UNIFONT_INDEX_COUNT * sizeof(*widths));
+    unsigned int *offsets = (unsigned int *)KfxAlloc(UNIFONT_INDEX_COUNT * sizeof(*offsets));
     if (widths == NULL || offsets == NULL)
     {
         ERRORLOG("Can't allocate memory for unifont index arrays");

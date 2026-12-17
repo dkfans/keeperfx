@@ -154,7 +154,7 @@ void fronttorture_load(void)
     int32_t pal_len = (int32_t)LbFileLengthRnc(pal_name);
     int32_t image_space = (raw_len > image_bytes) ? raw_len : image_bytes;
     int32_t pal_space = (pal_len > PALETTE_SIZE) ? pal_len : PALETTE_SIZE;
-    torture_buf = (unsigned char *)calloc((size_t)image_space + (size_t)pal_space, 1);
+    torture_buf = (unsigned char *)KfxCalloc((size_t)image_space + (size_t)pal_space, 1);
     if (torture_buf == NULL)
     {
         ERRORLOG("Not enough memory for the torture screen");

@@ -273,7 +273,7 @@ static void write_log_to_array_for_live_viewing(const char *message, const char 
 {
     if (consoleLogArray == NULL) {
         // Heap-allocate on first use instead of a static 3.91MB BSS array.
-        consoleLogArray = calloc(MAX_CONSOLE_LOG_COUNT, MAX_TEXT_LENGTH);
+        consoleLogArray = KfxCalloc(MAX_CONSOLE_LOG_COUNT, MAX_TEXT_LENGTH);
         if (consoleLogArray == NULL)
             return;
     }

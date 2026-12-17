@@ -2816,7 +2816,7 @@ int do_complete_from_candidates(const char *key_list[], int key_cnt, char *compl
     int same_count = 0;
     int *same_idx = NULL;
     if (check_flag != ACF_ExactMatchIndex)
-        same_idx = (int *)calloc(key_cnt, sizeof(int));
+        same_idx = (int *)KfxCalloc(key_cnt, sizeof(int));
 
     for (int i = 0; i < key_cnt; ++i)
     {
@@ -2904,7 +2904,7 @@ int do_complete_from_candidates(const char *key_list[], int key_cnt, char *compl
         if (poss_str_ret != NULL)
         {
             // multiple possibilities, list these
-            char *poss_str = (char *)calloc(same_count, 64);
+            char *poss_str = (char *)KfxCalloc(same_count, 64);
             for (int i=0; i<same_count; i++)
             {
                 int idx = same_idx[i];

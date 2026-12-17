@@ -176,7 +176,7 @@ char *encode_resync_message(const void * buffer, size_t total_length, size_t *me
         return NULL;
     }
 
-    char * message_buffer = (char *) malloc(sizeof(ResyncHeader) + compressed_size);
+    char * message_buffer = (char *) KfxAlloc(sizeof(ResyncHeader) + compressed_size);
     if (message_buffer == NULL) {
         ERRORLOG("Failed to allocate message buffer");
         return NULL;
@@ -257,7 +257,7 @@ static TbBool decode_resync_message(const char * message_buffer, size_t message_
     if (output_size == 0) {
         output_size = 1;
     }
-    char * output_buffer = (char *) malloc(output_size);
+    char * output_buffer = (char *) KfxAlloc(output_size);
     if (output_buffer == NULL) {
         ERRORLOG("Failed to allocate resync destination buffer");
         return false;
@@ -315,7 +315,7 @@ static TbBool receive_resync_message(char **message_out, size_t *message_size_ou
             return false;
         }
         size_t expected_size = received_size;
-        char *message_buffer = (char *)malloc(received_size);
+        char *message_buffer = (char *)KfxAlloc(received_size);
         if (message_buffer == NULL) {
             ERRORLOG("Failed to allocate message buffer");
             return false;
@@ -492,7 +492,7 @@ char *build_resync_game_data(size_t *full_resync_len)
         total_len += sizeof(uint32_t) + section_len[i];
     }
 
-    char * full_resync_data = (char *) malloc(total_len);
+    char * full_resync_data = (char *) KfxAlloc(total_len);
     if (full_resync_data == NULL) {
         ERRORLOG("Failed to allocate full resync buffer");
         free(lua_data);

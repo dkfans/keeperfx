@@ -251,7 +251,7 @@ void FlyeyeEffect::BuildLookupTable(long width, long height)
     FreeLookupTable();
     
     // Allocate reference scanlines
-    g_ref_scanlines = (FlyeyeScanline*)malloc(REF_HEIGHT * sizeof(FlyeyeScanline));
+    g_ref_scanlines = (FlyeyeScanline*)KfxAlloc(REF_HEIGHT * sizeof(FlyeyeScanline));
     if (g_ref_scanlines == nullptr)
     {
         ERRORLOG("Failed to allocate flyeye reference scanlines");
@@ -275,7 +275,7 @@ void FlyeyeEffect::BuildLookupTable(long width, long height)
     
     // Allocate lookup table for actual resolution
     size_t table_size = width * height * sizeof(FlyeyeLookupEntry);
-    m_lookup_table = (FlyeyeLookupEntry*)malloc(table_size);
+    m_lookup_table = (FlyeyeLookupEntry*)KfxAlloc(table_size);
     if (m_lookup_table == nullptr)
     {
         ERRORLOG("Failed to allocate flyeye lookup table (%" PRIuSIZE " bytes)", SZCAST(table_size));

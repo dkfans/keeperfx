@@ -97,7 +97,7 @@ private:
         res.level_serial = job.level_serial;
         res.result_a = LbLoadAtMax_ReadError;
         res.result_b = LbLoadAtMax_ReadError;
-        res.buffer = static_cast<unsigned char*>(malloc(TILE_SET_BYTES));
+        res.buffer = static_cast<unsigned char*>(KfxAlloc(TILE_SET_BYTES));
         if (res.buffer == nullptr)
             return res;
         memset(res.buffer, TILE_SET_FILL_COLOUR, TILE_SET_BYTES);

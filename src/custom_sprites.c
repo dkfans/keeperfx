@@ -686,7 +686,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
         spng_ctx_free(ctx);
         return 1;
     }
-    struct spng_text *text = malloc(sizeof(struct spng_text) * n_text);
+    struct spng_text *text = KfxAlloc(sizeof(struct spng_text) * n_text);
     spng_get_text(ctx, text, &n_text);
 
     for (int i = 0; i < n_text; i++)
@@ -940,7 +940,7 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
 
     size_t sz = (sprite->SWidth + 2) * (sprite->SHeight + 3);
 
-    sprite->Data = malloc(sz);
+    sprite->Data = KfxAlloc(sz);
     if (sprite->Data == NULL)
     {
         ERRORLOG("Unable to allocate sprite data for %s/%s",
@@ -1060,7 +1060,7 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     (*context->id_sz_ptr)++; // Add new sprite for current view (FP/TD)
 
     size_t sz = (dst_w + 2) * (dst_h + 3);
-    keepersprite_add[sprite_idx] = malloc(sz);
+    keepersprite_add[sprite_idx] = KfxAlloc(sz);
     context->sprite.Data = keepersprite_add[sprite_idx];
     compress_raw(&context->sprite, dst_buf, context->x, context->y, dst_w, dst_h, NULL);
     struct KeeperSprite *ksprite = &creature_table_add[sprite_idx];
@@ -1157,7 +1157,7 @@ static uint8_t nearest_color(uint32_t value, const uint8_t * palette)
 static uint8_t *create_rgb_to_pal_table(const uint8_t *palette)
 {
     const uint32_t table_size = MAX_COLOR_VALUE * MAX_COLOR_VALUE * MAX_COLOR_VALUE;
-    uint8_t *table = calloc(table_size, 1);
+    uint8_t *table = KfxCalloc(table_size, 1);
     if (!table) {
         ERRORLOG("Cannot allocate rgb conversion table");    
         return NULL;
@@ -1176,7 +1176,7 @@ static void load_rgb_to_pal_table()
     }
     // load palette
     const uint32_t table_size = MAX_COLOR_VALUE * MAX_COLOR_VALUE * MAX_COLOR_VALUE;
-    rgb_to_pal_table = calloc(table_size, 1);
+    rgb_to_pal_table = KfxCalloc(table_size, 1);
     if (!rgb_to_pal_table) {
         ERRORLOG("Cannot allocate rgb conversion table");
         return;
@@ -1715,7 +1715,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
         return NULL;
     }
 
-    unsigned char *png_buffer = malloc(zip_info->uncompressed_size);
+    unsigned char *png_buffer = KfxAlloc(zip_info->uncompressed_size);
     if (png_buffer == NULL)
     {
         ERRORLOG("Failed to allocate memory for PNG buffer");
@@ -1779,7 +1779,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
         return NULL;
     }
 
-    unsigned char *rgba_buffer = malloc(out_size);
+    unsigned char *rgba_buffer = KfxAlloc(out_size);
     if (rgba_buffer == NULL)
     {
         ERRORLOG("Failed to allocate memory for decoded image");
@@ -1802,7 +1802,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
 
     // Convert RGBA to indexed palette format
     size_t indexed_size = ihdr.width * ihdr.height;
-    unsigned char *indexed_data = malloc(indexed_size);
+    unsigned char *indexed_data = KfxAlloc(indexed_size);
     if (indexed_data == NULL)
     {
         ERRORLOG("Failed to allocate memory for indexed image data");
@@ -1912,7 +1912,7 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
     if (is_raw && zip_info.uncompressed_size == raw_size)
     {
         // Load RAW format directly (256x256 8-bit indexed palette data)
-        unsigned char *indexed_data = malloc(raw_size);
+        unsigned char *indexed_data = KfxAlloc(raw_size);
         if (indexed_data == NULL)
         {
             ERRORLOG("Failed to allocate memory for RAW overlay");
@@ -2280,7 +2280,7 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
      * fails.
      */
     char *zip_path = strdup(path);
-    char **files = calloc((size_t)file_count, sizeof(char *));
+    char **files = KfxCalloc((size_t)file_count, sizeof(char *));
 
     if (zip_path == NULL || files == NULL)
     {
@@ -2647,7 +2647,7 @@ static int process_lens_mist_from_list(const char *path, unzFile zip, int idx, V
     else
     {
         // RAW format (256x256 = 65536 bytes)
-        mist_data = malloc(mist_size);
+        mist_data = KfxAlloc(mist_size);
         if (mist_data == NULL)
         {
             ERRORLOG("Failed to allocate memory for mist data");

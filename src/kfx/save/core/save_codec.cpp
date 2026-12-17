@@ -220,7 +220,7 @@ enum SaveResult save_reader_next(struct SaveReader *reader, struct SaveChunk *ch
 enum SaveResult save_chunk_unpack(const struct SaveChunk *chunk, uint8_t **out, uint32_t *out_len, struct SaveError *err)
 {
     char fcc[5];
-    auto *raw = static_cast<uint8_t *>(malloc(chunk->raw_len ? chunk->raw_len : 1));
+    auto *raw = static_cast<uint8_t *>(KfxAlloc(chunk->raw_len ? chunk->raw_len : 1));
     if (raw == nullptr)
         return save_fail(err, SVR_NoMemory, "out of memory reading chunk %s", fourcc_str(chunk->id, fcc));
     if (chunk->flags & SCF_Zlib)

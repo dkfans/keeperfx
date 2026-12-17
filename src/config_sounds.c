@@ -874,7 +874,7 @@ static TbBool load_sounds_config_file(const char *fname, unsigned short flags)
         return false;
     }
     
-    char* buf = (char*)calloc(len + 256, 1);
+    char* buf = (char*)KfxCalloc(len + 256, 1);
     if (buf == NULL)
     {
         ERRORLOG("Cannot allocate memory for %s", fname);

@@ -2356,7 +2356,7 @@ static int lua_set_custom_intralevel_data(lua_State *L)
         return 1;
     }
     uLongf zlen = compressBound(decompressed_len);
-    unsigned char *data = (unsigned char *)malloc(8 + zlen);
+    unsigned char *data = (unsigned char *)KfxAlloc(8 + zlen);
     if (data == NULL || compress2(data + 8, &zlen, (const Bytef *)raw, decompressed_len, Z_DEFAULT_COMPRESSION) != Z_OK)
     {
         free(data);
@@ -2413,7 +2413,7 @@ static size_t push_custom_intralevel_data(lua_State *L)
         lua_pushnil(L);
         return visible_len;
     }
-    char *raw = (char *)malloc(decompressed_len);
+    char *raw = (char *)KfxAlloc(decompressed_len);
     uLongf len = decompressed_len;
     if (raw == NULL || uncompress((Bytef *)raw, &len, data + 8, custom_intralevel_data_len - 8) != Z_OK || len != decompressed_len)
     {

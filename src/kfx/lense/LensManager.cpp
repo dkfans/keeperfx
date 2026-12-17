@@ -475,8 +475,8 @@ TbBool LensManager::AllocateBuffers()
         buffer_size = 256 * 256 + 2;
     }
     
-    m_lens_memory = (uint32_t*)calloc(buffer_size, sizeof(uint32_t));
-    m_spare_screen_memory = (unsigned char*)calloc(buffer_size, sizeof(unsigned char));
+    m_lens_memory = (uint32_t*)KfxCalloc(buffer_size, sizeof(uint32_t));
+    m_spare_screen_memory = (unsigned char*)KfxCalloc(buffer_size, sizeof(unsigned char));
     
     if (m_lens_memory == nullptr || m_spare_screen_memory == nullptr) {
         ERRORLOG("Failed to allocate lens buffers (%lu bytes)", buffer_size * sizeof(uint32_t));

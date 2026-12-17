@@ -32,7 +32,7 @@ TbBool load_toml_file(const char *fname,VALUE *value, unsigned short flags)
             WARNMSG("file \"%s\" doesn't exist or is too small.",fname);
         return false;
     }
-    char* buf = (char*)calloc(len + 256, 1);
+    char* buf = (char*)KfxCalloc(len + 256, 1);
     if (!buf) return false;
     // Loading file data
     long fsize = LbFileLoadAt(fname, buf);

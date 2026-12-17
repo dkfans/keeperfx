@@ -204,7 +204,7 @@ static TbBool reserve_turn_buffer(size_t needed)
     if (needed <= packet_turn_cap)
         return true;
     size_t ncap = max(needed, packet_turn_cap * 2);
-    unsigned char *nbuf = malloc(ncap);
+    unsigned char *nbuf = KfxAlloc(ncap);
     if (nbuf == NULL)
         return false;
     memcpy(nbuf, packet_turn_buf, packet_turn_len);
@@ -269,10 +269,10 @@ static TbBool encode_packet_bits(const unsigned char *buf, size_t len)
     const TbBool on_heap = (len > PACKET_TURN_MAX_SIZE);
     if (on_heap)
     {
-        zeros = malloc((len + 1) * sizeof(uint32_t));
-        cost = malloc((len + 1) * sizeof(uint32_t));
-        code = malloc(len + 1);
-        arg = malloc(len + 1);
+        zeros = KfxAlloc((len + 1) * sizeof(uint32_t));
+        cost = KfxAlloc((len + 1) * sizeof(uint32_t));
+        code = KfxAlloc(len + 1);
+        arg = KfxAlloc(len + 1);
         if ((zeros == NULL) || (cost == NULL) || (code == NULL) || (arg == NULL))
         {
             free(zeros); free(cost); free(code); free(arg);
@@ -627,7 +627,7 @@ static TbBool finish_turn_write(void)
         return true;
     unsigned char out_small[PACKET_TURN_MAX_SIZE * 3 / 2 + 2];
     const size_t out_cap = packet_turn_len * 3 / 2 + 2;
-    packet_bits_out = (out_cap <= sizeof(out_small)) ? out_small : malloc(out_cap);
+    packet_bits_out = (out_cap <= sizeof(out_small)) ? out_small : KfxAlloc(out_cap);
     if (packet_bits_out == NULL)
     {
         release_turn_buffer();
@@ -821,7 +821,7 @@ static TbBool read_long_turn_records(TbBool apply)
         } else
         if (apply && (kind == LTK_Resync))
         {
-            char *message = (char *)malloc(len > 0 ? len : 1);
+            char *message = (char *)KfxAlloc(len > 0 ? len : 1);
             if (message == NULL)
                 return false;
             if (!read_packet_bytes(message, len))

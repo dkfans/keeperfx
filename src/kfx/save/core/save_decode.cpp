@@ -451,8 +451,8 @@ static enum SaveResult stash_add(SaveDecoder *decoder, const char *struct_name, 
     decoder->stash = grown;
     SaveStashEntry *entry = &decoder->stash[decoder->stash_count];
     const size_t path_length = strlen(struct_name) + strlen(file_field->name) + 2;
-    entry->path = static_cast<char *>(malloc(path_length));
-    entry->bytes = static_cast<uint8_t *>(malloc(len ? static_cast<size_t>(len) : 1));
+    entry->path = static_cast<char *>(KfxAlloc(path_length));
+    entry->bytes = static_cast<uint8_t *>(KfxAlloc(len ? static_cast<size_t>(len) : 1));
     if ((entry->path == nullptr) || (entry->bytes == nullptr))
     {
         free(entry->path);
