@@ -19,6 +19,7 @@
 /******************************************************************************/
 #define INTERNAL
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_dernc.h"
 
 #include <stdio.h>
@@ -489,7 +490,7 @@ long UnpackM1(void * buffer, ulong bufsize)
     } else {
         memcpy(buffer, unpacked, header.unpacked_size);
     }
-    free(unpacked);
+    KfxFree(unpacked);
     return retcode;
 }
 

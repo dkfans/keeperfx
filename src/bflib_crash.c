@@ -22,6 +22,7 @@
 #endif
 
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "bflib_crash.h"
 #include "replay.h"
@@ -565,7 +566,7 @@ static void _backtrace_posix(int depth)
                     printed_idx++;
                 }
             }
-            free(symbols);
+            free(symbols); // allocated by backtrace_symbols(), not KfxAlloc
         }
     }
 }

@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_basics.h"
 #include "game_legacy.h"
 #include "game_merge.h"
@@ -85,11 +86,11 @@ bool Write(IFileSystem &filesystem, const char *fname, const CatalogueEntry *cen
     if (lua_len > INT32_MAX)
     {
         SAVEWARN("can't build the save: the Lua state is too large");
-        free(lua_data);
+        KfxFree(lua_data);
         return false;
     }
     enum SaveResult result = Build(&game, &intralvl, custom_intralevel_data, custom_intralevel_data_len, conf_baseline, lua_data, (uint32_t)lua_len, centry, &out, &err);
-    free(lua_data);
+    KfxFree(lua_data);
     if (result != SVR_Ok)
     {
         SAVEWARN("can't build the save: %s", err.message);
@@ -246,10 +247,10 @@ enum SaveResult Read(IFileSystem &filesystem, const char *fname, CatalogueEntry 
 
 void FreeReadResult(ReadResult *out)
 {
-    free(out->nams_data);
-    free(out->conf_data);
-    free(out->lua_data);
-    free(out->custom_ilvl_data);
+    KfxFree(out->nams_data);
+    KfxFree(out->conf_data);
+    KfxFree(out->lua_data);
+    KfxFree(out->custom_ilvl_data);
     memset(out, 0, sizeof(*out));
 }
 

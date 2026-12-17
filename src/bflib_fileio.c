@@ -20,6 +20,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_fileio.h"
 
 #include <errno.h>
@@ -150,13 +151,13 @@ int create_directory_for_file(const char * fname)
     if (mkdir(tmp, 0755) != 0) {
 #endif
       if (errno != EEXIST) {
-        free(tmp);
+        KfxFree(tmp);
         return 0;
       }
     }
     separator = strchr(++separator, '/');
   }
-  free(tmp);
+  KfxFree(tmp);
   return 1;
 }
 

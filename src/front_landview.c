@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "front_landview.h"
 #include "front_landview_textbox.h"
@@ -938,7 +939,7 @@ void unload_map_and_window(void)
     if (map_window_buf != NULL)
     {
         RendererWaitIdle();
-        free(map_window_buf);
+        KfxFree(map_window_buf);
         map_window_buf = NULL;
     }
     map_window_len = 0;
@@ -1009,7 +1010,7 @@ TbBool load_map_and_window(LevelNumber lvnum)
     if (map_window_buf != NULL)
     {
         RendererWaitIdle();
-        free(map_window_buf);
+        KfxFree(map_window_buf);
     }
     map_window_buf = (unsigned char *)KfxAlloc(wlen);
     if (map_window_buf == NULL)

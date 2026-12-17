@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_render.h"
 
 #include "globals.h"
@@ -48,7 +49,7 @@ void finish_bflib_render()
 {
     if (polyscans)
     {
-        free(polyscans);
+        KfxFree(polyscans);
         polyscans = NULL;
     }
 }

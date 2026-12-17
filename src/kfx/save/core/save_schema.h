@@ -7,6 +7,7 @@
 #define KFX_SAVE_SCHEMA_H
 
 #include <stdbool.h>
+#include "kfx_memory.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -317,7 +318,7 @@ struct SaveFileSchemaOwner : SaveFileSchema {
 };
 struct SaveStructListOwner : SaveStructList {
     SaveStructListOwner() : SaveStructList() {}
-    ~SaveStructListOwner() { free(static_cast<void *>(structs)); }
+    ~SaveStructListOwner() { KfxFree(static_cast<void *>(structs)); }
     SaveStructListOwner(const SaveStructListOwner &) = delete;
     SaveStructListOwner &operator=(const SaveStructListOwner &) = delete;
 };

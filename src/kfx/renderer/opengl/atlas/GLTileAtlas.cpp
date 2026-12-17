@@ -6,6 +6,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/opengl/atlas/GLTileAtlas.h"
 #include "kfx/renderer/opengl/core/GLResourceMapper.h"
 
@@ -143,7 +144,7 @@ void GLTileAtlas::Free()
 {
     if (m_r8_scratch)
     {
-        free(m_r8_scratch);
+        KfxFree(m_r8_scratch);
         m_r8_scratch = nullptr;
     }
     ResetSets();

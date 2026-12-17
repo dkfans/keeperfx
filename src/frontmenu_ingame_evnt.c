@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "frontmenu_ingame_evnt.h"
 #include "globals.h"
@@ -1334,7 +1335,7 @@ void draw_consolelog()
             line_buffer[sub_len] = '\0';
 
             LbTextDrawResized(text_height, draw_ypos, text_height, line_buffer);
-            free(line_buffer);
+            KfxFree(line_buffer);
             draw_ypos += text_height; // Move to the next line position
             offset += sub_len;
             totalLinesDrawn++;

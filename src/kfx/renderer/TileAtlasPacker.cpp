@@ -6,6 +6,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/TileAtlasPacker.h"
 
 #include "engine_textures.h"   // block_ptrs[], TEXTURE_BLOCKS_COUNT, TEXTURE_*
@@ -48,7 +49,7 @@ void TileAtlasPacker::FreePacker()
 {
     if (m_rgba_scratch)
     {
-        free(m_rgba_scratch);
+        KfxFree(m_rgba_scratch);
         m_rgba_scratch = nullptr;
     }
 }

@@ -16,6 +16,7 @@
 /******************************************************************************/
 
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include <toml.h>
 #include <string.h>
 #include <stdlib.h>
@@ -92,7 +93,7 @@ static void add_entry_to_translation_table(const char *alias, const char *text)
     TranslationEntry *entry = &translation_table[entry_index];
     if (!is_new_entry)
     {
-        free(entry->text);
+        KfxFree(entry->text);
         entry->text = NULL;
     }
 
@@ -143,7 +144,7 @@ void clear_translation_table(void)
 {
     for (int32_t i = 0; i < translation_count; i++)
     {
-        free(translation_table[i].text);
+        KfxFree(translation_table[i].text);
         translation_table[i].text = NULL;
         translation_table[i].alias[0] = '\0';
     }
@@ -175,7 +176,7 @@ static TbBool load_translation_config_file(const char* filepath, unsigned short 
     if (fsize < len)
     {
         WARNMSG("Failed to read translation file \"%s\".", filepath);
-        free(buf);
+        KfxFree(buf);
         return false;
     }
 
@@ -184,10 +185,10 @@ static TbBool load_translation_config_file(const char* filepath, unsigned short 
     if (toml_parse(buf, errbuf, sizeof(errbuf), &root))
     {
         WARNMSG("Failed to parse translation file \"%s\": %s", filepath, errbuf);
-        free(buf);
+        KfxFree(buf);
         return false;
     }
-    free(buf);
+    KfxFree(buf);
 
     value_dict_walk_sorted(&root, translation_section_visitor, NULL);
 

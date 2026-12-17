@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "creature_states_tortr.h"
 #include "globals.h"
 
@@ -442,8 +443,8 @@ long reveal_players_map_to_player(struct Thing *thing, PlayerNumber benefit_plyr
         pt_idx++;
     }
     while ( pts_count >= pt_idx );
-    free(revealed_pts);
-    free(ownership_map);
+    KfxFree(revealed_pts);
+    KfxFree(ownership_map);
 
     if (reveal_success)
     {

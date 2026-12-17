@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "creature_graphics.h"
 
@@ -649,7 +650,7 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
         tmp[i].frame_flags = 0;
     }
     memcpy(src_buf, tmp, items * sizeof(struct KeeperSprite));
-    free(tmp);
+    KfxFree(tmp);
 }
 
 /******************************************************************************/

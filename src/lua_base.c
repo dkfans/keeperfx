@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -707,7 +708,7 @@ char *lua_get_serialised_data(size_t *len)
     *len = 0;
     struct LuaSerialization operation = {"GetSerializedData", NULL, NULL, 0};
     if (!call_lua_serialization(&operation)) {
-        free(operation.output);
+        KfxFree(operation.output);
         return NULL;
     }
     *len = operation.length;

@@ -5,6 +5,7 @@
  */
 /******************************************************************************/
 #include "save_schema.h"
+#include "kfx_memory.h"
 #include "save_internal.h"
 #include "save_bytes.h"
 
@@ -74,19 +75,19 @@ void save_schema_free(struct SaveFileSchema *schema)
         for (uint32_t field_index = 0; field_index < file_struct->field_count; field_index++)
         {
             SaveFileField *file_field = &file_struct->fields[field_index];
-            free(file_field->name);
-            free(file_field->sub_type);
+            KfxFree(file_field->name);
+            KfxFree(file_field->sub_type);
             for (uint32_t member_index = 0; member_index < file_field->member_count; member_index++)
             {
-                free(file_field->members[member_index].name);
-                free(file_field->members[member_index].sub_type);
+                KfxFree(file_field->members[member_index].name);
+                KfxFree(file_field->members[member_index].sub_type);
             }
-            free(file_field->members);
+            KfxFree(file_field->members);
         }
-        free(file_struct->fields);
-        free(file_struct->name);
+        KfxFree(file_struct->fields);
+        KfxFree(file_struct->name);
     }
-    free(schema->structs);
+    KfxFree(schema->structs);
     memset(schema, 0, sizeof(*schema));
 }
 

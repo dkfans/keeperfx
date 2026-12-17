@@ -657,7 +657,7 @@ short save_settings(void)
 #undef TOSAVE
 
     LbFileSaveAt(fname, buf, len);
-    free(buf);
+    KfxFree(buf);
     settings_saved = settings;
     net_config_saved = net_config_info;
     skirmish_config_saved = skirmish_config_info;

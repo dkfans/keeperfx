@@ -3,6 +3,7 @@
 // Created by Sim on 12/31/22.
 
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "value_util.h"
 #include "config.h"
 #include "config_creature.h"
@@ -40,7 +41,7 @@ TbBool load_toml_file(const char *fname,VALUE *value, unsigned short flags)
     if (fsize < len)
     {
         WARNMSG("failed to read file \"%s\".",fname);
-        free(buf);
+        KfxFree(buf);
         return false;
     }
 
@@ -49,10 +50,10 @@ TbBool load_toml_file(const char *fname,VALUE *value, unsigned short flags)
     if (toml_parse((char*)buf, err, sizeof(err), value))
     {
         WARNMSG("Unable to load %s file\n %s", fname, err);
-        free(buf);
+        KfxFree(buf);
         return false;
     }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 

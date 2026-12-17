@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "bflib_sprfnt.h"
 
@@ -993,7 +994,7 @@ TbBool LbTextDrawResizedFmt(int posx, int posy, int units_per_px, const char *fm
     vsnprintf(text, TEXT_DRAW_MAX_LEN, fmt, val);
     va_end(val);
     TbBool result = LbTextDrawResized(posx, posy, units_per_px, text);
-    free(text);
+    KfxFree(text);
     return result;
 }
 
@@ -1635,7 +1636,7 @@ static short load_unifont_file(struct AsianFont * dbcfont)
     if (LbFileRead(fhandle, index_buf, index_bytes) != index_bytes)
     {
         ERRORLOG("Error reading unifont index from \"%s\"", fpath);
-        free(index_buf);
+        KfxFree(index_buf);
         LbFileClose(fhandle);
         return 3;
     }
@@ -1644,15 +1645,15 @@ static short load_unifont_file(struct AsianFont * dbcfont)
     if (data_buf == NULL)
     {
         ERRORLOG("Can't allocate memory for unifont data");
-        free(index_buf);
+        KfxFree(index_buf);
         LbFileClose(fhandle);
         return 2;
     }
     if (data_len > 0 && LbFileRead(fhandle, data_buf, data_len) != data_len)
     {
         ERRORLOG("Error reading unifont data from \"%s\"", fpath);
-        free(index_buf);
-        free(data_buf);
+        KfxFree(index_buf);
+        KfxFree(data_buf);
         LbFileClose(fhandle);
         return 3;
     }
@@ -1663,10 +1664,10 @@ static short load_unifont_file(struct AsianFont * dbcfont)
     if (widths == NULL || offsets == NULL)
     {
         ERRORLOG("Can't allocate memory for unifont index arrays");
-        free(index_buf);
-        free(data_buf);
-        free(widths);
-        free(offsets);
+        KfxFree(index_buf);
+        KfxFree(data_buf);
+        KfxFree(widths);
+        KfxFree(offsets);
         return 2;
     }
     for (unsigned int i = 0; i < UNIFONT_INDEX_COUNT; ++i)
@@ -1681,15 +1682,15 @@ static short load_unifont_file(struct AsianFont * dbcfont)
             if ((long)max_offset > data_len)
             {
                 ERRORLOG("Invalid unifont offset for codepoint %u", i);
-                free(index_buf);
-                free(data_buf);
-                free(widths);
-                free(offsets);
+                KfxFree(index_buf);
+                KfxFree(data_buf);
+                KfxFree(widths);
+                KfxFree(offsets);
                 return 3;
             }
         }
     }
-    free(index_buf);
+    KfxFree(index_buf);
     dbcfont->data = data_buf;
     dbcfont->widths = widths;
     dbcfont->offsets = offsets;

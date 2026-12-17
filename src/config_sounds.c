@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "config_sounds.h"
 #include "config.h"
 #include "bflib_basics.h"
@@ -885,7 +886,7 @@ static TbBool load_sounds_config_file(const char *fname, unsigned short flags)
     len = LbFileLoadAt(fname, buf);
     if (len <= 0)
     {
-        free(buf);
+        KfxFree(buf);
         ERRORLOG("Cannot load file %s", fname);
         return false;
     }
@@ -899,7 +900,7 @@ static TbBool load_sounds_config_file(const char *fname, unsigned short flags)
     }
     parse_speech_section(buf, len, fname, flags);
     
-    free(buf);
+    KfxFree(buf);
     return result;
 }
 

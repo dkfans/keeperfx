@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "map_utils.h"
 
 #include "globals.h"
@@ -241,9 +242,9 @@ void slabs_fill_iterate_from_slab(MapSlabCoord src_slab_x, MapSlabCoord src_slab
             }
         }
     }
-    free(stack_x);
-    free(stack_y);
-    free(visited);
+    KfxFree(stack_x);
+    KfxFree(stack_y);
+    KfxFree(visited);
 }
 
 /** Retrieves index for small_around[] array which leads to the area closer to given destination.

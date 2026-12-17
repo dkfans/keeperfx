@@ -19,6 +19,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "custom_zip.h"
 #include "bflib_basics.h"
 #include "bflib_fileio.h"
@@ -149,13 +150,13 @@ TbBool read_map_zip_entry(LevelNumber lvnum, const char *entry_name, unsigned ch
                             else
                             {
                                 WARNLOG("Failed to read '%s' from '%s'", entry_name, fname);
-                                free(data);
+                                KfxFree(data);
                             }
                             unzCloseCurrentFile(zip);
                         }
                         else
                         {
-                            free(data);
+                            KfxFree(data);
                         }
                     }
                 }

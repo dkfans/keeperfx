@@ -9,6 +9,7 @@
 #define KFX_SAVEMANAGER_H
 
 #include <stdint.h>
+#include "kfx_memory.h"
 
 #include "bflib_basics.h"
 #include "kfx/save/SaveTypes.h"
@@ -61,7 +62,7 @@ int SaveManager_CampaignHasProgress(const struct GameCampaign *campgn);
 void SaveManager_UpdateCampaignPercents(struct CampaignsList *clist);
 void SaveManager_DeleteContinueLink(void);
 
-/** A campaign's high score table. The table comes back malloc'd, to be freed with free(); it is
+/** A campaign's high score table. The table comes back malloc'd, to be freed with KfxFree(); it is
  *  NULL when there are no entries or on any error. */
 enum SaveResult SaveManager_ReadHighScores(const char *fname, struct HighScore **table, uint32_t *count,
     struct SaveError *err);

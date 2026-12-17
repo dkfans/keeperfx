@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_fmvids.h"
 #include "bflib_video.h"
 #include "kfx/renderer/RendererManager.h"
@@ -1376,7 +1377,7 @@ extern "C" short anim_stop()
 		return false;
 	}
 	animation.outfhndl = nullptr;
-	free(animation.chunkdata);
+	KfxFree(animation.chunkdata);
 	animation.chunkdata=NULL;
 	animation.state_flags = 0;
 	return true;

@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "../../pre_inc.h"
+#include "kfx_memory.h"
 #include "OverlayEffect.h"
 
 #include <string.h>
@@ -81,7 +82,7 @@ COverlayRenderer::~COverlayRenderer()
     // Only free if we allocated the data (file fallback path)
     if (m_owns_data && m_overlay_data != NULL)
     {
-        free(m_overlay_data);
+        KfxFree(m_overlay_data);
     }
     m_overlay_data = NULL;
 }
@@ -140,7 +141,7 @@ TbBool COverlayRenderer::LoadOverlay(long lens_idx)
         {
             WARNLOG("Failed to load overlay '%s' from registry or files for lens %ld", 
                     cfg->overlay_file, lens_idx);
-            free(m_overlay_data);
+            KfxFree(m_overlay_data);
             m_overlay_data = NULL;
             m_owns_data = false;
             return false;

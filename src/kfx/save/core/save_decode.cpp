@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "save_schema.h"
+#include "kfx_memory.h"
 #include "save_internal.h"
 #include "save_bytes.h"
 
@@ -109,10 +110,10 @@ void save_decoder_free(struct SaveDecoder *decoder)
     delete static_cast<DecoderState *>(decoder->priv);
     for (uint32_t stash_index = 0; stash_index < decoder->stash_count; stash_index++)
     {
-        free(decoder->stash[stash_index].path);
-        free(decoder->stash[stash_index].bytes);
+        KfxFree(decoder->stash[stash_index].path);
+        KfxFree(decoder->stash[stash_index].bytes);
     }
-    free(decoder->stash);
+    KfxFree(decoder->stash);
     memset(decoder, 0, sizeof(*decoder));
 }
 
@@ -445,7 +446,7 @@ static enum SaveResult apply_default(const DefaultOp &op, uint8_t *base, SaveErr
 static enum SaveResult stash_add(SaveDecoder *decoder, const char *struct_name, const SaveFileField *file_field,
     const uint8_t *bytes, uint32_t len, SaveError *err)
 {
-    auto *grown = static_cast<SaveStashEntry *>(realloc(decoder->stash, (decoder->stash_count + 1) * sizeof(SaveStashEntry)));
+    auto *grown = static_cast<SaveStashEntry *>(KfxRealloc(decoder->stash, (decoder->stash_count + 1) * sizeof(SaveStashEntry)));
     if (grown == nullptr)
         return save_fail(err, SVR_NoMemory, "out of memory");
     decoder->stash = grown;
@@ -455,8 +456,8 @@ static enum SaveResult stash_add(SaveDecoder *decoder, const char *struct_name, 
     entry->bytes = static_cast<uint8_t *>(KfxAlloc(len ? static_cast<size_t>(len) : 1));
     if ((entry->path == nullptr) || (entry->bytes == nullptr))
     {
-        free(entry->path);
-        free(entry->bytes);
+        KfxFree(entry->path);
+        KfxFree(entry->bytes);
         return save_fail(err, SVR_NoMemory, "out of memory");
     }
     snprintf(entry->path, path_length, "%s.%s", struct_name, file_field->name);

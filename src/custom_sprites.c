@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "custom_sprites.h"
 #include "custom_zip.h"
 #include "creature_graphics.h"
@@ -152,12 +153,12 @@ static int cmp_named_command(const void *a, const void *b);
 static void clear_lens_assets(void)
 {
     for (int i = 0; i < num_added_lens_overlays; i++) {
-        free(added_lens_overlays[i].name);
-        free(added_lens_overlays[i].data);
+        KfxFree(added_lens_overlays[i].name);
+        KfxFree(added_lens_overlays[i].data);
     }
     for (int i = 0; i < num_added_lens_mists; i++) {
-        free(added_lens_mists[i].name);
-        free(added_lens_mists[i].data);
+        KfxFree(added_lens_mists[i].name);
+        KfxFree(added_lens_mists[i].data);
     }
     num_added_lens_overlays = 0;
     num_added_lens_mists = 0;
@@ -220,11 +221,11 @@ struct TbSpriteSheet *load_custom_sheet_from_zip(const char *path, const unsigne
     if (!add_custom_json_with_data(path, "ensigns.json", process_sheet, &context))
     {
         ERRORLOG("add_custom_json_with_data failed");
-        free((void *)conversion_table);
+        KfxFree((void *)conversion_table);
         free_spritesheet(&sheet);
         return NULL;
     }
-    free((void *)conversion_table);
+    KfxFree((void *)conversion_table);
     return sheet;
 }
 
@@ -443,13 +444,13 @@ static void clear_custom_ensigns(void)
     {
         if (added_ensigns[i].name != NULL)
         {
-            free((char *) added_ensigns[i].name);
+            KfxFree((char *) added_ensigns[i].name);
             added_ensigns[i].name = NULL;
         }
-        free(custom_ensign_data[i].zip_path);
+        KfxFree(custom_ensign_data[i].zip_path);
         for (int j = 0; j < custom_ensign_data[i].file_count; j++)
-            free(custom_ensign_data[i].files[j]);
-        free(custom_ensign_data[i].files);
+            KfxFree(custom_ensign_data[i].files[j]);
+        KfxFree(custom_ensign_data[i].files);
     }
     num_added_ensigns = 0;
     memset(added_ensigns, 0, sizeof(added_ensigns));
@@ -489,7 +490,7 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         if (keepersprite_add[i] != NULL)
         {
-            free(keepersprite_add[i]);
+            KfxFree(keepersprite_add[i]);
             keepersprite_add[i] = NULL;
         }
     }
@@ -498,7 +499,7 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         if (added_sprites[i].name != NULL)
         {
-            free((char *) added_sprites[i].name);
+            KfxFree((char *) added_sprites[i].name);
         }
     }
     num_added_sprite = 0;
@@ -509,7 +510,7 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         if (added_icons[i].name != NULL)
         {
-            free((char *) added_icons[i].name);
+            KfxFree((char *) added_icons[i].name);
             added_icons[i].name = NULL;
         }
     }
@@ -712,7 +713,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
             if (endl == value)
             {
                 WARNLOG("Invalid Frame metadata at %s/%s", path, subpath);
-                free(text);
+                KfxFree(text);
                 spng_ctx_free(ctx);
                 return 1;
             }
@@ -723,7 +724,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
 
     if (found != 3) // Scene + Camera + Frame
     {
-        free(text);
+        KfxFree(text);
         spng_ctx_free(ctx);
         return 0; // File without metadata is not a problem
     }
@@ -744,7 +745,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
     if (lr_dir < 0)
     {
         WARNLOG("Unknown frame: %s/%s dir:%s ", path, subpath, camera);
-        free(text);
+        KfxFree(text);
         spng_ctx_free(ctx);
         return 1;
     }
@@ -761,7 +762,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
                 if (!value_bool(rotated))
                 {
                     WARNLOG("Too many frames and Rotated is false");
-                    free(text);
+                    KfxFree(text);
                     spng_ctx_free(ctx);
                     return 1;
                 }
@@ -775,7 +776,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
                 if (!value_int32(rotated))
                 {
                     WARNLOG("Too many frames and Rotated is false");
-                    free(text);
+                    KfxFree(text);
                     spng_ctx_free(ctx);
                     return 1;
                 }
@@ -783,7 +784,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
             default:
             {
                 WARNLOG("'rotatable' has unexpected value");
-                free(text);
+                KfxFree(text);
                 spng_ctx_free(ctx);
                 return 1;
             }
@@ -815,7 +816,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
     else if (value_type(row) != VALUE_DICT)
     {
         ERRORLOG("Invalid frame record");
-        free(text);
+        KfxFree(text);
         spng_ctx_free(ctx);
         return 1;
     }
@@ -828,7 +829,7 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
     }
     value_init_string(dst, subpath);
 
-    free(text);
+    KfxFree(text);
     spng_ctx_free(ctx);
     return 0;
 }
@@ -848,7 +849,7 @@ static int read_png_icon(unzFile zip, const char *path, const char *subpath, int
     }
 
     add_sprite(custom_sprites, sprite.SWidth, sprite.SHeight, sz, sprite.Data);
-    free(sprite.Data);
+    KfxFree(sprite.Data);
     *icon_ptr = next_free_icon + GUI_PANEL_SPRITES_COUNT;
     next_free_icon++;
 
@@ -970,11 +971,11 @@ static int read_png_to_sheet(unzFile zip, const char *path, const char *subpath,
 
     if (!add_sprite(sheet, sprite.SWidth, sprite.SHeight, sz, sprite.Data))
     {
-        free(sprite.Data);
+        KfxFree(sprite.Data);
         return 0;
     }
 
-    free(sprite.Data);
+    KfxFree(sprite.Data);
 
     return 1;
 }
@@ -1282,7 +1283,7 @@ struct StrBuf
 static int dump_callback(const char *str, size_t size, void *user_data)
 {
     struct StrBuf *buf = user_data;
-    buf->ptr = realloc(buf->ptr, buf->size + size + 1);
+    buf->ptr = KfxRealloc(buf->ptr, buf->size + size + 1);
     memcpy(buf->ptr + buf->size, str, size);
     buf->size += size;
     buf->ptr[buf->size] = 0;
@@ -1500,7 +1501,7 @@ static int process_sprite_from_list(const char *path, unzFile zip, int idx, VALU
             return 0;
         }
         spr = &added_sprites[num_added_sprite++];
-        spr->name = strdup(name);
+        spr->name = KfxStrDup(name);
         spr->num = context.td_id;
     }
 
@@ -1725,7 +1726,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     if (unzReadCurrentFile(zip, png_buffer, zip_info->uncompressed_size) != zip_info->uncompressed_size)
     {
         WARNLOG("Failed to read '%s' from '%s'", file, path);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1734,7 +1735,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     if (ctx == NULL)
     {
         ERRORLOG("Failed to create spng context");
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1746,7 +1747,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     {
         ERRORLOG("Failed to set PNG buffer for '%s'", file);
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1756,7 +1757,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     {
         ERRORLOG("spng_get_ihdr() error: %s for '%s'", spng_strerror(r), file);
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1764,7 +1765,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     {
         WARNLOG("Invalid image dimensions (%dx%d) in '%s'", ihdr.width, ihdr.height, file);
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1775,7 +1776,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     {
         ERRORLOG("Failed to get decoded image size for '%s'", file);
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
@@ -1784,21 +1785,21 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     {
         ERRORLOG("Failed to allocate memory for decoded image");
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
     if (spng_decode_image(ctx, rgba_buffer, out_size, fmt, SPNG_DECODE_TRNS))
     {
         ERRORLOG("Failed to decode PNG '%s'", file);
-        free(rgba_buffer);
+        KfxFree(rgba_buffer);
         spng_ctx_free(ctx);
-        free(png_buffer);
+        KfxFree(png_buffer);
         return NULL;
     }
 
     spng_ctx_free(ctx);
-    free(png_buffer);
+    KfxFree(png_buffer);
 
     // Convert RGBA to indexed palette format
     size_t indexed_size = ihdr.width * ihdr.height;
@@ -1806,7 +1807,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
     if (indexed_data == NULL)
     {
         ERRORLOG("Failed to allocate memory for indexed image data");
-        free(rgba_buffer);
+        KfxFree(rgba_buffer);
         return NULL;
     }
 
@@ -1844,7 +1845,7 @@ static unsigned char* decode_png_to_indexed_internal(unzFile zip, const char *fi
         }
     }
 
-    free(rgba_buffer);
+    KfxFree(rgba_buffer);
 
     *out_width = ihdr.width;
     *out_height = ihdr.height;
@@ -1923,7 +1924,7 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
         if (unzReadCurrentFile(zip, indexed_data, raw_size) != raw_size)
         {
             WARNLOG("Failed to read RAW file '%s' from '%s'", file, path);
-            free(indexed_data);
+            KfxFree(indexed_data);
             unzCloseCurrentFile(zip);
             return 0;
         }
@@ -1944,7 +1945,7 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
         if (existing)
         {
             // Override existing overlay
-            free(existing->data);
+            KfxFree(existing->data);
             existing->data = indexed_data;
             existing->width = 256;
             existing->height = 256;
@@ -1955,11 +1956,11 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
             if (num_added_lens_overlays >= MAX_LENS_OVERLAYS)
             {
                 ERRORLOG("Too many lens overlays (max %d)", MAX_LENS_OVERLAYS);
-                free(indexed_data);
+                KfxFree(indexed_data);
                 return 0;
             }
 
-            added_lens_overlays[num_added_lens_overlays].name = strdup(name);
+            added_lens_overlays[num_added_lens_overlays].name = KfxStrDup(name);
             added_lens_overlays[num_added_lens_overlays].data = indexed_data;
             added_lens_overlays[num_added_lens_overlays].width = 256;
             added_lens_overlays[num_added_lens_overlays].height = 256;
@@ -1982,7 +1983,7 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
     {
         WARNLOG("Invalid lens overlay dimensions (%dx%d) in '%s'", width, height, file);
-        free(indexed_data);
+        KfxFree(indexed_data);
         return 0;
     }
 
@@ -2000,7 +2001,7 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
     if (existing)
     {
         // Override existing overlay
-        free(existing->data);
+        KfxFree(existing->data);
         existing->data = indexed_data;
         existing->width = width;
         existing->height = height;
@@ -2011,11 +2012,11 @@ static int process_lens_overlay_from_list(const char *path, unzFile zip, int idx
         if (num_added_lens_overlays >= MAX_LENS_OVERLAYS)
         {
             ERRORLOG("Too many lens overlays (max %d)", MAX_LENS_OVERLAYS);
-            free(indexed_data);
+            KfxFree(indexed_data);
             return 0;
         }
         
-        added_lens_overlays[num_added_lens_overlays].name = strdup(name);
+        added_lens_overlays[num_added_lens_overlays].name = KfxStrDup(name);
         added_lens_overlays[num_added_lens_overlays].data = indexed_data;
         added_lens_overlays[num_added_lens_overlays].width = width;
         added_lens_overlays[num_added_lens_overlays].height = height;
@@ -2053,10 +2054,10 @@ static int process_icon_from_list(const char *path, unzFile zip, int idx, VALUE 
     if (value_type(file_value) == VALUE_STRING)
     {
         // convert "String" to ["String"]
-        char *tmp = strdup(value_string(file_value));
+        char *tmp = KfxStrDup(value_string(file_value));
         value_init_array(file_value);
         value_init_string(value_array_append(file_value), tmp);
-        free(tmp);
+        KfxFree(tmp);
     }
     else if (value_type(file_value) != VALUE_ARRAY)
     {
@@ -2116,7 +2117,7 @@ static int process_icon_from_list(const char *path, unzFile zip, int idx, VALUE 
             return 0;
         }
         spr = &added_icons[num_added_icons];
-        spr->name = strdup(name);
+        spr->name = KfxStrDup(name);
         spr->num = first_icon;
         int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
         if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
@@ -2144,10 +2145,10 @@ static int process_sheet_from_list(const char *path, unzFile zip, int idx, VALUE
 
     if (value_type(file_value) == VALUE_STRING)
     {
-        char *tmp = strdup(value_string(file_value));
+        char *tmp = KfxStrDup(value_string(file_value));
         value_init_array(file_value);
         value_init_string(value_array_append(file_value), tmp);
-        free(tmp);
+        KfxFree(tmp);
     }
     else if (value_type(file_value) != VALUE_ARRAY)
     {
@@ -2209,7 +2210,7 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
 
     if (value_type(file_value) == VALUE_STRING)
     {
-        char *tmp = strdup(value_string(file_value));
+        char *tmp = KfxStrDup(value_string(file_value));
 
         if (tmp == NULL)
         {
@@ -2219,7 +2220,7 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
 
         value_init_array(file_value);
         value_init_string(value_array_append(file_value), tmp);
-        free(tmp);
+        KfxFree(tmp);
     }
     else if (value_type(file_value) != VALUE_ARRAY)
     {
@@ -2261,7 +2262,7 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
 
         ensign_id = num_added_ensigns;
 
-        added_ensigns[ensign_id].name = strdup(name);
+        added_ensigns[ensign_id].name = KfxStrDup(name);
 
         added_ensigns[ensign_id].num = ensign_id;
 
@@ -2279,13 +2280,13 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
      * previous one. This preserves the old definition if allocation
      * fails.
      */
-    char *zip_path = strdup(path);
+    char *zip_path = KfxStrDup(path);
     char **files = KfxCalloc((size_t)file_count, sizeof(char *));
 
     if (zip_path == NULL || files == NULL)
     {
-        free(zip_path);
-        free(files);
+        KfxFree(zip_path);
+        KfxFree(files);
 
         ERRORLOG("Unable to allocate data for custom ensign '%s'", name);
         return 0;
@@ -2295,17 +2296,17 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
     {
         const char *file = value_string(value_array_get(file_value, i));
 
-        files[i] = strdup(file);
+        files[i] = KfxStrDup(file);
 
         if (files[i] == NULL)
         {
             for (int j = 0; j < i; j++)
             {
-                free(files[j]);
+                KfxFree(files[j]);
             }
 
-            free(files);
-            free(zip_path);
+            KfxFree(files);
+            KfxFree(zip_path);
 
             ERRORLOG("Unable to allocate filename for custom ensign '%s'", name);
             return 0;
@@ -2314,14 +2315,14 @@ static int process_ensign_from_list(const char *path, unzFile zip, int idx, VALU
 
     struct CustomEnsignData *data = &custom_ensign_data[ensign_id];
 
-    free(data->zip_path);
+    KfxFree(data->zip_path);
 
     for (int i = 0; i < data->file_count; i++)
     {
-        free(data->files[i]);
+        KfxFree(data->files[i]);
     }
 
-    free(data->files);
+    KfxFree(data->files);
 
     data->zip_path = zip_path;
     data->files = files;
@@ -2473,14 +2474,14 @@ struct TbSpriteSheet *load_custom_ensigns_into_sheet(struct TbSpriteSheet *sheet
         {
             ERRORLOG("Unable to load custom ensign '%s'", added_ensigns[i].name);
 
-            free((void *)conversion_table);
+            KfxFree((void *)conversion_table);
             
             ERRORLOG("Unable to load custom ensign , failed to process palette");
             return NULL;
         }
     }
 
-    free((void *)conversion_table);
+    KfxFree((void *)conversion_table);
 
     return sheet;
 }
@@ -2638,7 +2639,7 @@ static int process_lens_mist_from_list(const char *path, unzFile zip, int idx, V
         {
             WARNLOG("Invalid mist dimensions for '%s' in '%s': expected 256x256, got %dx%d", 
                     file, path, width, height);
-            free(mist_data);
+            KfxFree(mist_data);
             return 0;
         }
 
@@ -2658,7 +2659,7 @@ static int process_lens_mist_from_list(const char *path, unzFile zip, int idx, V
         if (unzReadCurrentFile(zip, mist_data, mist_size) != mist_size)
         {
             WARNLOG("Failed to read mist file '%s' from '%s'", file, path);
-            free(mist_data);
+            KfxFree(mist_data);
             unzCloseCurrentFile(zip);
             return 0;
         }
@@ -2681,7 +2682,7 @@ static int process_lens_mist_from_list(const char *path, unzFile zip, int idx, V
     if (existing)
     {
         // Override existing mist
-        free(existing->data);
+        KfxFree(existing->data);
         existing->data = mist_data;
         JUSTLOG("Overriding lens mist '%s/%s'", path, name);
     }
@@ -2691,11 +2692,11 @@ static int process_lens_mist_from_list(const char *path, unzFile zip, int idx, V
         if (num_added_lens_mists >= MAX_LENS_MISTS)
         {
             ERRORLOG("Too many lens mists (max %d)", MAX_LENS_MISTS);
-            free(mist_data);
+            KfxFree(mist_data);
             return 0;
         }
 
-        added_lens_mists[num_added_lens_mists].name = strdup(name);
+        added_lens_mists[num_added_lens_mists].name = KfxStrDup(name);
         added_lens_mists[num_added_lens_mists].data = mist_data;
         num_added_lens_mists++;
         SYNCDBG(8, "Added lens mist '%s' (256x256)", name);
@@ -2818,7 +2819,7 @@ int32_t get_anim_id(const char *name, struct ObjectConfigStats *objst)
 
     if (strrchr(name, ':') != NULL)
     {
-        char *name2 = strdup(name);
+        char *name2 = KfxStrDup(name);
         char *P = strchr(name2, ':');
         *P = 0; // removing :
         P++;
@@ -2829,7 +2830,7 @@ int32_t get_anim_id(const char *name, struct ObjectConfigStats *objst)
         if (!val)
         {
             ERRORLOG("Unable to find sprite %s", name);
-            free(name2);
+            KfxFree(name2);
             return 0;
         }
         if (0 == strcmp(P, "NORTH"))
@@ -2869,7 +2870,7 @@ int32_t get_anim_id(const char *name, struct ObjectConfigStats *objst)
             ERRORLOG("Unexpected Anim direction: %s", P);
         }
 
-        free(name2);
+        KfxFree(name2);
         return val->num;
     }
     return 0;

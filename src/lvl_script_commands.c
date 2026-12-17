@@ -12,6 +12,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include <inttypes.h>
 #include <math.h>
 #include <string.h>
@@ -5610,7 +5611,7 @@ static void set_game_rule_check(const struct ScriptLine* scline)
             if (!parameter_is_number(scline->tp[2]))
             {
                 SCRPTERRLOG("Invalid player: %s", scline->tp[1]);
-                free(rulevalue_str);
+                KfxFree(rulevalue_str);
                 return;
             }
             plyr_idx = ALL_PLAYERS;
@@ -5636,7 +5637,7 @@ static void set_game_rule_check(const struct ScriptLine* scline)
             break;
         }
     }
-    free(rulevalue_str);
+    KfxFree(rulevalue_str);
     if (ruledesc == -1)
     {
         SCRPTERRLOG("Unknown Game Rule '%s'.", rulename);

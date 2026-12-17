@@ -6,6 +6,7 @@
  */
 /******************************************************************************/
 #include "save_schema.h"
+#include "kfx_memory.h"
 #include "save_internal.h"
 
 #include <cstdlib>
@@ -177,7 +178,7 @@ static enum SaveResult collect(struct SaveStructList *list, const struct SaveStr
     if (list->count == list->capacity)
     {
         const uint32_t capacity = list->capacity ? list->capacity * 2 : 16;
-        const auto **grown = static_cast<const struct SaveStructDesc **>(realloc(static_cast<void *>(list->structs), capacity * sizeof(const SaveStructDesc *)));
+        const auto **grown = static_cast<const struct SaveStructDesc **>(KfxRealloc(static_cast<void *>(list->structs), capacity * sizeof(const SaveStructDesc *)));
         if (grown == nullptr)
             return save_fail(err, SVR_NoMemory, "out of memory");
         list->structs = grown;
@@ -217,7 +218,7 @@ enum SaveResult save_schema_collect(struct SaveStructList *list, const struct Sa
         const enum SaveResult result = collect(list, roots[index], mode, err, 0);
         if (result != SVR_Ok)
         {
-            free(static_cast<void *>(list->structs));
+            KfxFree(static_cast<void *>(list->structs));
             return result;
         }
     }
@@ -227,7 +228,7 @@ enum SaveResult save_schema_collect(struct SaveStructList *list, const struct Sa
         if (strcmp(list->structs[index - 1]->name, list->structs[index]->name) == 0)
         {
             const enum SaveResult result = save_fail(err, SVR_Unsupported, "two different structs are named %s", list->structs[index]->name);
-            free(static_cast<void *>(list->structs));
+            KfxFree(static_cast<void *>(list->structs));
             return result;
         }
     return SVR_Ok;

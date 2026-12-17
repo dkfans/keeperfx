@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "net_spectator.h"
 #include "observer.h"
 
@@ -256,7 +257,7 @@ void network_spectator_clear_roles(void)
 static int compress_spectator_resync(void *data)
 {
     spectator_resync_message = encode_resync_message(data, spectator_resync_size, &spectator_resync_size);
-    free(data);
+    KfxFree(data);
     return 0;
 }
 
@@ -269,7 +270,7 @@ static void begin_spectator_resync(void)
     spectator_resync_turn_count = 0;
     spectator_resync_thread = SDL_CreateThread(compress_spectator_resync, "spectator_resync", data);
     if (spectator_resync_thread == NULL) {
-        free(data);
+        KfxFree(data);
     }
 }
 
@@ -291,7 +292,7 @@ void network_spectator_reset(void)
     spectator_catching_up = false;
     network_spectator_turn_count = 0;
     spectator_send_turn_pending = 0;
-    free(take_spectator_resync());
+    KfxFree(take_spectator_resync());
 }
 
 static TbBool seat_is_open(PlayerNumber plyr_idx)
@@ -826,7 +827,7 @@ void network_spectator_send_snapshots(void)
         }
         network_spectator_update_roles();
     }
-    free(message);
+    KfxFree(message);
 }
 
 void network_spectator_receive_turns(void *server_buf, size_t frame_size)

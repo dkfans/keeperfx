@@ -14,6 +14,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
@@ -37,7 +38,7 @@ static TbBool load_high_score_table(void)
     char* fname = prepare_file_path(FGrp_Save, campaign.hiscore_fname);
     if (campaign.hiscore_count <= 0)
     {
-        free(campaign.hiscore_table);
+        KfxFree(campaign.hiscore_table);
         campaign.hiscore_table = NULL;
         return true;
     }
@@ -54,10 +55,10 @@ static TbBool load_high_score_table(void)
         struct SaveError err;
         if ((SaveManager_ReadHighScores(fname, &table, &count, &err) != SVR_Ok) || (count != (uint32_t)campaign.hiscore_count))
         {
-            free(table);
+            KfxFree(table);
             return false;
         }
-        free(campaign.hiscore_table);
+        KfxFree(campaign.hiscore_table);
         campaign.hiscore_table = table;
         return true;
     }
@@ -70,10 +71,10 @@ static TbBool load_high_score_table(void)
         return false;
     if (LbFileLoadAt(fname, legacy) != arr_size)
     {
-        free(legacy);
+        KfxFree(legacy);
         return false;
     }
-    free(campaign.hiscore_table);
+    KfxFree(campaign.hiscore_table);
     campaign.hiscore_table = legacy;
     save_high_score_table();
     return true;

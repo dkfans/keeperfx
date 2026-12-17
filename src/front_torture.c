@@ -19,6 +19,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/RendererManager.h"
 #include "front_torture.h"
 #include "net_lobby.h"
@@ -133,7 +134,7 @@ void fronttorture_unload(void)
   if (torture_buf != NULL)
   {
       RendererWaitIdle();
-      free(torture_buf);
+      KfxFree(torture_buf);
       torture_buf = NULL;
   }
   torture_background = NULL;

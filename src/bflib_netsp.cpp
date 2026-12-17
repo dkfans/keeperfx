@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_netsp.hpp"
 
 #include "bflib_basics.h"

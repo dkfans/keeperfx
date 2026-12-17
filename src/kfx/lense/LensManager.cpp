@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "../../pre_inc.h"
+#include "kfx_memory.h"
 #include "LensManager.h"
 
 #include "MistEffect.h"
@@ -497,12 +498,12 @@ TbBool LensManager::AllocateBuffers()
 void LensManager::FreeBuffers()
 {
     if (m_lens_memory != nullptr) {
-        free(m_lens_memory);
+        KfxFree(m_lens_memory);
         m_lens_memory = nullptr;
     }
     
     if (m_spare_screen_memory != nullptr) {
-        free(m_spare_screen_memory);
+        KfxFree(m_spare_screen_memory);
         m_spare_screen_memory = nullptr;
     }
     

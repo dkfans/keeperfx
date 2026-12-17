@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "globals.h"
 #include "bflib_filelst.h"
 #include "bflib_basics.h"
@@ -53,7 +54,7 @@ short LbDataFree(struct TbLoadFiles *load_file)
 //#ifdef __DEBUG
         LbJustLog("LbDataFree: freeing \"%s\"...",load_file->FName);
 //#endif
-        free(*data);
+        KfxFree(*data);
         (*data) = NULL;
 //#ifdef __DEBUG
         LbJustLog("done\n");

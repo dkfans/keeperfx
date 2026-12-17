@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "save_recfile.h"
+#include "kfx_memory.h"
 #include "save_bytes.h"
 
 #include <cstdlib>

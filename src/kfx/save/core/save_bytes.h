@@ -7,6 +7,7 @@
 #define KFX_SAVE_BYTES_H
 
 #include <cstddef>
+#include "kfx_memory.h"
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -14,7 +15,7 @@
 namespace savebytes {
 
 struct FreeDeleter {
-    void operator()(void *memory) const { free(memory); }
+    void operator()(void *memory) const { KfxFree(memory); }
 };
 using MallocBytes = std::unique_ptr<uint8_t, FreeDeleter>;
 

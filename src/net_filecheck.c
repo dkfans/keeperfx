@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "net_filecheck.h"
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
@@ -47,7 +48,7 @@ TbBigChecksum calculate_file_checksum(const char *fname)
     if (file_buf != NULL && LbFileLoadAt(fname, file_buf) == file_size) {
         CHECKSUM_ADD(checksum, rnc_crc(file_buf, file_size));
     }
-    free(file_buf);
+    KfxFree(file_buf);
     return checksum;
 }
 

@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "observer.h"
 #include "console_cmd.h"
 #include "globals.h"
@@ -508,7 +509,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
                 targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible creature model: %s", poss_str);
-            free(poss_str);
+            KfxFree(poss_str);
             return;
         }
 
@@ -548,7 +549,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
                 targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 3: Possible magic instance: %s", poss_str);
-            free(poss_str);
+            KfxFree(poss_str);
             return;
         }
 
@@ -1481,7 +1482,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
                 targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible thing class: %s", poss_str);
-            free(poss_str);
+            KfxFree(poss_str);
             return;
         }
 
@@ -1600,7 +1601,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
                 targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Possible thing model: %s", poss_str);
-            free(poss_str);
+            KfxFree(poss_str);
             return;
         }
 
@@ -2635,6 +2636,12 @@ TbBool cmd_resync(PlayerNumber plyr_idx, char * args)
     return true;
 }
 
+TbBool cmd_memdump(PlayerNumber plyr_idx, char * args)
+{
+    KfxMemDump();
+    return true;
+}
+
 enum ConsoleCommandScope {
     CmdS_Synced = 0,
     CmdS_SyncedOwnPlayer,
@@ -2775,7 +2782,8 @@ static const struct ConsoleCommand console_commands[] = {
    { "zoomto.actionpoint", cmd_zoom_to_action_point, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
    { "zoomto.herogate", cmd_zoom_to_hero_gate, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
    { "zoomto.slabcoord", cmd_zoom_to_slabcoord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
-   { "zoomto.subtilecoord", cmd_zoom_to_subtilecoord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired }
+   { "zoomto.subtilecoord", cmd_zoom_to_subtilecoord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "memdump", cmd_memdump, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired }
 };
 static const int console_command_count = sizeof(console_commands) / sizeof(*console_commands);
 
@@ -2848,7 +2856,7 @@ int do_complete_from_candidates(const char *key_list[], int key_cnt, char *compl
         }
 
         if (same_idx)
-            free(same_idx);
+            KfxFree(same_idx);
         return ret;
     }
 
@@ -2917,7 +2925,7 @@ int do_complete_from_candidates(const char *key_list[], int key_cnt, char *compl
         ret = AUTO_COMP_RET_AMBIGUOUS;
     }
 
-    free(same_idx);
+    KfxFree(same_idx);
 
     return ret;
 }
@@ -2940,7 +2948,7 @@ int do_complete_from_prioritized_candidates(const char *key_list[], int primary_
                     int ret1 = do_complete_from_candidates(key_list, primary_cnt, completion_str, completion_len, completion_size, ACF_UniquePrefixIndex, NULL);
                     int ret2 = do_complete_from_candidates(key_list+primary_cnt, secondary_cnt, completion_str, completion_len, completion_size, ACF_UniquePrefixIndex, NULL);
                     if (ret1 >= 0 && ret2 >= 0) {
-                        free(poss_str);
+                        KfxFree(poss_str);
                         poss_str = NULL;
 
                         const char *auto_str = key_list[ret1];
@@ -2960,7 +2968,7 @@ int do_complete_from_prioritized_candidates(const char *key_list[], int primary_
                             ret = AUTO_COMP_RET_COMPLETE_UNIQUE;
                         }
                     } else if (i == 1) {
-                        free(poss_str);
+                        KfxFree(poss_str);
                         poss_str = NULL;
 
                         // another primary/secondary completion failed, ignore it and use the first time result, which must be AUTO_COMP_RET_COMPLETE_PARTIAL.
@@ -3033,7 +3041,7 @@ void do_param1_completion_for_name_command(PlayerNumber plyr_idx, char *args_str
     if (poss_str != NULL) {
         if (ret == AUTO_COMP_RET_AMBIGUOUS)
             targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible %s: %s", desc_str, poss_str);
-        free(poss_str);
+        KfxFree(poss_str);
     }
     if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
         return;
@@ -3075,7 +3083,7 @@ void cmd_auto_completion(PlayerNumber plyr_idx, char *cmd_str, size_t cmd_size)
     if (poss_str != NULL) {
         if (ret == AUTO_COMP_RET_AMBIGUOUS)
             targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Possible commands: %s", poss_str);
-        free(poss_str);
+        KfxFree(poss_str);
     }
     if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
         return;

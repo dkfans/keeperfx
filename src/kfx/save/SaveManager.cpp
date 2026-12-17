@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "game_saves.h"
 
 #include "globals.h"

@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_basics.h"
 
 #ifdef _WIN32
