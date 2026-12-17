@@ -863,11 +863,10 @@ long instf_damage_wall(struct Thing *creatng, int32_t *param)
         stl_x = stl_num_decode_x(cctrl->damage_wall_coords);
         stl_y = stl_num_decode_y(cctrl->damage_wall_coords);
     }
-    struct Coord3d pos = creatng->mappos;
     struct SlabMap* slb = get_slabmap_for_subtile(stl_x, stl_y);
     if (slb->health > 2)
     {
-        create_effect(&pos, TngEff_RockChips, creatng->owner);
+        create_used_effect_or_element(&creatng->mappos, tileset_dig[path_tileset_id_at_pos(creatng->mappos)].effect_model, creatng->owner, 0);
         slb->health -= 2;
     } else
     {
