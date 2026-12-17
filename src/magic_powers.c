@@ -29,6 +29,7 @@
 #include "player_data.h"
 #include "player_instances.h"
 #include "config_players.h"
+#include "config_textures.h"
 #include "player_utils.h"
 #include "dungeon_data.h"
 #include "thing_list.h"
@@ -1272,8 +1273,8 @@ static TbResult magic_use_power_destroy_walls(PowerKind power_kind, PlayerNumber
                 struct SlabConfigStats *slabst = get_slab_stats(slb);
                 if (slabst->category == SlbAtCtg_FortifiedWall)
                 {
+                    create_tileset_rubble_for_dug_slab(slb_x, slb_y);
                     place_slab_type_on_map(SlbT_EARTH, slab_subtile_center(slb_x),slab_subtile_center(slb_y), game.neutral_player_num, 0);
-                    create_dirt_rubble_for_dug_slab(slb_x, slb_y);
                     do_slab_efficiency_alteration(slb_x, slb_y);
                 } else
                 if (slab_kind_is_friable_dirt(slb->kind))
@@ -1386,7 +1387,7 @@ static TbResult magic_use_power_tunneller(PowerKind power_kind, PlayerNumber ply
     pos.y.val = subtile_coord_center(stl_y);
     pos.z.val = get_ceiling_height(&pos)-1;
     thing = create_creature(&pos, powerst->creature_model, plyr_idx);
-    create_effect(&thing->mappos, TngEff_CeilingBreach, thing->owner); //do breach before fail, for better player feedback
+    create_used_effect_or_element(&thing->mappos, tileset_ceiling[path_tileset_id_at_pos(pos)], thing->owner, 0); //do breach before fail, for better player feedback
     if (thing_is_invalid(thing))
     {
         ERRORLOG("There was place to create new creature, but creation failed");
