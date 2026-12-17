@@ -1695,7 +1695,7 @@ ElementsCount = 10
 AlwaysGenerate = 0
 
 [effect93]
-Name = "EFFECT_VULCANIC_RUBBLE_SMALL"
+Name = "EFFECT_VOLCANIC_RUBBLE_SMALL"
 Health = 2
 GenerationType = 1
 GenerationAccelXYRange = [64,64]
@@ -1713,7 +1713,7 @@ ElementsCount = 2
 AlwaysGenerate = 0
 
 [effect94]
-Name = "EFFECT_VULCANIC_RUBBLE"
+Name = "EFFECT_VOLCANIC_RUBBLE"
 Health = 2
 GenerationType = 1
 GenerationAccelXYRange = [64,64]
@@ -1731,7 +1731,7 @@ ElementsCount = 1
 AlwaysGenerate = 0
 
 [effect95]
-Name = "EFFECT_VULCANIC_RUBBLE_BIG"
+Name = "EFFECT_VOLCANIC_RUBBLE_BIG"
 Health = 3
 GenerationType = 1
 GenerationAccelXYRange = [64,64]
@@ -1854,6 +1854,114 @@ LightRadius = 0
 LightIntensity = 0
 LightFlags = 0
 ElementsCount = 10
+AlwaysGenerate = 0
+
+[effect102]
+Name = "EFFECT_CEILING_BREACH_WINTER"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [126,128]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
+AlwaysGenerate = 0
+
+[effect103]
+Name = "EFFECT_CEILING_BREACH_SAND"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [129,131]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
+AlwaysGenerate = 0
+
+[effect104]
+Name = "EFFECT_CEILING_BREACH_GYPSUM"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [132,134]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
+AlwaysGenerate = 0
+
+[effect105]
+Name = "EFFECT_CEILING_BREACH_VOLCANIC"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [135,137]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
+AlwaysGenerate = 0
+
+[effect106]
+Name = "EFFECT_CEILING_BREACH_LATERITE"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [138,140]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
+AlwaysGenerate = 0
+
+[effect107]
+Name = "EFFECT_CEILING_BREACH_MEAT"
+Health = 32
+GenerationType = 1
+GenerationAccelXYRange = [32,32]
+GenerationAccelZRange = [-32,32]
+GenerationKindRange = [141,143]
+AreaAffectType = 0
+HitType = 0
+SpellEffect = 0
+Sound = 0
+AffectedByWind = 0
+LightRadius = 0
+LightIntensity = 0
+LightFlags = 0
+ElementsCount = 2
 AlwaysGenerate = 0
 
 # EffectGenerators.
