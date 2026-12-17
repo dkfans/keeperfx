@@ -646,7 +646,7 @@ long instf_dig(struct Thing *creatng, int32_t *param)
     uint32_t stl_x;
     uint32_t stl_y;
     long taskkind;
-    long gold;
+    GoldAmount gold;
     SYNCDBG(16,"Starting");
     TRACE_THING(creatng);
     struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
