@@ -136,9 +136,9 @@ static TbBool load_tileset_config_file(const char *fname, unsigned short flags)
         {
             tileset_rubble[slot] = TngEff_DirtRubble;
             tileset_ceiling[slot] = TngEff_CeilingBreach;
-            tileset_dig[slot].effect_model = 0;
-            tileset_dig[slot].sndsample_idx = 0;
-            tileset_dig[slot].sndsample_range = 0;
+            tileset_dig[slot].effect_model = effect_or_effect_element_id("EFFECT_DIRT_RUBBLE_SMALL");
+            tileset_dig[slot].sndsample_idx = sound_id_from_text_count("DIG_SPELL", 3);
+            tileset_dig[slot].sndsample_range = 3;
         }
         snprintf(key, sizeof(key), "texture%d", i);
         VALUE *section = value_dict_get(&file_root, key);
