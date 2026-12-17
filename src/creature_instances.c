@@ -664,13 +664,9 @@ long instf_dig(struct Thing *creatng, int32_t *param)
         return 0;
     }
 
-    struct Coord3d hitpos;
-    uint32_t blocked_flags = get_thing_blocked_flags_at(creatng, &hitpos);
-    TbBool can_dig;
-    SubtlCodedCoords result = get_dig_target_subtile(creatng, blocked_flags, &can_dig);
-    hitpos.x.stl.num = stl_num_decode_x(result);;
-    hitpos.y.stl.num = stl_num_decode_y(result);
-    hitpos.z = creatng->mappos.z;
+    struct Coord3d hitpos = creatng->mappos;
+    hitpos.x.val = subtile_coord_center(stl_x);
+    hitpos.y.val = subtile_coord_center(stl_y);
 
     long dig_damage = calculate_damage_did_to_slab_with_single_hit(creatng, slb);
     if ((slb->health > dig_damage) || slab_kind_is_indestructible(slb->kind))
