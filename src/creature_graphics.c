@@ -38,10 +38,27 @@
 #include "engine_render.h"
 #include "player_instances.h"
 #include "post_inc.h"
+#include "bflib_endian.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+/******************************************************************************/
+
+struct KeeperSpriteDisk {
+    uint32_t DataOffset;
+    unsigned char SWidth;
+    unsigned char SHeight;
+    unsigned char FrameWidth;
+    unsigned char FrameHeight;
+    unsigned char Rotable;
+    unsigned char FramesCount;
+    unsigned char FrameOffsW;
+    unsigned char FrameOffsH;
+    short offset_x;
+    short offset_y;
+};
+
 /******************************************************************************/
 
 struct KeeperSprite *creature_table;
@@ -617,7 +634,7 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
     struct KeeperSprite *tmp = malloc(items * sizeof(struct KeeperSprite));
     for (int i = 0; i < items; i++, src++)
     {
-        tmp[i].DataOffset = src->DataOffset;
+        tmp[i].DataOffset = u32le(src->DataOffset);
         tmp[i].SWidth = src->SWidth;
         tmp[i].SHeight = src->SHeight;
         tmp[i].FrameWidth = src->FrameWidth;
@@ -626,8 +643,8 @@ void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
         tmp[i].FramesCount = src->FramesCount;
         tmp[i].FrameOffsW = src->FrameOffsW;
         tmp[i].FrameOffsH = src->FrameOffsH;
-        tmp[i].offset_x = src->offset_x;
-        tmp[i].offset_y = src->offset_y;
+        tmp[i].offset_x = u16le(src->offset_x);
+        tmp[i].offset_y = u16le(src->offset_y);
         tmp[i].shadow_offset = 0;
         tmp[i].frame_flags = 0;
     }

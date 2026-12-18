@@ -99,6 +99,7 @@ bool SaveManager::Save(int slot)
     }
     UpdateLastFileAfterSave(slot);
     api_event("GAME_SAVED");
+    lua_on_game_save();
     return true;
 }
 
@@ -218,6 +219,7 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
     load_map_string_data(&campaign, centry->level_num, get_level_fgroup(centry->level_num));
     // Load configs which may have per-campaign part, and can even be modified within a level
     recheck_all_mod_exist();
+    TbBool lua_opened = open_lua_script(centry->level_num);
     init_custom_sprites(centry->level_num);
     load_stats_files();
     snprintf(high_score_entry, PLAYER_NAME_LENGTH, "%s", centry->player_name);
@@ -247,10 +249,11 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
             (int)centry->level_num, centry->campaign_fname);
         return false;
     }
+    if (lua_opened)
+        lua_set_random_seed(game.action_random_seed);
     if (read_result->lua_len > 0)
     {
-        // has to be loaded here as level num only filled while gamestruct loaded, and need it for setting serialised_data
-        if (!open_lua_script(get_loaded_level_number()) || !lua_set_serialised_data(read_result->lua_data, read_result->lua_len))
+        if (!lua_opened || !lua_set_serialised_data(read_result->lua_data, read_result->lua_len))
         {
             SAVEWARN("can't restore the Lua state of \"%s\"", fname);
             return false;
@@ -368,6 +371,7 @@ enum SaveLoadOutcome SaveManager::Load(int slot_num, enum SaveCheckResult *why)
     SAVELOG("loaded level %d of %s", game.continue_level_number, campaign.name);
 
     api_event("GAME_LOADED");
+    lua_on_game_load();
 
     return SvLoad_Done;
 }

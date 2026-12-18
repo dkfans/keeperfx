@@ -58,6 +58,7 @@
 #include "player_data.h"
 #include "player_instances.h"
 #include "player_utils.h"
+#include "thing_physics.h"
 #include "vidfade.h"
 #include "vidmode.h"
 #include "custom_sprites.h"
@@ -114,8 +115,18 @@ void reset_script_timers_and_flags(void)
     }
 }
 
+static TbBool hero_player_is_keeper(void)
+{
+    if (replay.load_enable) {
+        PlayerBitFlags keepers = replay.head.players_keeper | replay.head.players_seat;
+        return flag_is_set(keepers, to_flag(PLAYER_GOOD));
+    }
+    return net_lobby_has_hero_seat(get_selected_level_number());
+}
+
 static void init_player_types()
 {
+    TbBool hero_is_keeper = hero_player_is_keeper();
     for (size_t plr_idx = 0; plr_idx < PLAYERS_COUNT; plr_idx++)
     {
         struct PlayerInfo *player;
@@ -123,6 +134,10 @@ static void init_player_types()
         switch (plr_idx)
         {
         case PLAYER_GOOD:
+            if (hero_is_keeper) {
+                player->player_type = PT_Keeper;
+                break;
+            }
             player->allocflags |= PlaF_Allocated;
             player->allocflags |= PlaF_CompCtrl;
             player->player_type = PT_Roaming;
@@ -317,6 +332,7 @@ static void post_init_level(void)
     update_dungeons_scores();
     update_dungeon_generation_speeds();
     init_traps();
+    update_navigation_around_all_barriers();
     init_all_creature_states();
     init_keepers_map_exploration();
     SYNCDBG(9,"Finished");

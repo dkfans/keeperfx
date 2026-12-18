@@ -306,7 +306,7 @@ short patrolling(struct Thing* creatng);
 /******************************************************************************/
 TbBool creature_model_bleeds(unsigned long crmodel);
 TbBool creature_can_hear_within_distance(const struct Thing *thing, long dist);
-long get_thing_navigation_distance(struct Thing *creatng, struct Coord3d *pos , unsigned char a3);
+long get_thing_navigation_distance(struct Thing *creatng, struct Coord3d *pos, NaviRouteFlags flags);
 void create_effect_around_thing(struct Thing *thing, long eff_kind);
 long get_creature_gui_job(const struct Thing *thing);
 long setup_head_for_empty_treasure_space(struct Thing *thing, struct Room *room);

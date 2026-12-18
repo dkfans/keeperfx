@@ -215,6 +215,7 @@ enum TbScriptCommands {
 
 struct ScriptLine {
   enum TbScriptCommands command;
+  int32_t file_version;
   long np[COMMANDDESC_ARGS_COUNT]; /**< Numeric parameters (to be changed into interpreted parameters, containing ie. in-game random) */
   char tcmnd[MAX_TEXT_LENGTH]; /**< Command text */
   char tp[COMMANDDESC_ARGS_COUNT][MAX_TEXT_LENGTH]; /**< Text parameters */

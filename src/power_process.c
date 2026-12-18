@@ -357,7 +357,7 @@ void god_lightning_choose_next_creature(struct Thing *shotng)
             {
                 if (shotst->max_range > dist)
                 {
-                    if (line_of_sight_2d(&shotng->mappos, &thing->mappos)) {
+                    if (line_of_sight_2d(&shotng->mappos, &thing->mappos) && !barrier_blocks_line_to_thing(&shotng->mappos, thing, TCF_BlockShots)) {
                         best_dist = dist;
                         best_thing = thing;
                     }

@@ -202,7 +202,7 @@ void person_search_for_food_again(struct Thing *creatng, struct Room *room)
         set_flag(cctrl->stateblock_flags, CCSpl_ChickenRel);
     } else
     {
-        near_food_tng->food.freshness_state = 255;
+        near_food_tng->food.freshness_state = -1;
         near_food_tng->food.possession_startup_timer = 127;
     }
     creatng->continue_state = CrSt_CreatureEatingAtGarden;

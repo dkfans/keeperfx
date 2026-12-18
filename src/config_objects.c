@@ -30,6 +30,7 @@
 #include "config_sounds.h"
 #include "config_terrain.h"
 #include "custom_sprites.h"
+#include "thing_effects.h"
 #include "thing_objects.h"
 #include "game_legacy.h"
 #include "post_inc.h"
@@ -63,6 +64,13 @@ const struct NamedCommand objects_properties_commands[] = {
   {NULL,                      0},
   };
 
+const struct NamedCommand collision_flags_commands[] = {
+  {"BLOCK_CREATURES",         TCF_BlockCreatures      },
+  {"BLOCK_SHOTS",             TCF_BlockShots          },
+  {"BLOCK_SIGHT",             TCF_BlockSight          },
+  {NULL,                      0},
+  };
+
 const struct NamedCommand objects_genres_desc[] = {
   {"NONE",            OCtg_None},
   {"DECORATION",      OCtg_Decoration},
@@ -86,6 +94,7 @@ static const struct NamedField objects_named_fields[] = {
     {"GENRE",                    0, field_t(struct ObjectConfigStats, genre),                         0, INT32_MIN,UINT32_MAX, objects_genres_desc,         value_default,   assign_default},
     {"RELATEDCREATURE",          0, field_t(struct ObjectConfigStats, related_creatr_model),          0, INT32_MIN,UINT32_MAX, creature_desc,               value_default,   assign_default},
     {"PROPERTIES",              -1, field_t(struct ObjectConfigStats, model_flags),                   0, INT32_MIN,UINT32_MAX, objects_properties_commands, value_flagsfield,assign_default},
+    {"COLLISION",               -1, field_t(struct ObjectConfigStats, collision_flags),               0, INT32_MIN,UINT32_MAX, collision_flags_commands,    value_flagsfield,assign_default},
     {"ANIMATIONID",              0, field_t(struct ObjectConfigStats, sprite_anim_idx),               0, INT32_MIN,UINT32_MAX, NULL,                        value_animid,    assign_animid},
     {"HANDANIMATIONID",          0, field_t(struct ObjectConfigStats, sprite_anim_idx_in_hand),       0, INT32_MIN,UINT32_MAX, NULL,                        value_animid,    assign_animid},
     {"ANIMATIONSPEED",           0, field_t(struct ObjectConfigStats, anim_speed),                    0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
@@ -95,7 +104,11 @@ static const struct NamedField objects_named_fields[] = {
     {"MAXIMUMSIZE",              0, field_t(struct ObjectConfigStats, sprite_size_max),               0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
     {"DESTROYONLIQUID",          0, field_t(struct ObjectConfigStats, destroy_on_liquid),             0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
     {"DESTROYONLAVA",            0, field_t(struct ObjectConfigStats, destroy_on_lava),               0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
+    {"LAVADESTROYEFFECT",        0, field_t(struct ObjectConfigStats, lava_burn_effect), TngEff_HarmlessGas2, INT32_MIN,UINT32_MAX, NULL,                   value_effOrEffEl,assign_default},
+    {"WATERDESTROYEFFECT",       0, field_t(struct ObjectConfigStats, water_splash_effect), TngEff_Drip3, INT32_MIN,UINT32_MAX, NULL,                       value_effOrEffEl,assign_default},
     {"HEALTH",                   0, field_t(struct ObjectConfigStats, health),                        0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
+    {"DESTRUCTIBLE",             0, field_t(struct ObjectConfigStats, destructible),                  0,         0,         1, NULL,                        value_default,   assign_default},
+    {"DESTROYEDEFFECT",          0, field_t(struct ObjectConfigStats, destroyed_effect),              0, INT32_MIN,UINT32_MAX, NULL,                        value_effOrEffEl,assign_default},
     {"FALLACCELERATION",         0, field_t(struct ObjectConfigStats, fall_acceleration),             0, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
     {"INERTIA",                  0, field_t(struct ObjectConfigStats, inertia_floor),               204, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},
     {"INERTIA",                  1, field_t(struct ObjectConfigStats, inertia_air),                  51, INT32_MIN,UINT32_MAX, NULL,                        value_default,   assign_default},

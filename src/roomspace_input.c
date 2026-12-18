@@ -94,7 +94,7 @@ static TbBool dig_input_is_blocked(const struct Packet *pckt)
 
 static TbBool dig_input_is_enabled(void)
 {
-    return !replay.load_enable && (get_my_player() != &local_observer_player);
+    return !replay.load_enable && !observer_is_active() && user_controls_player(get_local_user());
 }
 
 TbBool local_cursor_is_locked(void)

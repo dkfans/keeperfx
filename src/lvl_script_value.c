@@ -304,14 +304,7 @@ void script_process_value(unsigned long var_index, unsigned long plr_range_id, l
           game.bonus_time = 0;
           clear_flag(game.flags_gui,GGUI_CountdownTimer);
       }
-      if (level_file_version > 0)
-      {
-          game.timer_real = (TbBool)param2;
-      }
-      else
-      {
-          game.timer_real = false;
-      }
+      game.timer_real = (TbBool)param2;
       break;
   case Cmd_ADD_GOLD_TO_PLAYER:
       for (i=plr_start; i < plr_end; i++)

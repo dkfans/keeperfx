@@ -141,6 +141,15 @@ TbBool user_present(NetUserId user)
     return get_net_user_player_number(user) >= 0;
 }
 
+TbBool user_controls_player(NetUserId user)
+{
+    if (!user_present(user)) {
+        return false;
+    }
+    const struct PlayerInfo *player = get_user_player(user);
+    return player_exists(player) && !flag_is_set(player->allocflags, PlaF_CompCtrl);
+}
+
 void set_net_user_player_number(NetUserId user, PlayerNumber plyr_idx)
 {
     if ((user < 0) || (user >= MAX_NET_USERS)) {

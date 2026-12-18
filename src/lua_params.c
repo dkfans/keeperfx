@@ -286,6 +286,9 @@ struct PlayerRange luaL_checkPlayerRange(lua_State *L, int index)
     struct PlayerRange playerRange = {0,0};
 
     long plr_range_id = luaL_checkPlayerRangeId(L,index);
+    if (plr_range_id < 0) {
+        luaL_argerror(L, index, "expected a valid player");
+    }
 
     if (plr_range_id == ALL_PLAYERS)
     {

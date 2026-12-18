@@ -1384,7 +1384,7 @@ static TbResult magic_use_power_tunneller(PowerKind power_kind, PlayerNumber ply
     }
     pos.x.val = subtile_coord_center(stl_x);
     pos.y.val = subtile_coord_center(stl_y);
-    pos.z.val = get_ceiling_height(&pos);
+    pos.z.val = get_ceiling_height(&pos)-1;
     thing = create_creature(&pos, powerst->creature_model, plyr_idx);
     create_effect(&thing->mappos, TngEff_CeilingBreach, thing->owner); //do breach before fail, for better player feedback
     if (thing_is_invalid(thing))

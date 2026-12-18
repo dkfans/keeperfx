@@ -61,6 +61,7 @@ void seat_network_user(NetUserId user, PlayerNumber plyr_idx, const UserPreferen
 void process_user_leave_game_packet(NetUserId user);
 void process_disconnected_network_players(void);
 TbBool user_present(NetUserId user);
+TbBool user_controls_player(NetUserId user);
 void host_spoof_dropped_user_packets(void);
 void sync_initial_network_seed(void);
 void build_local_user_preferences(UserPreferences prefs);
