@@ -281,6 +281,69 @@ void move_local_camera_to_position(MapCoord x, MapCoord y)
     view_set_camera_move_to_position(cam->mappos.x.val, cam->mappos.y.val, x, y, &local_state.camera.move_delta[0], &local_state.camera.move_delta[1]);
 }
 
+/** Camera of the dungeon view (isometric or front) that gestures may move, or -1. */
+static int local_gesture_camera_index(void)
+{
+    if (!local_state.camera.ready || is_observer_camera_active() || (get_local_view_type() != PVT_DungeonTop)) {
+        return -1;
+    }
+    const int cam_idx = get_local_active_camera() - local_state.camera.current;
+    if ((cam_idx != CamIV_Isometric) && (cam_idx != CamIV_FrontView)) {
+        return -1;
+    }
+    return cam_idx;
+}
+
+/**
+ * Moves the dungeon view camera at once (trackpad and touch gestures): right
+ * and down along the screen, in map units. The previous camera is moved too,
+ * so the move does not wait for the interpolation.
+ */
+void pan_local_camera(MapCoordDelta right, MapCoordDelta down)
+{
+    const int cam_idx = local_gesture_camera_index();
+    if (cam_idx < 0) {
+        return;
+    }
+    struct Camera *cams[2] = {&local_state.camera.destination[cam_idx], &local_state.camera.previous[cam_idx]};
+    for (int i = 0; i < 2; i++) {
+        struct Camera *cam = cams[i];
+        // Same directions as the keyboard scrolling (view_move_camera_x/y in engine_camera.c).
+        MapCoord x = move_coord_with_angle_x(cam->mappos.x.val, right, cam->rotation_angle_x + DEGREES_90);
+        MapCoord y = move_coord_with_angle_y(cam->mappos.y.val, right, cam->rotation_angle_x + DEGREES_90);
+        x = move_coord_with_angle_x(x, down, cam->rotation_angle_x + DEGREES_180);
+        y = move_coord_with_angle_y(y, down, cam->rotation_angle_x + DEGREES_180);
+        view_set_camera_position(cam, x, y);
+    }
+}
+
+/**
+ * Turns the dungeon view camera at once by an angle (2048 = full turn) around
+ * a map point (trackpad and touch gestures); negative pivot = around the view
+ * centre. The front view only turns in 90 degree steps, so it is left alone.
+ */
+void turn_local_camera(int32_t angle, MapCoord pivot_x, MapCoord pivot_y)
+{
+    const int cam_idx = local_gesture_camera_index();
+    if ((cam_idx != CamIV_Isometric) || (angle == 0)) {
+        return;
+    }
+    struct Camera *cams[2] = {&local_state.camera.destination[cam_idx], &local_state.camera.previous[cam_idx]};
+    for (int i = 0; i < 2; i++) {
+        struct Camera *cam = cams[i];
+        cam->rotation_angle_x = (cam->rotation_angle_x + angle) & ANGLE_MASK;
+        if ((pivot_x | pivot_y) >= 0) {
+            const MapCoordDelta x0 = cam->mappos.x.val - pivot_x;
+            const MapCoordDelta y0 = cam->mappos.y.val - pivot_y;
+            const int64_t sin = LbSinL(angle);
+            const int64_t cos = LbCosL(angle);
+            const MapCoordDelta x1 = (x0 * cos - y0 * sin) >> 16;
+            const MapCoordDelta y1 = (x0 * sin + y0 * cos) >> 16;
+            view_set_camera_position(cam, pivot_x + x1, pivot_y + y1);
+        }
+    }
+}
+
 static void process_local_camera_movement(struct Camera *cam)
 {
     const int32_t rate = camera_move_rate(cam, get_local_user_state(), local_state.camera_speedup_pressed);
