@@ -433,11 +433,11 @@ static long compute_cells_away(void) // For overhead view, not for 1st person vi
     long ncells_a;
     half_width = (local_state.engine_window_width >> 1);
     half_height = (local_state.engine_window_height >> 1);
-    xcell = ((half_width<<1) + (half_width>>4))/pixel_size - local_state.engine_window_x/pixel_size;
-    ycell = ((8 * high_offset[1]) >> 8) - (half_width>>4)/pixel_size - local_state.engine_window_y/pixel_size;
+    xcell = ((half_width<<1) + (half_width>>4)) - local_state.engine_window_x;
+    ycell = ((8 * high_offset[1]) >> 8) - (half_width>>4) - local_state.engine_window_y;
     get_floor_pointed_at(xcell, ycell, &xmax, &ymax);
-    xcell = (half_width)/pixel_size - local_state.engine_window_x/pixel_size;
-    ycell = (half_height)/pixel_size - local_state.engine_window_y/pixel_size;
+    xcell = (half_width) - local_state.engine_window_x;
+    ycell = (half_height) - local_state.engine_window_y;
     get_floor_pointed_at(xcell, ycell, &xmin, &ymin);
     xcell = abs(ymax - ymin);
     ycell = abs(xmax - xmin);
@@ -1053,7 +1053,7 @@ static void fill_in_points_cluedo(struct Camera *cam, long bstl_x, long bstl_y, 
     long eview_z;
     int hview_y;
     int hview_z;
-    zoom = camera_zoom / pixel_size;
+    zoom = camera_zoom;
     view_z = object_origin.z + (cells_away << 8)
         + ((bpos * camera_matrix.r[2].v[2]
          + (apos + camera_matrix.r[2].v[1]) * (camera_matrix.r[2].v[0] - view_alt)
@@ -1284,7 +1284,7 @@ static void fill_in_points_isometric(struct Camera *cam, long bstl_x, long bstl_
     int zoom;
     int hview_z;
 
-    zoom = camera_zoom / pixel_size;
+    zoom = camera_zoom;
     hpos = -view_alt * apos;
     view_x = view_width_over_2 + (zoom
          * (object_origin.x
@@ -1466,7 +1466,7 @@ void frame_wibble_generate(void)
     }
     int zoom;
     {
-        zoom = camera_zoom / pixel_size;
+        zoom = camera_zoom;
     }
 
     int zm00;
@@ -1521,9 +1521,9 @@ static void do_perspective_rotation(long x, long y, long z)
     long zoom;
     long engine_w;
     long engine_h;
-    zoom = camera_zoom / pixel_size;
-    engine_w = local_state.engine_window_width/pixel_size;
-    engine_h = local_state.engine_window_height/pixel_size;
+    zoom = camera_zoom;
+    engine_w = local_state.engine_window_width;
+    engine_h = local_state.engine_window_height;
     epos.x = -x;
     epos.y = 0;
     epos.z = y;
@@ -2257,9 +2257,9 @@ static void fiddle_gamut(long pos_x, long pos_y)
     case PVM_IsoWibbleView:
     case PVM_IsoStraightView:
         // Retrieve coordinates on limiting map points
-        ewwidth = local_state.engine_window_width / pixel_size;
-        ewheight = local_state.engine_window_height / pixel_size - ((8 * high_offset[1]) >> 8);
-        ewzoom = (768 * (camera_zoom/pixel_size)) >> 17;
+        ewwidth = local_state.engine_window_width;
+        ewheight = local_state.engine_window_height - ((8 * high_offset[1]) >> 8);
+        ewzoom = (768 * (camera_zoom)) >> 17;
         fiddle_gamut_find_limits(floor_x, floor_y, ewwidth, ewheight, ewzoom);
         // Place the area at proper base coords
         fiddle_gamut_set_base(floor_x, floor_y, pos_x, pos_y);
@@ -2300,13 +2300,10 @@ static void create_line_element(long a1, long a2, long a3, long a4, long bckt_id
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_SlabSelector;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-        poly->p.X = a1 / pixel_size;
-        poly->p.Y = a2 / pixel_size;
-        poly->p.U = a3 / pixel_size;
-        poly->p.V = a4 / pixel_size;
-    }
+    poly->p.X = a1;
+    poly->p.Y = a2;
+    poly->p.U = a3;
+    poly->p.V = a4;
     poly->p.S = color;
 }
 
@@ -2334,13 +2331,10 @@ static void create_line_segment(struct EngineCoord *start, struct EngineCoord *e
     poly->b.kind = QK_SlabSelector;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     // Fill parameters
-    if (pixel_size > 0)
-    {
-        poly->p.X = start->view_width;
-        poly->p.Y = start->view_height;
-        poly->p.U = end->view_width;
-        poly->p.V = end->view_height;
-    }
+    poly->p.X = start->view_width;
+    poly->p.Y = start->view_height;
+    poly->p.U = end->view_width;
+    poly->p.V = end->view_height;
     poly->p.S = color;
 }
 
@@ -4986,7 +4980,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
         shade_intensity = get_thing_shade(thing);
     shade_intensity >>= 8;
 
-    int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000) / pixel_size) / 0x10000;
+    int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000)) / 0x10000;
     if ( thing->rendering_flags & TRF_Tint_Flags )
     {
         RendererAddDrawFlags(Lb_SPRITE_REMAP);
@@ -5575,8 +5569,8 @@ static void draw_stripey_line(long x1,long y1,long x2,long y2,unsigned char line
     unsigned char color_index = get_gameturn() & 0xf;
 
     // get engine window width and height
-    long relative_window_width = ((local_state.engine_window_width * 256) / (pixel_size * 256)) - 1;
-    long relative_window_height = ((local_state.engine_window_height * 256) / (pixel_size * 256)) - 1;
+    long relative_window_width = local_state.engine_window_width - 1;
+    long relative_window_height = local_state.engine_window_height - 1;
 
     // Bresenham’s Line Drawing Algorithm - handles all octants
     // A and B are relative, and are set to be either X (shallow curves) or Y (steep curves).
@@ -6829,7 +6823,7 @@ void draw_view(struct Camera *cam, unsigned char a2)
     else
     { // isometric and straight view
         fade_min = 1000000;
-        setup_rotate_stuff(x, y, z, fade_max, fade_min, camera_zoom/pixel_size, cam_map_angle, map_roll);
+        setup_rotate_stuff(x, y, z, fade_max, fade_min, camera_zoom, cam_map_angle, map_roll);
         do_perspective_rotation(x, y, z);
         cells_away = compute_cells_away();
     }
@@ -6879,23 +6873,23 @@ static void draw_texturedquad_block(struct BucketKindTexturedQuad *txquad)
         vec_map = block_ptrs[txquad->texture_idx];
         break;
     }
-    point_a.X = (txquad->texture_x >> 8) / pixel_size;
-    point_a.Y = (txquad->texture_y >> 8) / pixel_size;
+    point_a.X = (txquad->texture_x >> 8);
+    point_a.Y = (txquad->texture_y >> 8);
     point_a.U = orient_to_mapU1[txquad->orient] + txquad->texture_scroll.x.val;
     point_a.V = orient_to_mapV1[txquad->orient] + txquad->texture_scroll.y.val;
     point_a.S = txquad->shade_intensity0;
-    point_d.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    point_d.Y = (txquad->texture_y >> 8) / pixel_size;
+    point_d.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    point_d.Y = (txquad->texture_y >> 8);
     point_d.U = orient_to_mapU2[txquad->orient] + txquad->texture_scroll.x.val;
     point_d.V = orient_to_mapV2[txquad->orient] + txquad->texture_scroll.y.val;
     point_d.S = txquad->shade_intensity1;
-    point_b.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    point_b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    point_b.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    point_b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     point_b.U = orient_to_mapU3[txquad->orient] + txquad->texture_scroll.x.val;
     point_b.V = orient_to_mapV3[txquad->orient] + txquad->texture_scroll.y.val;
     point_b.S = txquad->shade_intensity2;
-    point_c.X = (txquad->texture_x >> 8) / pixel_size;
-    point_c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    point_c.X = (txquad->texture_x >> 8);
+    point_c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     point_c.U = orient_to_mapU4[txquad->orient] + txquad->texture_scroll.x.val;
     point_c.V = orient_to_mapV4[txquad->orient] + txquad->texture_scroll.y.val;
     point_c.S = txquad->shade_intensity3;
@@ -7085,8 +7079,8 @@ TbBool map_to_screen(struct Coord3d *pos, int32_t *screen_x, int32_t *screen_y)
         coord.y = pos->z.val - map_z_pos;
         coord.z = map_y_pos - pos->y.val;
         rotpers(&coord, &camera_matrix);
-        x = coord.view_width * pixel_size;
-        y = coord.view_height * pixel_size;
+        x = coord.view_width;
+        y = coord.view_height;
     }
     *screen_x = local_state.engine_window_x + x;
     *screen_y = local_state.engine_window_y + y;
@@ -7107,11 +7101,8 @@ static void add_thing_sprite_to_polypool(struct Thing *thing, long scr_x, long s
     poly->b.kind = QK_JontySprite;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-        poly->scr_x = scr_x / pixel_size;
-        poly->scr_y = scr_y / pixel_size;
-    }
+    poly->scr_x = scr_x;
+    poly->scr_y = scr_y;
     poly->depth_fade = a4;
     poly->bucket_idx = bckt_idx;
 }
@@ -7130,11 +7121,8 @@ static void add_spinning_key_to_polypool(struct Thing *thing, long scr_x, long s
     poly->b.kind = QK_JontyISOSprite;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-      poly->scr_x = scr_x / pixel_size;
-      poly->scr_y = scr_y / pixel_size;
-    }
+    poly->scr_x = scr_x;
+    poly->scr_y = scr_y;
     poly->depth_fade = a4;
     poly->bucket_idx = bckt_idx;
 }
@@ -7155,11 +7143,8 @@ static void create_status_box_element(struct Thing *thing, long a2, long a3, lon
     poly->b.kind = QK_CreatureStatus;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-        poly->x = a2 / pixel_size;
-        poly->y = a3 / pixel_size;
-    }
+    poly->x = a2;
+    poly->y = a3;
     poly->z = a4;
 }
 
@@ -7232,11 +7217,8 @@ static void add_number_to_polypool(long x, long y, long number, long bckt_idx)
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_FloatingGoldText;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = number;
 }
 
@@ -7253,11 +7235,8 @@ static void add_room_flag_pole_to_polypool(long x, long y, long room_idx, long b
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_RoomFlagBottomPole;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = room_idx;
 }
 
@@ -7274,11 +7253,8 @@ static void add_room_flag_top_to_polypool(long x, long y, long room_idx, long bc
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_RoomFlagStatusBox;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = room_idx;
 }
 
@@ -8567,7 +8543,7 @@ void create_frontview_map_volume_box(struct Camera *cam, unsigned char stl_width
     create_line_element(coord_x + box_width, coord_y,                      coord_x + box_width, coord_y + box_height,         coord_z - box_height,             line_color);
     long near_bckt = frontview_floor_line_bucket(floor_z, box_height - stl_width, stl_width);
     create_line_element(coord_x,             coord_y + depth,              coord_x + box_width, coord_y + depth,              frontview_floor_line_bucket(floor_z, 0, stl_width), line_color);
-    create_line_element(coord_x,             coord_y + box_height + depth - pixel_size, coord_x + box_width, coord_y + box_height + depth - pixel_size, near_bckt, line_color);
+    create_line_element(coord_x,             coord_y + box_height + depth - 1, coord_x + box_width, coord_y + box_height + depth - 1, near_bckt, line_color);
     create_line_element(coord_x,             coord_y + box_height,         coord_x,             coord_y + box_height + depth, near_bckt,                        line_color);
     create_line_element(coord_x + box_width, coord_y + box_height,         coord_x + box_width, coord_y + box_height + depth, near_bckt,                        line_color);
 }
@@ -8697,7 +8673,7 @@ void create_fancy_frontview_map_volume_box(struct RoomSpace roomspace, struct Ca
                 if (air_below)
                 {
                     create_line_element(    coord_x + x_start, coord_y + y_end,           coord_x + x_end,   coord_y + y_end,           bckt_idx,             line_color);
-                    create_line_element(    coord_x + x_start, coord_y + y_end + depth - pixel_size, coord_x + x_end, coord_y + y_end + depth - pixel_size, floor_near_bckt, line_color);
+                    create_line_element(    coord_x + x_start, coord_y + y_end + depth - 1, coord_x + x_end, coord_y + y_end + depth - 1, floor_near_bckt, line_color);
                 }
             }
             else if (!is_in_roomspace) //this handles "inside corners"
@@ -8751,7 +8727,7 @@ void create_fancy_frontview_map_volume_box(struct RoomSpace roomspace, struct Ca
                     if (bottom_edge)
                     {
                         create_line_element(    coord_x + x_start, coord_y + y_end,           coord_x + x_end,   coord_y + y_end,           bckt_idx,             line_color);
-                        create_line_element(    coord_x + x_start, coord_y + y_end + depth - pixel_size, coord_x + x_end, coord_y + y_end + depth - pixel_size, floor_near_bckt, line_color);
+                        create_line_element(    coord_x + x_start, coord_y + y_end + depth - 1, coord_x + x_end, coord_y + y_end + depth - 1, floor_near_bckt, line_color);
                     }
                     line_color = map_volume_box.color; // switch back to default color (red/green) for the inner line
                 }
@@ -9001,7 +8977,7 @@ static void draw_frontview_thing_on_element(struct Thing *thing, struct Map *map
         convert_world_coord_to_front_view_screen_coord(&interp.mappos, cam, &cx, &cy, &cz);
         if (is_free_space_in_poly_pool(1))
         {
-            int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000) / pixel_size) / 0x10000;
+            int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000)) / 0x10000;
             add_thing_sprite_to_polypool(thing, cx, cy, cy, cz - 3 - (size_on_screen >> 1));
             if ((thing->class_id == TCls_Creature) && is_free_space_in_poly_pool(1))
             {
@@ -9139,10 +9115,10 @@ void draw_frontview_engine(struct Camera *cam)
     cam->zoom = camera_zoom;//TODO [zoom] remove when all cam->zoom will be changed to camera_zoom
     cam_x = cam->mappos.x.val;
     cam_y = cam->mappos.y.val;
-    pointer_x = (GetMouseX() - local_state.engine_window_x) / pixel_size;
-    pointer_y = (GetMouseY() - local_state.engine_window_y) / pixel_size;
+    pointer_x = (GetMouseX() - local_state.engine_window_x);
+    pointer_y = (GetMouseY() - local_state.engine_window_y);
     LbScreenStoreGraphicsWindow(&grwnd);
-    store_engine_window(&ewnd,pixel_size);
+    store_engine_window(&ewnd,1);
     LbScreenSetGraphicsWindow(ewnd.x, ewnd.y, ewnd.width, ewnd.height);
     WorldViewRenderer_BeginWorldPass(ewnd.width, ewnd.height, ewnd.x, ewnd.y);
     RendererSetGameViewport(ewnd.x, ewnd.y, ewnd.width, ewnd.height);

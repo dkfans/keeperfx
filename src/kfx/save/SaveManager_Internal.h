@@ -12,15 +12,15 @@
 #include <type_traits>
 #include <vector>
 
+#include "kfx/log/KfxLog.h"
 #include "kfx/platform/IFileSystem.h"
 #include "kfx/save/SaveManager.h"
 #include "kfx/save/core/save_schema.h"
 #include "kfx/save/core/schema/save_tables_decl.h"
 
-/** Log lines of the save manager carry one prefix, like the [display] lines, so they can be found together. */
-#define SAVELOG(format, ...) LbJustLog("[save-manager] " format "\n", ##__VA_ARGS__)
-#define SAVEWARN(format, ...) LbWarnLog("[save-manager] " format "\n", ##__VA_ARGS__)
-#define SAVEERR(format, ...) LbErrorLog("[save-manager] " format "\n", ##__VA_ARGS__)
+#define SAVELOG(format, ...) KfxLog("save-manager", KfxLog_Info, format, ##__VA_ARGS__)
+#define SAVEWARN(format, ...) KfxLog("save-manager", KfxLog_Warning, format, ##__VA_ARGS__)
+#define SAVEERR(format, ...) KfxLog("save-manager", KfxLog_Error, format, ##__VA_ARGS__)
 
 #define SAVED_GAME_FILENAME "fx1g%04d.sav"
 

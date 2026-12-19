@@ -4439,17 +4439,17 @@ void draw_creature_view(struct Thing *thing)
   lbDisplay.WScreen = scrmem;
   lbDisplay.GraphicsScreenHeight = render_height;
   lbDisplay.GraphicsScreenWidth = render_width;
-  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth, MyScreenHeight);
   // Draw on our buffer
   setup_engine_window(0, 0, MyScreenWidth, MyScreenHeight);
   engine(player, render_cam);
   // Draw swipe into buffer BEFORE lens effects (so overlay renders on top of swipe)
   draw_swipe_graphic();
   // Get the actual viewport dimensions (accounts for sidebar)
-  long view_width = local_state.engine_window_width / pixel_size;
-  long view_height = local_state.engine_window_height / pixel_size;
-  long view_x = local_state.engine_window_x / pixel_size;
-  long view_y = local_state.engine_window_y / pixel_size;
+  long view_width = local_state.engine_window_width;
+  long view_height = local_state.engine_window_height;
+  long view_x = local_state.engine_window_x;
+  long view_y = local_state.engine_window_y;
   // GPU lens capture/composite. No-op for software (its CPU lens
   // path below is unaffected); for GL this is the actual lens trigger --
   // the WScreen swap above is otherwise inert for GL, which never reads it.

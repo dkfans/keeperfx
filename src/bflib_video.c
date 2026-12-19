@@ -34,18 +34,11 @@
 #include <math.h>
 #include "post_inc.h"
 
-#define SCREEN_MODES_COUNT 40
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 /******************************************************************************/
 // Global variables
-/** List of registered video modes. */
-TbScreenModeInfo lbScreenModeInfo[SCREEN_MODES_COUNT];
-/** Count of used entries in registered video modes list. */
-long lbScreenModeInfoNum = 0;
-
 /** Informs if Video Screen subsystem initialization was done. */
 volatile TbBool lbScreenInitialised = false;
 /** True if we request the double buffering to be on in next mode switch. */
@@ -65,7 +58,6 @@ TbDisplayStruct lbDisplay;
 // Todo : Replace these with RendererManager calls, and remove them from here.
 unsigned short MyScreenWidth;
 unsigned short MyScreenHeight;
-unsigned short pixel_size;
 unsigned short pixels_per_block;
 unsigned short units_per_pixel;
 
@@ -97,15 +89,6 @@ void *LbExeReferenceNumber(void)
   return NULL;
 }
 
-/** Returns the currently active screen mode.
- *
- * @return Screen mode index.
- */
-TbScreenMode LbScreenActiveMode(void)
-{
-    return lbDisplay.ScreenMode;
-}
-
 /** Color depth for the Graphics Screen.
  *  Gives BPP of the graphics canvas buffer. This value
  *  may differ from BPP used by Video Driver.
@@ -120,9 +103,6 @@ unsigned short LbGraphicsScreenBPP(void)
     }
     // On error, return 0
     return 0;
-    // Old way - returns video BPP, not graphics BPP
-    // TbScreenModeInfo *mdinfo = LbScreenGetModeInfo(lbDisplay.ScreenMode);
-    // return mdinfo->BitsPerPixel;
 }
 
 TbResult LbPaletteFadeStep(unsigned char *from_palette,unsigned char *to_palette,long fade_steps)
@@ -211,7 +191,7 @@ TbResult LbScreenWaitVbi(void)
   return Lb_SUCCESS;
 }
 
-static SDL_DisplayID display_id_from_index(unsigned short index)
+uint32_t LbDisplaySdlIdFromIndex(uint16_t index)
 {
     int count = 0;
     SDL_DisplayID id = 0;
@@ -227,6 +207,13 @@ static SDL_DisplayID display_id_from_index(unsigned short index)
     if (id == 0)
         id = SDL_GetPrimaryDisplay();
     return id;
+}
+
+void LbDisplayCentredPos(uint16_t index, int32_t *x, int32_t *y)
+{
+    const SDL_DisplayID id = (SDL_DisplayID)LbDisplaySdlIdFromIndex(index);
+    *x = SDL_WINDOWPOS_CENTERED_DISPLAY(id);
+    *y = SDL_WINDOWPOS_CENTERED_DISPLAY(id);
 }
 
 static unsigned short display_index_from_id(SDL_DisplayID id)
@@ -265,167 +252,12 @@ unsigned short LbGetCurrentDisplayIndex()
     return current_display_id;
 }
 
-/** Check if a given mode is available on the current display, and set its Available field to TRUE if it is. */
-static TbBool LbHwCheckIsModeAvailable(TbScreenMode mode, unsigned short display)
-{
-    TbScreenModeInfo* mdinfo = LbScreenGetModeInfo(mode);
-    SDL_DisplayID display_sdlid = display_id_from_index(display);
-    mdinfo->Available = false;
-    mdinfo->window_pos_x = SDL_WINDOWPOS_CENTERED_DISPLAY(display_sdlid);
-    mdinfo->window_pos_y = SDL_WINDOWPOS_CENTERED_DISPLAY(display_sdlid);
-    if (PlatformManager_ForcesAllModesAvailable()) {
-        mdinfo->Available = true;
-        return true;
-    }
-    // if this is window mode
-    if (mdinfo->VideoFlags & Lb_VF_WINDOWED)
-    {
-        if (mdinfo->VideoFlags & Lb_VF_BORDERLESS)
-        {
-            // bordeless window - do nothing
-        }
-        else
-        {
-            // normal bordered window - do nothing
-        }
-    }
-    // else if this is fill all screens mode
-    else if (mdinfo->VideoFlags & Lb_VF_FILLALL)
-    {
-        // We actually need to setup this mode now, as it is flexible to the user's setup
-        int top = 0;
-        int left = 0;
-        int bottom = 0;
-        int right = 0;
-        mdinfo->Width = mdinfo->Height = mdinfo->window_pos_x = mdinfo->window_pos_y = 0;
-        int numDisplays = PlatformManager_GetNumVideoDisplays();
-        if (numDisplays <= 0)
-        {
-            ERRORLOG("PlatformManager_GetNumVideoDisplays failed: %s", SDL_GetError());
-            return false; // for some reason we can't get the number of displays!
-        }
-        for (int d = 0; d < numDisplays; d++)
-        {
-            int rect_x = 0, rect_y = 0, rect_w = 0, rect_h = 0;
-            if (PlatformManager_GetDisplayBounds(d, &rect_x, &rect_y, &rect_w, &rect_h) != 0)
-            {
-                ERRORLOG("PlatformManager_GetDisplayBounds failed: %s", SDL_GetError());
-                return false; // for some reason we can't get the current display bounds!
-            }
-            left = min(left, rect_x);
-            top = min(top, rect_y);
-            right = max(right, rect_x + rect_w);
-            bottom = max(bottom, rect_y + rect_h);
-        }
-        mdinfo->Width = abs(left - right);
-        mdinfo->Height = abs(top - bottom);
-        if ((mdinfo->Width == 0) || (mdinfo->Height == 0))
-        {
-            ERRORLOG("no valid screens in FILLALL mode");
-            return false;
-        }
-        mdinfo->window_pos_x = left;
-        mdinfo->window_pos_y = top;
-    }
-    // else if this is the real or fake desktop fullscreen mode
-    else if (mdinfo->VideoFlags & Lb_VF_DESKTOP)
-    {
-        // We actually need to setup this mode now, as it is flexible to the user's setup
-        // Get current desktop display width and height (after DPI scaling)
-        int desktop_w = 0, desktop_h = 0;
-        if (PlatformManager_GetDesktopDisplayMode((int)display_sdlid, &desktop_w, &desktop_h) != 0)
-        {
-            ERRORLOG("PlatformManager_GetDesktopDisplayMode failed: %s", SDL_GetError());
-            return false; // for some reason we can't get the current desktop resolution!
-        }
-        // update the mode's width and height to the desktop resolution of the current monitor
-        mdinfo->Width = desktop_w;
-        mdinfo->Height = desktop_h;
-    }
-    // else if this is a specific fullscreen mode
-    else
-    {
-        // See if the desired fullscreen mode is a valid mode for the current display
-        int closest_w = 0, closest_h = 0;
-        if (PlatformManager_GetClosestDisplayMode((int)display_sdlid, (int)mdinfo->Width, (int)mdinfo->Height, &closest_w, &closest_h) == 0)
-        {
-            return false; // all available fullscreen modes are too small for the desired mode to fit
-        }
-        if (((int)mdinfo->Width != closest_w) || ((int)mdinfo->Height != closest_h))
-        {
-            return false; // reject if either dimension differs from the closest available mode
-        }
-    }
-    // desired screen mode must be valid if we get here
-    mdinfo->Available = true; // redundant?
-    return true;
-}
-
-/**
- * Registers standard VESA video modes.
- *
- * The modes have to registered to an empty list of modes, to make index of each mode
- * match the mode index in VESA standard.
- * Non-standard modes may be register later, getting mode numbers higher than standard modes.
- */
-static void LbRegisterStandardVideoModes(void)
-{
-    lbScreenModeInfoNum = 0;
-    LbRegisterVideoMode("INVALID",       0,    0,  0, Lb_VF_DEFAULT);
-    LbRegisterVideoMode("320x200x8",   320,  200,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("320x200x16",  320,  200, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("320x200x24",  320,  200, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("320x240x8",   320,  240,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("320x240x16",  320,  240, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("320x240x24",  320,  240, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("512x384x8",   512,  384,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("512x384x16",  512,  384, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("512x384x24",  512,  384, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("640x400x8",   640,  400,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("640x400x16",  640,  400, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("640x400x24",  640,  400, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("640x480x8",   640,  480,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("640x480x16",  640,  480, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("640x480x24",  640,  480, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("800x600x8",   800,  600,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("800x600x16",  800,  600, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("800x600x24",  800,  600, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("1024x768x8", 1024,  768,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("1024x768x16",1024,  768, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("1024x768x24",1024,  768, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("1280x1024x8", 1280,1024,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("1280x1024x16",1280,1024, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("1280x1024x24",1280,1024, 24, Lb_VF_RGBCOLOR);
-    LbRegisterVideoMode("1600x1200x8", 1600,1200,  8, Lb_VF_PALETTE);
-    LbRegisterVideoMode("1600x1200x16",1600,1200, 16, Lb_VF_TRUCOLOR);
-    LbRegisterVideoMode("1600x1200x24",1600,1200, 24, Lb_VF_RGBCOLOR);
-}
-
-/**
- * Registers special video modes that allow us to work in a modern environment (Uses SDL2).
- *
- * These are added to the end of list of VESA standard modes (see LbRegisterStandardVideoModes), as "custom modes".
- */
-static void LbRegisterModernVideoModes(void)
-{
-    LbRegisterVideoMode("DESKTOP",      0, 0, 32, Lb_VF_RGBCOLOR|Lb_VF_BORDERLESS|Lb_VF_DESKTOP); // borderless fullscreen window mode
-    LbRegisterVideoMode("DESKTOP_FULL", 0, 0, 32, Lb_VF_RGBCOLOR|Lb_VF_DESKTOP); // normal fullscreen mode (at desktop resolution)
-    //LbRegisterVideoMode("WINDOW",       0, 0, 32, Lb_VF_RGBCOLOR|Lb_VF_WINDOWED); // normal bordered window at any resolution, remebers previous set size (defaults to 640x480?)
-    //LbRegisterVideoMode("BORDERLESS",   0, 0, 32, Lb_VF_RGBCOLOR|Lb_VF_BORDERLESS|Lb_VF_WINDOWED); // borderless window at any resolution
-    LbRegisterVideoMode("ALL",          0, 0, 32, Lb_VF_RGBCOLOR|Lb_VF_FILLALL); // span all displays with a borderless window
-}
-
 TbResult LbScreenInitialize(void)
 {
     // Clear global variables
     lbScreenInitialised = false;
     lbDoubleBufferingRequested = false;
     LbMouseChangeMoveRatio(256, 256);
-    // Register default video modes
-    if (lbScreenModeInfoNum == 0) {
-        LbRegisterStandardVideoModes();
-        LbRegisterModernVideoModes(); // register modern and flexible custom modes
-    }
     // Initialize SDL library (SDL_Init + atexit owned by the window system)
     if (!PlatformManager_InitVideo()) {
         ERRORLOG("SDL init: %s",SDL_GetError());
@@ -434,14 +266,12 @@ TbResult LbScreenInitialize(void)
     return Lb_SUCCESS;
 }
 
-/** Set up the window, render surface, etc. Called when we want to change the screen setup. Uses SDL2. */
-TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid)
+/** Creates the indexed draw surface and applies the mouse setup for the given size. */
+TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigned char *palette)
 {
     int32_t hot_x;
     int32_t hot_y;
     const struct TbSprite* msspr = NULL;
-    LbExeReferenceNumber();
     if (lbDisplay.MouseSprite != NULL)
     {
         msspr = lbDisplay.MouseSprite;
@@ -452,62 +282,9 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
     SwDisplaySurfaceDestroy();
     lbScreenInitialised = false;
 
-    TbScreenModeInfo* mdinfo = LbScreenGetModeInfo(mode); // The desired mode has already been checked
-
-    if (PlatformManager_HasWindow())
-    {
-        const unsigned int fs_mask = KFX_WF_FULLSCREEN_EXCLUSIVE | KFX_WF_FULLSCREEN_DESKTOP;
-        unsigned int current_fullscreen_flags = PlatformManager_GetWindowFlags() & fs_mask;
-        unsigned int new_fullscreen_flags = mdinfo->windowFlags & fs_mask;
-        // Exclusive fullscreen: apply the specific video mode.
-        if (new_fullscreen_flags == KFX_WF_FULLSCREEN_EXCLUSIVE)
-        {
-            if (PlatformManager_SetWindowDisplayMode((int)mdinfo->Width, (int)mdinfo->Height) != 0)
-            {
-                ERRORLOG("PlatformManager_SetWindowDisplayMode failed for mode %d (%s): %s", (int)mode, mdinfo->Desc, SDL_GetError());
-                return Lb_FAIL;
-            }
-            PlatformManager_SetWindowSize(mdinfo->Width, mdinfo->Height);
-        }
-        // If the fullscreen state changed, apply it.
-        if (current_fullscreen_flags != new_fullscreen_flags)
-        {
-            if (PlatformManager_SetWindowFullscreen(new_fullscreen_flags) != 0)
-            {
-                ERRORLOG("PlatformManager_SetWindowFullscreen failed for mode %d (%s): %s", (int)mode, mdinfo->Desc, SDL_GetError());
-                return Lb_FAIL;
-            }
-        }
-        PlatformManager_SetWindowBordered((mdinfo->windowFlags & KFX_WF_BORDERLESS) ? 0 : 1);
-        // Windowed mode (including the special FILL ALL borderless window).
-        if (new_fullscreen_flags == 0)
-        {
-            PlatformManager_SetWindowSize(mdinfo->Width, mdinfo->Height);
-            PlatformManager_SetWindowPosition(mdinfo->window_pos_x, mdinfo->window_pos_y);
-        }
-    }
-    // If the game window doesn't yet exist, create it.
-    if (!PlatformManager_HasWindow())
-    {
-        // Bake the active renderer backend's required SDL3 capability flags
-        // (e.g. KFX_WF_OPENGL) into the window at birth
-        unsigned int window_flags = mdinfo->windowFlags | RendererGetRequiredWindowFlags((RendererType)requested_renderer_type);
-        if (PlatformManager_CreateWindow(lbDrawAreaTitle, mdinfo->window_pos_x, mdinfo->window_pos_y, mdinfo->Width, mdinfo->Height, window_flags) == 0)
-        {
-            ERRORLOG("PlatformManager_CreateWindow failed for mode %d (%s): %s", (int)mode, mdinfo->Desc, SDL_GetError());
-            return Lb_FAIL;
-        }
-        // A freshly-created exclusive-fullscreen window starts as desktop fullscreen;
-        // switch it to the requested video mode.
-        if (mdinfo->windowFlags & KFX_WF_FULLSCREEN_EXCLUSIVE)
-        {
-            PlatformManager_SetWindowDisplayMode((int)mdinfo->Width, (int)mdinfo->Height);
-        }
-    }
-
-    struct SDL_Surface *draw_surface = SwDisplaySurfaceCreate(mdinfo->Width, mdinfo->Height);
+    struct SDL_Surface *draw_surface = SwDisplaySurfaceCreate(width, height);
     if (draw_surface == NULL) {
-        ERRORLOG("Can't create draw surface for mode %d (%s): %s", (int)mode, mdinfo->Desc, SDL_GetError());
+        ERRORLOG("Can't create draw surface %dx%d: %s", (int)width, (int)height, SDL_GetError());
         LbScreenReset(false);
         return Lb_FAIL;
     }
@@ -515,24 +292,22 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
     RendererSetDrawFlags(0);
     RendererSetDrawColour(0);
     lbDisplayEx.ShadowColour = 0;
-    lbDisplay.PhysicalScreenWidth = mdinfo->Width;
-    lbDisplay.PhysicalScreenHeight = mdinfo->Height;
-    PlatformManager_SetGameSurfaceSize(mdinfo->Width, mdinfo->Height);
-    lbDisplay.ScreenMode = mode;
+    lbDisplay.PhysicalScreenWidth = width;
+    lbDisplay.PhysicalScreenHeight = height;
+    PlatformManager_SetGameSurfaceSize(width, height);
     lbDisplay.PhysicalScreen = NULL;
     // The graphics screen size should be really taken after screen is locked, but it seem just getting in now will work too
     lbDisplay.GraphicsScreenWidth = draw_surface->pitch;
-    lbDisplay.GraphicsScreenHeight = mdinfo->Height;
+    lbDisplay.GraphicsScreenHeight = height;
     lbDisplay.WScreen = NULL;
     lbDisplay.GraphicsWindowPtr = NULL;
     lbScreenInitialised = true;
-    SYNCLOG("Mode %dx%dx8 setup succeeded (indexed draw surface)",(int)draw_surface->w,(int)draw_surface->h);
     if (palette != NULL)
     {
         RendererPaletteSet(palette);
     }
-    LbScreenSetGraphicsWindow(0, 0, mdinfo->Width, mdinfo->Height);
-    LbTextSetWindow(0, 0, mdinfo->Width, mdinfo->Height);
+    LbScreenSetGraphicsWindow(0, 0, width, height);
+    LbTextSetWindow(0, 0, width, height);
     SYNCDBG(8,"Done filling display properties struct");
     if ( LbMouseIsInstalled() )
     {
@@ -543,7 +318,7 @@ TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord hei
         }
         if (!IsMouseInsideWindow())
         {
-            PlatformManager_WarpCursor(mdinfo->Width / 2, mdinfo->Height / 2);
+            PlatformManager_WarpCursor(width / 2, height / 2);
         }
     }
 
@@ -658,13 +433,6 @@ TbResult LbSetIcon(unsigned short nicon)
     return Lb_SUCCESS;
 }
 
-TbScreenModeInfo *LbScreenGetModeInfo(TbScreenMode mode)
-{
-    if (mode < lbScreenModeInfoNum)
-        return &lbScreenModeInfo[mode];
-    return &lbScreenModeInfo[0];
-}
-
 TbResult LbScreenReset(TbBool exiting_application)
 {
     if (!lbScreenInitialised)
@@ -766,23 +534,6 @@ TbResult LbScreenSetGraphicsWindow(long x, long y, long width, long height)
   return Lb_SUCCESS;
 }
 
-TbBool LbScreenIsModeAvailable(TbScreenMode mode, unsigned short display)
-{
-  if (mode == Lb_SCREEN_MODE_INVALID)
-  {
-    return false;
-  }
-  if (!LbHwCheckIsModeAvailable(mode, display))
-  {
-    TbScreenModeInfo* mdinfo = LbScreenGetModeInfo(mode);
-    ERRORLOG("%s resolution %dx%d (mode %d) not available",
-            (mdinfo->VideoFlags&Lb_VF_WINDOWED)?"Windowed":"Full screen",
-            (int)mdinfo->Width,(int)mdinfo->Height,(int)mode);
-    return false;
-  }
-  return true;
-}
-
 /** Allows to change recommended state of double buffering function.
  *  Double buffering is a technique where two graphics surfaces are used,
  *  and every screen redraw (flip) switches the primary and secondary surface.
@@ -798,137 +549,6 @@ TbResult LbScreenSetDoubleBuffering(TbBool state)
 {
     lbDoubleBufferingRequested = state;
     return Lb_SUCCESS;
-}
-
-TbScreenMode LbRecogniseVideoModeString(const char *desc)
-{
-    for (int mode = 0; mode < lbScreenModeInfoNum; mode++)
-    {
-      if (strcasecmp(lbScreenModeInfo[mode].Desc,desc) == 0)
-        return (TbScreenMode)mode;
-    }
-    return Lb_SCREEN_MODE_INVALID;
-}
-
-TbScreenMode LbRegisterVideoMode(const char *desc, TbScreenCoord width, TbScreenCoord height,
-    unsigned short bpp, unsigned long flags)
-{
-    TbScreenModeInfo *mdinfo;
-    TbScreenMode mode = LbRecogniseVideoModeString(desc);
-    if (mode != Lb_SCREEN_MODE_INVALID)
-    {
-        mdinfo = &lbScreenModeInfo[mode];
-        if ((mdinfo->Width == width) && (mdinfo->Height == height) && (mdinfo->BitsPerPixel == bpp))
-        {
-            // Mode is already registered
-            return mode;
-        }
-        // Mode with same name but different params is registered
-#ifdef __DEBUG
-        LbWarnLog("%s: Mode with same name but different params is registered, cannot register %dx%dx%d\n",__func__, (int)width, (int)height, (int)bpp);
-#endif
-        return Lb_SCREEN_MODE_INVALID;
-    }
-    if ((size_t) lbScreenModeInfoNum >= sizeof(lbScreenModeInfo)/sizeof(lbScreenModeInfo[0]))
-    {
-        // No free mode slots
-        return Lb_SCREEN_MODE_INVALID;
-    }
-    // Insert new mode to array
-    mode = lbScreenModeInfoNum;
-    lbScreenModeInfoNum++;
-    mdinfo = &lbScreenModeInfo[mode];
-    // Fill the mode content
-    memset(mdinfo, 0, sizeof(TbScreenModeInfo));
-    mdinfo->Width = width;
-    mdinfo->Height = height;
-    mdinfo->BitsPerPixel = bpp;
-    mdinfo->Available = false;
-    mdinfo->VideoFlags = flags;
-    // SDL flags
-    mdinfo->windowFlags = 0; // default to a normal window
-    if ((mdinfo->VideoFlags & Lb_VF_WINDOWED))
-    {
-        if (mdinfo->VideoFlags & Lb_VF_BORDERLESS)
-        {
-            mdinfo->windowFlags |= KFX_WF_BORDERLESS; // borderless window
-        }
-    }
-    else
-    {
-        if (mdinfo->VideoFlags & Lb_VF_FILLALL)
-        {
-            mdinfo->windowFlags |= KFX_WF_BORDERLESS; // fill all displays with a borderless window
-        }
-        else if (mdinfo->VideoFlags & Lb_VF_DESKTOP)
-        {
-            mdinfo->windowFlags |= KFX_WF_FULLSCREEN_DESKTOP; // borderless fullscreen at native resolution
-        }
-        else
-        {
-            mdinfo->windowFlags |= KFX_WF_FULLSCREEN_EXCLUSIVE; // fullscreen at a specific video mode
-        }
-    }
-    snprintf(mdinfo->Desc, sizeof(mdinfo->Desc), "%s", desc);
-    return mode;
-}
-
-/**
- * Parses video mode description string and registers new mode.
- *
- * @param desc Mode description string, in form of WIDTHxHEIGHTxBPP or WIDTHxHEIGHTwBPP.
- * @return Mode number assigned to the newly created video mode.
- */
-TbScreenMode LbRegisterVideoModeString(const char *desc)
-{
-    int width;
-    int height;
-    int bpp;
-    unsigned long flags;
-    int ret = 0;
-    // check for the special "span all displays" mode
-    if (strncasecmp(desc, "ALL", 3) == 0)
-    {
-        return LbRecogniseVideoModeString("ALL");
-    }
-    // check for the special real fullscreen mode
-    if (strncasecmp(desc, "DESKTOP_FULL", 12) == 0)
-    {
-        return LbRecogniseVideoModeString("DESKTOP_FULL");
-    }
-    // check for the special fake fullscreen mode
-    if (strncasecmp(desc, "DESKTOP", 7) == 0)
-    {
-        return LbRecogniseVideoModeString("DESKTOP");
-    }
-    // modern patterns not matched - maybe it's fullscreen mode
-    width = 0; height = 0; bpp = 0; flags = Lb_VF_DEFAULT;
-    ret = sscanf(desc," %d x %d x %d", &width, &height, &bpp);
-    if (ret != 3)
-    {
-        // pattern not matched - maybe it's windowed mode
-        width = 0; height = 0; bpp = 0; flags = Lb_VF_DEFAULT;
-        ret = sscanf(desc," %d x %d w %d", &width, &height, &bpp);
-        flags |= Lb_VF_WINDOWED;
-    }
-    if (ret != 3)
-    {
-        // Cannot recognize parameters in mode
-#ifdef __DEBUG
-        LbWarnLog("%s: Cannot recognize parameters in mode, got %dx%dx%d\n",__func__, width, height, bpp);
-#endif
-        return Lb_SCREEN_MODE_INVALID;
-    }
-    if (bpp < 9) {
-        flags |= Lb_VF_PALETTE;
-    } else
-    if ((bpp == 24) || (bpp = 32)) {
-        flags |= Lb_VF_RGBCOLOR;
-    } else
-    {
-        flags |= Lb_VF_TRUCOLOR;
-    }
-    return LbRegisterVideoMode(desc, width, height, bpp, flags);
 }
 
 TbPixel LbPaletteFindColour(const unsigned char *pal, unsigned char r, unsigned char g, unsigned char b)

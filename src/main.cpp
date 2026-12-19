@@ -61,6 +61,8 @@
 #include "gui_msgs.h"
 #include "scrcapt.h"
 #include "vidmode.h"
+#include "kfx/display/Display.h"
+#include "kfx/display/DisplaySettings.h"
 #include "kjm_input.h"
 #include "packets.h"
 #include "observer.h"
@@ -300,8 +302,6 @@ void init_keeper(void)
 TbBool initial_setup(void)
 {
     SYNCDBG(6,"Starting");
-    // setting this will force video mode change, even if previous one is same
-    MinimalResolutionSetup = true;
     if (LbDataLoadAllV2(game_load_files))
     {
         ERRORLOG("Unable to load game_load_files");
@@ -382,6 +382,11 @@ short setup_game(void)
   if (!init_sound())
     WARNMSG("Sound system disabled.");
   load_settings();
+  if (DisplaySettings_ListPosition() != 0)
+  {
+      const struct DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+      Display_Apply(&req);
+  }
   // Note: for some reason, signal handlers must be installed AFTER
   // init_sound(). This will probably change when we'll move sound
   // to SDL - then we'll put that line earlier, before setup_game().
@@ -410,15 +415,6 @@ short setup_game(void)
     }
 
   result = 1;
-  // Setup the intro video mode
-  if (result && (!start_params.no_intro) )
-  {
-      if (!setup_screen_mode_zero(get_movies_vidmode()))
-      {
-        ERRORLOG("Can't enter movies screen mode to play intro");
-        result=0;
-      }
-  }
 
   if (result == 1)
   {
@@ -532,8 +528,8 @@ TbBool engine_point_to_map(struct Camera *camera, long screen_x, long screen_y, 
     *map_x = 0;
     *map_y = 0;
     if ( (pointer_x >= 0) && (pointer_y >= 0)
-      && (pointer_x < (local_state.engine_window_width/pixel_size))
-      && (pointer_y < (local_state.engine_window_height/pixel_size)) )
+      && (pointer_x < (local_state.engine_window_width))
+      && (pointer_y < (local_state.engine_window_height)) )
     {
         if ( players_cursor_is_at_top_of_view() )
         {
@@ -570,7 +566,7 @@ TbBool screen_to_map(struct Camera *camera, int32_t screen_x, int32_t screen_y, 
     if (camera != NULL)
     {
       if (get_local_view_type() == PVT_MapScreen)
-          result = point_to_overhead_map(camera,screen_x/pixel_size,screen_y/pixel_size,&x,&y);
+          result = point_to_overhead_map(camera,screen_x,screen_y,&x,&y);
       else
           result = engine_point_to_map(camera,screen_x,screen_y,&x,&y);
     }
@@ -1571,14 +1567,14 @@ void engine(struct PlayerInfo *player, struct Camera *cam)
     mx = cam->mappos.x.val;
     my = cam->mappos.y.val;
     mz = cam->mappos.z.val;
-    pointer_x = (GetMouseX() - local_state.engine_window_x) / pixel_size;
-    pointer_y = (GetMouseY() - local_state.engine_window_y) / pixel_size;
-    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4) / pixel_size;
+    pointer_x = (GetMouseX() - local_state.engine_window_x);
+    pointer_y = (GetMouseY() - local_state.engine_window_y);
+    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4);
     if (lens_mode == 0)
         update_blocks_pointed();
     update_local_mouse_light();
     LbScreenStoreGraphicsWindow(&grwnd);
-    store_engine_window(&ewnd,pixel_size);
+    store_engine_window(&ewnd,1);
     view_height_over_2 = ewnd.height/2;
     view_width_over_2 = ewnd.width/2;
     LbScreenSetGraphicsWindow(ewnd.x, ewnd.y, ewnd.width, ewnd.height);
@@ -2137,7 +2133,6 @@ static short resolve_startup_config(void)
     features_enabled |= Ft_HiResCreatr;
     // Enable features that require more than 16 megs of memory
     features_enabled |= Ft_EyeLens;
-    features_enabled |= Ft_HiResVideo;
     features_enabled |= Ft_BigPointer;
     features_enabled |= Ft_AdvAmbSound;
 
@@ -2229,22 +2224,14 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     // Setup polyscans
     setup_bflib_render();
     // View the legal screen
-    TbBool display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    if (!display_ok && requested_renderer_type != RENDERER_SOFTWARE)
+    screen_assets_register_listeners();
+    if (!Display_Startup())
     {
-        PlatformManager_DestroyWindow();
-        RendererReportSoftwareFallback("the game window could not be created for OpenGL");
-        requested_renderer_type = RENDERER_SOFTWARE;
-        display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    }
-    if (!display_ok)
-    {
-        ERRORLOG("Unable to set display mode for legal screen");
+        ERRORLOG("Unable to set up the display");
+        error_dialog_fatal(__func__, 1, "Basic engine initialization failed.\n");
         LbErrorLogClose();
         return 0;
     }
-
-    retval &= (RendererStartup((RendererType)requested_renderer_type) != 0);
     RendererSettings_Load();
     PlatformManager_SetWindowTitle(PROGRAM_NAME);
     LbSetIcon(1);
