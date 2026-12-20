@@ -2229,20 +2229,6 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
             update_query_menu();
         }
     }
-    if ((menu_is_active(GMnu_BATTLE) && (rotate_pressed)) || mouse_is_over_menu(GMnu_BATTLE))
-    {
-        if (wheel_scrolled_up)
-        {
-            gui_previous_battle(0);
-            fake_button_click(BID_OBJ_SCRL_UP);
-        }
-        if (wheel_scrolled_down)
-        {
-            gui_next_battle(0);
-            fake_button_click(BID_OBJ_SCRL_DWN);
-        }
-    }
-
     // Only pan the camera as often as normal despite frameskip
     if (! move_camera_this_turn)
         return;

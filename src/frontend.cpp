@@ -883,11 +883,30 @@ void maintain_scroll_down(struct GuiButton *gbtn)
 void maintain_battle_up (struct GuiButton* gbtn)
 {
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (count_active_battles(my_player_number) > 3)) & LbBtnF_Enabled;
+
+    if (!check_current_gui_layer(GuiLayer_OneClick))
+    {
+        if (wheel_scrolled_up && (is_game_key_pressed(Gkey_RotateMod, false, true) || mouse_is_over_menu(GMnu_BATTLE)))
+        {
+            gui_previous_battle(0);
+            fake_button_click(BID_OBJ_SCRL_UP);
+        }
+    }
 }
 
 void maintain_battle_down(struct GuiButton* gbtn)
 {
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (count_active_battles(my_player_number) > 3)) & LbBtnF_Enabled;
+
+    if (!check_current_gui_layer(GuiLayer_OneClick))
+    {
+        if (wheel_scrolled_down && (is_game_key_pressed(Gkey_RotateMod, false, true) || mouse_is_over_menu(GMnu_BATTLE)))
+        {
+            gui_next_battle(0);
+            fake_button_click(BID_OBJ_SCRL_DWN);
+        }
+    }
+
 }
 
 void frontend_continue_game_maintain(struct GuiButton *gbtn)
