@@ -29,7 +29,6 @@
 #include "bflib_mouse.h"
 #include "bflib_sprfnt.h"
 #include "bflib_datetm.h"
-#include "bflib_fileio.h"
 #include "net_exchange_common.h"
 #include "net_exchange_gameplay.h"
 #include "net_game.h"
@@ -39,7 +38,6 @@
 #include "bflib_sound.h"
 #include "config_sounds.h"
 #include "bflib_sndlib.h"
-#include "bflib_joyst.h"
 #include "kjm_input.h"
 #include "frontend.h"
 #include "frontmenu_ingame_tabs.h"
@@ -2208,7 +2206,8 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
 {
     // Reserve the scroll wheel for the resurrect and transfer creature specials, and
     // for the in-game Load/Save menus (there the wheel scrolls the savegame list).
-    if (!wheel_reserved_by_menu() && !rotate_pressed && !mods_used)
+    TbBool mouse_over_battle_window = mouse_is_over_menu(GMnu_BATTLE);
+    if (!wheel_reserved_by_menu() && !rotate_pressed && !mods_used && !mouse_over_battle_window)
     {
         // mouse scroll zoom unaffected by frameskip
         if ((pckt->control_flags & PCtr_MapCoordsValid) != 0)
@@ -2231,7 +2230,7 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
             update_query_menu();
         }
     }
-    if (menu_is_active(GMnu_BATTLE) && (rotate_pressed))
+    if ((menu_is_active(GMnu_BATTLE) && (rotate_pressed)) || mouse_over_battle_window)
     {
         if (wheel_scrolled_up)
         {
@@ -2296,7 +2295,7 @@ static void get_isometric_view_nonaction_inputs(struct Packet* packet)
     if (move_camera_this_turn)
     {
         static TbBool rotating = false;
-        const TbBool set_rotate_pos = ! rotating;
+        const TbBool set_rotate_pos = (rotating == false);
         rotating = false;
 
         if (rotate_pressed)
