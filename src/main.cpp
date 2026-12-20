@@ -2123,7 +2123,7 @@ static short process_command_line(unsigned short argc, char *argv[])
   {
     char message[TEXT_BUFFER_LENGTH];
     snprintf(message, sizeof(message), "Incorrect command line parameters: '%s'.\nPlease correct your Run options.", bad_params);
-    warning_dialog(__func__, 0, message);
+    return warning_dialog(__func__, 0, message) == 1;
   }
 
   return (bad_param==0);
