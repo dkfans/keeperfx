@@ -234,6 +234,7 @@ enum IngameButtonDesignationIDs {
     BID_MENTOR_VOL,
     BID_MOUSE_MUL,
     BID_SCROLL_UP,  // 140
+    BID_SCROLL_DOWN
 };
 
 struct GuiMenu;

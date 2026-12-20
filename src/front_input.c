@@ -2235,10 +2235,12 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
         if (wheel_scrolled_up)
         {
             gui_previous_battle(0);
+            fake_button_click(BID_SCROLL_UP);
         }
         if (wheel_scrolled_down)
         {
             gui_next_battle(0);
+            fake_button_click(BID_SCROLL_DOWN);
         }
     }
     // Only pan the camera as often as normal despite frameskip
