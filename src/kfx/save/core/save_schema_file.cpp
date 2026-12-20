@@ -5,7 +5,6 @@
  */
 /******************************************************************************/
 #include "save_schema.h"
-#include "kfx_memory.h"
 #include "save_internal.h"
 #include "save_bytes.h"
 
