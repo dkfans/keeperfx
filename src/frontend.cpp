@@ -852,28 +852,29 @@ void maintain_zoom_to_event(struct GuiButton *gbtn)
 
 void maintain_scroll_up(struct GuiButton *gbtn)
 {
-    struct TextScrollWindow * scrollwnd;
-    scrollwnd = (struct TextScrollWindow *)gbtn->content.ptr;
+    struct TextScrollWindow * scrollwnd = (struct TextScrollWindow *)gbtn->content.ptr;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (scrollwnd->start_y < 0)) & LbBtnF_Enabled;
+
     if (!check_current_gui_layer(GuiLayer_OneClick))
     {
-        if (wheel_scrolled_up && (is_game_key_pressed(Gkey_RotateMod, false, true)))
+        if (wheel_scrolled_up && (is_game_key_pressed(Gkey_RotateMod, false, true) || mouse_is_over_menu(GMnu_TEXT_INFO)) )
         {
             scrollwnd->action = 1;
+            fake_button_click(BID_OBJ_SCRL_UP);
         }
     }
 }
 
 void maintain_scroll_down(struct GuiButton *gbtn)
 {
-    struct TextScrollWindow * scrollwnd;
-    scrollwnd = (struct TextScrollWindow *)gbtn->content.ptr;
-    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled
-        * (scrollwnd->window_height - scrollwnd->text_height + 2 < scrollwnd->start_y)) & LbBtnF_Enabled;
+    struct TextScrollWindow * scrollwnd = (struct TextScrollWindow *)gbtn->content.ptr;
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (scrollwnd->window_height - scrollwnd->text_height + 2 < scrollwnd->start_y)) & LbBtnF_Enabled;
+
     if (!check_current_gui_layer(GuiLayer_OneClick))
     {
-        if (wheel_scrolled_down && (is_game_key_pressed(Gkey_RotateMod, false, true)))
+        if (wheel_scrolled_down && (is_game_key_pressed(Gkey_RotateMod, false, true) || mouse_is_over_menu(GMnu_TEXT_INFO)))
         {
+            fake_button_click(BID_OBJ_SCRL_DWN);
             scrollwnd->action = 2;
         }
     }

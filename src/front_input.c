@@ -651,7 +651,7 @@ static void get_snap_camera_inputs(const struct Camera *cam, struct Packet *pckt
 static TbBool wheel_reserved_by_menu(void)
 {
     return menu_is_active(GMnu_RESURRECT_CREATURE) || menu_is_active(GMnu_TRANSFER_CREATURE)
-        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE);
+        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE) || mouse_is_over_menu(GMnu_BATTLE) || mouse_is_over_menu(GMnu_TEXT_INFO);
 }
 
 static TbBool cursor_entered_panning_edge(void)
@@ -2206,8 +2206,7 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
 {
     // Reserve the scroll wheel for the resurrect and transfer creature specials, and
     // for the in-game Load/Save menus (there the wheel scrolls the savegame list).
-    TbBool mouse_over_battle_window = mouse_is_over_menu(GMnu_BATTLE);
-    if (!wheel_reserved_by_menu() && !rotate_pressed && !mods_used && !mouse_over_battle_window)
+    if (!wheel_reserved_by_menu() && !rotate_pressed && !mods_used)
     {
         // mouse scroll zoom unaffected by frameskip
         if ((pckt->control_flags & PCtr_MapCoordsValid) != 0)
@@ -2230,19 +2229,20 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
             update_query_menu();
         }
     }
-    if ((menu_is_active(GMnu_BATTLE) && (rotate_pressed)) || mouse_over_battle_window)
+    if ((menu_is_active(GMnu_BATTLE) && (rotate_pressed)) || mouse_is_over_menu(GMnu_BATTLE))
     {
         if (wheel_scrolled_up)
         {
             gui_previous_battle(0);
-            fake_button_click(BID_SCROLL_UP);
+            fake_button_click(BID_OBJ_SCRL_UP);
         }
         if (wheel_scrolled_down)
         {
             gui_next_battle(0);
-            fake_button_click(BID_SCROLL_DOWN);
+            fake_button_click(BID_OBJ_SCRL_DWN);
         }
     }
+
     // Only pan the camera as often as normal despite frameskip
     if (! move_camera_this_turn)
         return;

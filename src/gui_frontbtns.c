@@ -46,18 +46,24 @@ extern "C" {
 void gui_clear_buttons_not_over_mouse(int gmbtn_mouseover_idx)
 {
     struct GuiButton *gbtn;
-    int gidx;
-    for (gidx=0;gidx<ACTIVE_BUTTONS_COUNT;gidx++)
+    for (int gidx=0;gidx<ACTIVE_BUTTONS_COUNT;gidx++)
     {
       gbtn = &active_buttons[gidx];
-      if (gbtn->flags & LbBtnF_Active)
-        if ( ((gmbtn_mouseover_idx == -1) || (gmbtn_mouseover_idx != gidx)) &&
-             (gbtn->gbtype != LbBtnT_RadioBtn) && (gbtn != input_button) )
-        {
-          gbtn->flags &= ~LbBtnF_MouseOver;
-          gbtn->button_state_left_pressed = 0;
-          gbtn->button_state_right_pressed = 0;
-        }
+      if (flag_is_set(gbtn->flags,LbBtnF_Active))
+      {
+          if (flag_is_set(gbtn->flags, LbBtnF_FakePressed))
+          {
+              clear_flag(gbtn->flags, LbBtnF_FakePressed);
+              continue;
+          }
+          if (((gmbtn_mouseover_idx == -1) || (gmbtn_mouseover_idx != gidx)) &&
+              (gbtn->gbtype != LbBtnT_RadioBtn) && (gbtn != input_button))
+          {
+              gbtn->flags &= ~LbBtnF_MouseOver;
+              gbtn->button_state_left_pressed = 0;
+              gbtn->button_state_right_pressed = 0;
+          }
+      }
     }
 }
 
@@ -71,18 +77,19 @@ static TbBool button_accepts_left_click(const struct GuiButton *gbtn)
 
 void fake_button_click(int gmbtn_idx)
 {
-    int i;
-    for (i=0; i < ACTIVE_BUTTONS_COUNT; i++)
+    for (int i=0; i < ACTIVE_BUTTONS_COUNT; i++)
     {
-        struct GuiButton *gbtn;
-        gbtn = &active_buttons[i];
-        struct GuiMenu *gmnu;
-        gmnu = &active_menus[(unsigned)gbtn->gmenu_idx];
+        struct GuiButton *gbtn = &active_buttons[i];
+        struct GuiMenu *gmnu = &active_menus[(unsigned)gbtn->gmenu_idx];
+
         if (((gbtn->flags & LbBtnF_Active) != 0) && (gmnu->is_turned_on != 0) && (gbtn->id_num == gmbtn_idx))
         {
             if (button_accepts_left_click(gbtn)) {
+                
                 do_button_press_actions(gbtn, &gbtn->button_state_left_pressed, gbtn->click_event);
                 do_button_click_actions(gbtn, &gbtn->button_state_left_pressed, gbtn->click_event);
+                set_flag(gbtn->flags, LbBtnF_FakePressed);
+                
             }
         }
     }
@@ -462,14 +469,14 @@ void gui_pretty_background(struct GuiMenu *gmnu)
 void gui_area_new_normal_button(struct GuiButton *gbtn)
 {
     SYNCDBG(10,"Starting");
-    int i;
-    int ps_units_per_px;
-    ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx+1, 100);
-    if ((gbtn->flags & LbBtnF_Enabled) != 0)
+    int i = 0;
+    int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx+1, 100);
+    if (flag_is_set(gbtn->flags,LbBtnF_Enabled))
     {
-        i = 0;
         if ((!gbtn->button_state_left_pressed) && (!gbtn->button_state_right_pressed))
+        {
             i = 1;
+        }
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx+i);
     } else
     {

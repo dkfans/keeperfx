@@ -232,9 +232,7 @@ enum IngameButtonDesignationIDs {
     BID_SOUND_VOL,
     BID_MUSIC_VOL,
     BID_MENTOR_VOL,
-    BID_MOUSE_MUL,
-    BID_SCROLL_UP,  // 140
-    BID_SCROLL_DOWN
+    BID_MOUSE_MUL
 };
 
 struct GuiMenu;

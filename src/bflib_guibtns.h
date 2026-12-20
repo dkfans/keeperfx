@@ -65,6 +65,7 @@ enum TbButtonFlags {
     LbBtnF_MouseOver  =  0x10,
     LbBtnF_Toggle     =  0x20,
     LbBtnF_NoClickAway = 0x40,  /** Cannot click outside of entry box to finalize entry */
+    LbBtnF_FakePressed = 0x80,
 };
 
 enum GBoxFlags {
