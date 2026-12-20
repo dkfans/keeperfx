@@ -1544,13 +1544,19 @@ static short process_creature_being_dropped(struct Thing *creatng)
     }
     else
     {
-        if (players_are_mutual_allies(creatng->owner, room->owner))
+        if (room->owner == creatng->holding_player)
         {
-            new_job = Job_NULL;
-        }
-        else
+            new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignHumanDrop);
+        } else
         {
-            new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignCeatureInit);
+            if (players_are_mutual_allies(creatng->owner, room->owner))
+            {
+                new_job = Job_NULL;
+            }
+            else
+            {
+                new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignCeatureInit);
+            }
         }
     }
     // Most tasks are disabled while creature is a chicken
