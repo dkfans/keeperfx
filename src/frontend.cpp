@@ -880,6 +880,16 @@ void maintain_scroll_down(struct GuiButton *gbtn)
     }
 }
 
+void maintain_battle_up (struct GuiButton* gbtn)
+{
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (count_active_battles(my_player_number) > 3)) & LbBtnF_Enabled;
+}
+
+void maintain_battle_down(struct GuiButton* gbtn)
+{
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (count_active_battles(my_player_number) > 3)) & LbBtnF_Enabled;
+}
+
 void frontend_continue_game_maintain(struct GuiButton *gbtn)
 {
     if (continue_game_option_available != 0)
