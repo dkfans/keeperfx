@@ -1538,13 +1538,22 @@ static short process_creature_being_dropped(struct Thing *creatng)
     // Check job which we can do after dropping at these coordinates
     CreatureJob new_job;
     struct Room* room = room_get(slb->room_index);
-    if ((!room_is_invalid(room)) && (room->owner != creatng->holding_player))
+    if ((!room_is_invalid(room)) && !(players_are_mutual_allies(creatng->owner, room->owner)))
     {
         new_job = Job_NULL;
     }
     else
     {
         new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignHumanDrop);
+
+        if (creatng->owner == room->owner)
+        {
+            new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignHumanDrop);
+        }
+        else // dropping in allied room with allies-share-drop enabled
+        {
+            new_job = get_job_for_subtile(creatng, stl_x, stl_y, JoKF_AssignCeatureInit);
+        }
     }
     // Most tasks are disabled while creature is a chicken
     if (!creature_under_spell_effect(creatng, CSAfF_Chicken))
