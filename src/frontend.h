@@ -228,7 +228,12 @@ enum IngameButtonDesignationIDs {
     BID_MNFCT_TD32,
     BID_MNFCT_NXPG,
     BID_QUERY_2,
-    BID_ASSIST
+    BID_ASSIST,     // 135
+    BID_SOUND_VOL,
+    BID_MUSIC_VOL,
+    BID_MENTOR_VOL,
+    BID_MOUSE_MUL,
+    BID_SCROLL_UP,  // 140
 };
 
 struct GuiMenu;
