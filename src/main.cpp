@@ -1699,6 +1699,12 @@ TbBool can_thing_be_queried(struct Thing *thing, PlayerNumber plyr_idx)
     }
 }
 
+/** Adds a command line parameter to the comma separated list of rejected ones. */
+static void append_bad_param(char* bad_params, int bad_params_size, const char* param)
+{
+    str_appendf(bad_params, bad_params_size, "%s%s", (bad_params[0] != '\0') ? ", " : "", param);
+}
+
 static short process_command_line(unsigned short argc, char *argv[])
 {
   char fullpath[CMDLN_MAXLEN+1];
@@ -1734,7 +1740,13 @@ static short process_command_line(unsigned short argc, char *argv[])
       char *par;
       par = argv[narg];
       if ( (par == NULL) || ((par[0] != '-') && (par[0] != '/')) )
-          return -1;
+      {
+          // Not a switch at all; report it like an unrecognized switch rather than quitting silently
+          append_bad_param(bad_params, sizeof(bad_params), (par == NULL) ? "(null)" : par);
+          bad_param = narg;
+          narg++;
+          continue;
+      }
       char parstr[CMDLN_MAXLEN+1];
       char pr2str[CMDLN_MAXLEN+1];
       char pr3str[CMDLN_MAXLEN+1];
