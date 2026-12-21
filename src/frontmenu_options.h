@@ -30,13 +30,6 @@ extern "C" {
 
 #define GAMMA_LEVELS_COUNT      5
 
-enum OptionsButtonDesignationIDs {
-    BID_SOUND_VOL  = BID_DEFAULT + 75,
-    BID_MUSIC_VOL  = BID_DEFAULT + 76,
-    BID_MENTOR_VOL = BID_DEFAULT + 77,
-    BID_MOUSE_MUL  = BID_DEFAULT + 78,
-};
-
 struct GuiMenu;
 struct GuiButton;
 

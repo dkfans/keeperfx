@@ -192,7 +192,7 @@ static void draw_bouncing_eastegg_message(long idx, const char *text, long width
   static float vx[2] = {4, 4};
   static float vy[2] = {6, 6};
   long k;
-  LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+  LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
   RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
   LbTextSetFont(winfont);
   px[idx] += vx[idx] * local_state.delta_time;
@@ -207,13 +207,13 @@ static void draw_bouncing_eastegg_message(long idx, const char *text, long width
     py[idx] = 0;
     vy[idx] = -vy[idx];
   }
-  k = pixel_size * LbTextStringWidth(text);
+  k = LbTextStringWidth(text);
   if (px[idx]+k >= width)
   {
     vx[idx] = -vx[idx];
     px[idx] = width-k-1;
   }
-  k = pixel_size * LbTextStringHeight(text);
+  k = LbTextStringHeight(text);
   if (py[idx]+k >= height)
   {
     vy[idx] = -vy[idx];
@@ -221,7 +221,7 @@ static void draw_bouncing_eastegg_message(long idx, const char *text, long width
   }
   if (RendererCanDraw())
   {
-    LbTextDrawResized(scale_fixed_DK_value(px[idx]/pixel_size), scale_fixed_DK_value(py[idx]/pixel_size), ee_units_per_px, text);
+    LbTextDrawResized(scale_fixed_DK_value(px[idx]), scale_fixed_DK_value(py[idx]), ee_units_per_px, text);
   }
   play_non_3d_sample_no_overlap(snd_alarm);
 }
@@ -265,13 +265,13 @@ void draw_eastegg(void)
         if (pos < 0)
           pos += 256.0f;
         RendererSetDrawColour((unsigned char)pos);
-        LbTextDrawResized(scale_fixed_DK_value((LbCosL((long)(16*pos)) / 512 + skeksis_x_offset) / pixel_size),
-          scale_fixed_DK_value((LbSinL((long)(32*pos)) / 512 + skeksis_y_offset) / pixel_size), ee_units_per_px, text);
+        LbTextDrawResized(scale_fixed_DK_value((LbCosL((long)(16*pos)) / 512 + skeksis_x_offset)),
+          scale_fixed_DK_value((LbSinL((long)(32*pos)) / 512 + skeksis_y_offset)), ee_units_per_px, text);
       }
       RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
       pos = skeksis_time;
-      LbTextDrawResized(scale_fixed_DK_value((LbCosL((long)(16*pos)) / 512 + skeksis_x_offset) / pixel_size),
-          scale_fixed_DK_value((LbSinL((long)(32*pos)) / 512 + skeksis_y_offset) / pixel_size), ee_units_per_px, text);
+      LbTextDrawResized(scale_fixed_DK_value((LbCosL((long)(16*pos)) / 512 + skeksis_x_offset)),
+          scale_fixed_DK_value((LbSinL((long)(32*pos)) / 512 + skeksis_y_offset)), ee_units_per_px, text);
   }
 
   if (game.eastegg01_cntr >= eastegg_feckoff_codes.length)

@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "observer.h"
+#include "kfx/display/Display.h"
 #include "front_input.h"
 
 #include "globals.h"
@@ -29,7 +30,6 @@
 #include "bflib_mouse.h"
 #include "bflib_sprfnt.h"
 #include "bflib_datetm.h"
-#include "bflib_fileio.h"
 #include "net_exchange_common.h"
 #include "net_exchange_gameplay.h"
 #include "net_game.h"
@@ -39,7 +39,6 @@
 #include "bflib_sound.h"
 #include "config_sounds.h"
 #include "bflib_sndlib.h"
-#include "bflib_joyst.h"
 #include "kjm_input.h"
 #include "frontend.h"
 #include "frontmenu_ingame_tabs.h"
@@ -653,7 +652,7 @@ static void get_snap_camera_inputs(const struct Camera *cam, struct Packet *pckt
 static TbBool wheel_reserved_by_menu(void)
 {
     return menu_is_active(GMnu_RESURRECT_CREATURE) || menu_is_active(GMnu_TRANSFER_CREATURE)
-        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE);
+        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE) || mouse_is_over_menu(GMnu_BATTLE) || mouse_is_over_menu(GMnu_TEXT_INFO);
 }
 
 static TbBool cursor_entered_panning_edge(void)
@@ -892,10 +891,15 @@ static short get_minimap_control_inputs(void)
  */
 static short get_screen_control_inputs(void)
 {
+    if (is_key_pressed(KC_RETURN, KMod_ALT)) {
+        clear_key_pressed(KC_RETURN);
+        Display_ToggleFullscreen();
+        return true;
+    }
     if (!is_game_key_pressed(Gkey_SwitchScreenRes, true, false)) {
         return false;
     }
-    switch_to_next_video_mode_wrapper();
+    cycle_resolution_with_hint();
     return true;
 }
 
@@ -1090,7 +1094,7 @@ static TbBool get_level_lost_inputs(void)
         // Position on the parchment map on which we're doing action
         int32_t map_x;
         int32_t map_y;
-        TbBool map_valid = point_to_overhead_map(camera, mouse_x / pixel_size, mouse_y / pixel_size, &map_x, &map_y);
+        TbBool map_valid = point_to_overhead_map(camera, mouse_x, mouse_y, &map_x, &map_y);
         if (is_game_key_pressed(Gkey_SwitchToMap, true, false))
         {
             zoom_from_parchment_map();
@@ -2160,7 +2164,7 @@ static short get_map_action_inputs(void)
     // Get map coordinates from mouse position on parchment screen
     int32_t map_x;
     int32_t map_y;
-    TbBool map_valid = point_to_overhead_map(camera, mouse_x / pixel_size, mouse_y / pixel_size, &map_x, &map_y);
+    TbBool map_valid = point_to_overhead_map(camera, mouse_x, mouse_y, &map_x, &map_y);
     if  (map_valid)
     {
         MapSubtlCoord stl_x = coord_subtile(map_x);
@@ -2231,17 +2235,6 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
             update_query_menu();
         }
     }
-    if (menu_is_active(GMnu_BATTLE) && (rotate_pressed))
-    {
-        if (wheel_scrolled_up)
-        {
-            gui_previous_battle(0);
-        }
-        if (wheel_scrolled_down)
-        {
-            gui_next_battle(0);
-        }
-    }
     // Only pan the camera as often as normal despite frameskip
     if (! move_camera_this_turn)
         return;
@@ -2296,7 +2289,7 @@ static void get_isometric_view_nonaction_inputs(struct Packet* packet)
     if (move_camera_this_turn)
     {
         static TbBool rotating = false;
-        const TbBool set_rotate_pos = ! rotating;
+        const TbBool set_rotate_pos = (rotating == false);
         rotating = false;
 
         if (rotate_pressed)
@@ -2459,8 +2452,8 @@ static TbBool get_player_coords_and_context(struct Coord3d *pos, unsigned char *
   TbBool cursor_locked = local_cursor_is_locked();
   TbBool hand_is_empty = (get_local_user_state_prediction()->num_things_in_hand == 0);
   if ((pointer_x < 0) || (pointer_y < 0)
-   || (pointer_x >= local_state.engine_window_width/pixel_size)
-   || (pointer_y >= local_state.engine_window_height/pixel_size))
+   || (pointer_x >= local_state.engine_window_width)
+   || (pointer_y >= local_state.engine_window_height))
       return false;
   if (top_pointed_at_x <= game.map_subtiles_x)
     x = top_pointed_at_x;
@@ -2660,7 +2653,7 @@ static TbBool get_observer_camera_click_inputs(void)
         if (get_local_view_type() == PVT_MapScreen && left_button_released) {
             int32_t map_x;
             int32_t map_y;
-            if (point_to_overhead_map(get_local_active_camera(), GetMouseX() / pixel_size, GetMouseY() / pixel_size, &map_x, &map_y)) {
+            if (point_to_overhead_map(get_local_active_camera(), GetMouseX(), GetMouseY(), &map_x, &map_y)) {
                 detach_observer_camera();
                 observer_camera_jump(coord_subtile(map_x), coord_subtile(map_y));
             }
@@ -2790,7 +2783,7 @@ static void get_creature_control_nonaction_inputs(void)
     {
         if (!cheat_menu_active && !a_menu_window_is_active())
         {
-            LbMouseSetPositionInitial((MyScreenWidth / pixel_size) >> 1, (MyScreenHeight / pixel_size) >> 1);
+            LbMouseSetPositionInitial((MyScreenWidth) >> 1, (MyScreenHeight) >> 1);
         }
     }
     pckt->pos_x = 0;

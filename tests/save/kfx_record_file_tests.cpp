@@ -19,10 +19,8 @@
 #include "kfx/save/SaveManager_Internal.h"
 #include "kfx/save/core/schema/save_tables_decl.h"
 
-// The save manager logs through these; the tests don't need the lines.
-extern "C" int LbJustLog(const char *, ...) { return 0; }
-extern "C" int LbWarnLog(const char *, ...) { return 0; }
-extern "C" int LbErrorLog(const char *, ...) { return 0; }
+// The save manager logs through this; the tests don't need the lines.
+extern "C" void KfxLog(const char *, enum KfxLogLevel, const char *, ...) {}
 
 static int checks;
 static int fails;

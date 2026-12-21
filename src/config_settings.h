@@ -47,7 +47,7 @@ struct GameSettings {
     unsigned char movie_volume;
     unsigned char roomflags_on;
     unsigned short gamma_correction;
-    int switching_vidmodes_index; /**< The current position in the list of video modes to switch between with Alt+R (-1 means the index is unset). */
+    int32_t display_resolution_index; /**< Position in the RESOLUTION list reached with ALT+R. */
     struct GameKey kbkeys[GAME_KEYS_COUNT];
     TbBool tooltips_on;
     unsigned char first_person_move_invert;
