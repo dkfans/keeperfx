@@ -54,6 +54,8 @@ void gui_clear_buttons_not_over_mouse(int gmbtn_mouseover_idx)
           if (flag_is_set(gbtn->flags, LbBtnF_FakePressed))
           {
               clear_flag(gbtn->flags, LbBtnF_FakePressed);
+              gbtn->button_state_left_pressed = 0;
+              gbtn->button_state_right_pressed = 0;
               continue;
           }
           if (((gmbtn_mouseover_idx == -1) || (gmbtn_mouseover_idx != gidx)) &&
