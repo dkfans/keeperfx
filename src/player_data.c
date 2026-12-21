@@ -33,6 +33,7 @@
 #include "engine_redraw.h"
 #include "frontend.h"
 #include "thing_objects.h"
+#include "thing_physics.h"
 #include "power_hand.h"
 #include "gui_msgs.h"
 #include "kfx/renderer/RendererManager.h"
@@ -521,6 +522,7 @@ void toggle_ally_with_player(PlayerNumber plyr_idx, PlayerNumber ally_idx)
     if (player_invalid(player))
         return;
     toggle_flag(player->allied_players, to_flag(ally_idx)); // toggle player ally_idx in player plyridx's allies list
+    update_navigation_around_all_barriers();
 }
 
 TbBool set_ally_with_player(PlayerNumber plyr_idx, PlayerNumber ally_idx, TbBool make_ally)
@@ -530,11 +532,14 @@ TbBool set_ally_with_player(PlayerNumber plyr_idx, PlayerNumber ally_idx, TbBool
         return false;
     if ((ally_idx < 0) || (ally_idx >= PLAYERS_COUNT))
         return false;
+    PlayerBitFlags previous_allies = player->allied_players;
     if (make_ally)
         set_flag(player->allied_players, to_flag(ally_idx)); // add player ally_idx to player plyridx's allies list
     else // enemy
         clear_flag(player->allied_players, to_flag(ally_idx)); // remove player ally_idx from player plyridx's allies list
-
+    if (player->allied_players != previous_allies) {
+        update_navigation_around_all_barriers();
+    }
     return true;
 }
 
@@ -616,12 +621,35 @@ void set_user_work_state(NetUserId user, short nwrk_state, int32_t chosen_kind)
     set_user_work_state_kind(ustate, chosen_kind);
     return;
   }
+  const TbBool keeps_selected_thing = ((nwrk_state == PSt_CreatrQuery) || (nwrk_state == PSt_CreatrInfo)
+     || (nwrk_state == PSt_QueryAll) || (nwrk_state == PSt_CreatrInfoAll)
+     || (nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_CtrlPassngr)
+     || (nwrk_state == PSt_FreeCtrlDirect) || (nwrk_state == PSt_FreeCtrlPassngr));
+  const TbBool is_possession_destination = ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_CtrlPassngr)
+     || (nwrk_state == PSt_FreeCtrlDirect) || (nwrk_state == PSt_FreeCtrlPassngr));
+  const TbBool was_possessing = ((ustate->work_state == PSt_CtrlDirect) || (ustate->work_state == PSt_CtrlPassngr)
+     || (ustate->work_state == PSt_FreeCtrlDirect) || (ustate->work_state == PSt_FreeCtrlPassngr));
+  const TbBool switching_possession_flavour =
+     ((ustate->view_type == PVT_CreatureContrl) && ((nwrk_state == PSt_CtrlPassngr) || (nwrk_state == PSt_FreeCtrlPassngr)))
+     || ((ustate->view_type == PVT_CreaturePasngr) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)))
+     || ((ustate->instance_num == PI_DirctCtrl) && ((nwrk_state == PSt_CtrlPassngr) || (nwrk_state == PSt_FreeCtrlPassngr)))
+     || ((ustate->instance_num == PI_PsngrCtrl) && ((nwrk_state == PSt_CtrlDirect) || (nwrk_state == PSt_FreeCtrlDirect)));
+  if (was_possessing && (!is_possession_destination || switching_possession_flavour))
+  {
+      // Changing to any non-possession work state (e.g. selecting a cheat
+      // mode, including the query modes, while possessing) must leave
+      // possession first. Query states merely retain the selected thing
+      // (keeps_selected_thing) - they are not possession destinations, so
+      // possession must still be exited for them; otherwise the work state
+      // changes while the first person view remains, a later change clears
+      // the controlled creature without leaving, and the interface breaks.
+      // This must run while the old work state is still set, as leaving
+      // checks it for the free possession modes.
+      start_leave_controlled_creature(user);
+  }
   ustate->continue_work_state = ustate->work_state;
   ustate->work_state = nwrk_state;
-  if ((ustate->work_state != PSt_CreatrQuery) && (ustate->work_state != PSt_CreatrInfo)
-     && (ustate->work_state != PSt_QueryAll) && (ustate->work_state != PSt_CreatrInfoAll)
-     && (ustate->work_state != PSt_CtrlDirect) && (ustate->work_state != PSt_CtrlPassngr)
-     && (ustate->work_state != PSt_FreeCtrlDirect) && (ustate->work_state != PSt_FreeCtrlPassngr))
+  if (!keeps_selected_thing)
   {
       clear_selected_thing(ustate);
   }

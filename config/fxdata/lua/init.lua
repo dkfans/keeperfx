@@ -13,6 +13,7 @@ require "classes.Slab"
 require "managers.CreatureManager"
 require "managers.ThingManager"
 require "managers.RoomManager"
+require "gamelogic.Patrols"
 require "gamelogic.ShotFunctions"
 require "utils.Debug"
 

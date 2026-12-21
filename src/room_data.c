@@ -445,6 +445,11 @@ void count_slabs_all_only(struct Room *room)
     room->total_capacity = room->slabs_count;
 }
 
+void count_slabs_mul2(struct Room* room)
+{
+    room->total_capacity = room->slabs_count*2;
+}
+
 void count_slabs_all_wth_effcncy(struct Room *room)
 {
     unsigned long count = room->slabs_count * ((long)room->efficiency);
@@ -3330,6 +3335,9 @@ struct Room *place_room(PlayerNumber owner, RoomKind rkind, MapSubtlCoord stl_x,
     return room;
 }
 
+/**
+ * Find nearest room that has storage to spare. Cannot be used for gold because gold rooms store hoard amount, not gold amount.
+ */
 struct Room *find_nearest_room_of_role_for_thing_with_spare_item_capacity(struct Thing *thing, PlayerNumber plyr_idx, RoomRole rrole, unsigned char nav_flags)
 {
     long retdist = INT32_MAX;
@@ -3354,6 +3362,57 @@ struct Room *find_nearest_room_of_role_for_thing_with_spare_item_capacity(struct
                 // Per-room code
                 long dist = grid_distance(thing->mappos.x.stl.num, thing->mappos.y.stl.num, room->central_stl_x, room->central_stl_y);
                 if ((dist < retdist) && (room->total_capacity > room->capacity_used_for_storage))
+                {
+                    struct Coord3d pos;
+                    if (find_first_valid_position_for_thing_anywhere_in_room(thing, room, &pos))
+                    {
+                        if (!thing_is_creature(thing) || creature_can_navigate_to(thing, &pos, nav_flags))
+                        {
+                            retdist = dist;
+                            retroom = room;
+                        }
+                    }
+                }
+                // Per-room code ends
+                k++;
+                if (k > ROOMS_COUNT)
+                {
+                    ERRORLOG("Infinite loop detected when sweeping rooms list");
+                    break;
+                }
+            }
+        }
+    }
+    return retroom;
+}
+
+/**
+ * Function is similar to checking for spare item capacity, but with special condition to calculate max gold.
+ */
+struct Room* find_nearest_room_of_role_for_thing_with_spare_gold_capacity(struct Thing* thing, PlayerNumber plyr_idx, RoomRole rrole, unsigned char nav_flags)
+{
+    int32_t retdist = INT32_MAX;
+    struct Room* retroom = INVALID_ROOM;
+
+    struct Dungeon* dungeon = get_dungeon(plyr_idx);
+    for (RoomKind rkind = 0; rkind < game.conf.slab_conf.room_types_count; rkind++)
+    {
+        if (room_role_matches(rkind, rrole))
+        {
+            long i = dungeon->room_list_start[rkind];
+            unsigned long k = 0;
+            while (i != 0)
+            {
+                struct Room* room = room_get(i);
+                if (room_is_invalid(room))
+                {
+                    ERRORLOG("Jump to invalid room detected");
+                    break;
+                }
+                i = room->next_of_owner;
+                // Per-room code
+                long dist = grid_distance(thing->mappos.x.stl.num, thing->mappos.y.stl.num, room->central_stl_x, room->central_stl_y);
+                if ((dist < retdist) && (max_gold_amount_in_room(room) > room->capacity_used_for_storage))
                 {
                     struct Coord3d pos;
                     if (find_first_valid_position_for_thing_anywhere_in_room(thing, room, &pos))
@@ -3477,7 +3536,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
         // Library owns books, specials and candles; only spellbooks require additional code
 
         oldowner = thing->owner;
-        thing->owner = newowner;
+        change_object_owner(thing, newowner);
         if (oldowner != game.neutral_player_num) {
             remove_power_from_player(book_thing_to_power_kind(thing), oldowner);
         }
@@ -3493,7 +3552,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
         ThingClass tngclass;
         ThingModel tngmodel;
         oldowner = thing->owner;
-        thing->owner = newowner;
+        change_object_owner(thing, newowner);
         tngclass = crate_thing_to_workshop_item_class(thing);
         tngmodel = crate_thing_to_workshop_item_model(thing);
         remove_workshop_item_from_amount_stored(oldowner, tngclass, tngmodel, WrkCrtF_NoOffmap);
@@ -3513,7 +3572,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
              dungeon = get_dungeon(oldowner);
              dungeon->total_money_owned -= thing->valuable.gold_stored;
          }
-         thing->owner = newowner;
+         change_object_owner(thing, newowner);
          return;
     }
     else if (room_role_matches(room->kind,RoRoF_FoodStorage) && (object_is_infant_food(thing) || object_is_growing_food(thing) || object_is_mature_food(thing)))
@@ -3540,7 +3599,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
     if (thing->parent_idx != -1)
     {
         if (parent_idx == thing->parent_idx) {
-            thing->owner = newowner;
+            change_object_owner(thing, newowner);
         }
         return;
     }
@@ -3551,7 +3610,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
     }
     if ((game.conf.rules[room->owner].gameplay.classic_bugs_flags & ClscBug_ClaimRoomAllThings) != 0) {
         // Preserve classic bug - object is claimed with the room
-        thing->owner = newowner;
+        change_object_owner(thing, newowner);
         return;
     }
     // For some object types we've already executed code before; being here means they're on wrong room kind
@@ -3560,7 +3619,7 @@ static void change_ownership_or_delete_object_thing_in_room(struct Room *room, s
     }
     // Otherwise, changing owner depends on object properties
     if ((objst->model_flags & OMF_ChOwnedOnRoomClaim) != 0) {
-        thing->owner = newowner;
+        change_object_owner(thing, newowner);
         return;
     }
     // No need to change owner - leave the object intact

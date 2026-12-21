@@ -600,6 +600,7 @@ static void open_lua_standard_libraries(lua_State *L)
 TbBool open_lua_script(LevelNumber lvnum)
 {
     close_lua_script();
+    memset(&game.conf.lua, 0, sizeof(game.conf.lua));
     Lvl_script = luaL_newstate();
     if (Lvl_script == NULL) {
         ERRORLOG("Failed to allocate Lua state");

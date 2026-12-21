@@ -7,6 +7,7 @@
 
 #include "bflib_basics.h"
 #include "bflib_sndlib.h"
+#include "bflib_endian.h"
 #include "globals.h"
 #include "thing_data.h"
 #include "config_translation.h"
@@ -19,6 +20,7 @@
 #include "game_merge.h"
 #include "bflib_datetm.h"
 #include "player_utils.h"
+#include "player_data.h"
 #include "lvl_script_lib.h"
 #include "room_library.h"
 #include "room_util.h"
@@ -27,15 +29,20 @@
 #include "thing_creature.h"
 #include "thing_effects.h"
 #include "thing_shots.h"
+#include "thing_physics.h"
 #include "magic_powers.h"
 
 #include "lua_base.h"
 #include "lua_params.h"
 #include "lua_api_sound.h"
+#include "engine_redraw.h"
+#include "creature_graphics.h"
+#include "lvl_script_commands.h"
 
 
 #include <zlib.h>
 
+#include "engine_textures.h"
 #include "post_inc.h"
 
 /**********************************************/
@@ -78,32 +85,23 @@ static int lua_Set_generate_speed(lua_State *L)
 
 static int lua_Computer_player(lua_State *L)
 {
-    PlayerNumber player_idx = luaL_checkPlayerSingle(L,1);
-    if (lua_isnumber(L, 2))
-    {
-        long attitude       = luaL_checkint(L,2);
-        script_support_setup_player_as_computer_keeper(player_idx, attitude);
-        return 0;
+    struct PlayerRange player_range = luaL_checkPlayerRange(L, 1);
+    char player_type = PT_Keeper;
+    char model = 0;
+    unsigned char control = SPCtrl_Computer;
+    if (lua_isnumber(L, 2)) {
+        model = luaL_checkint(L, 2);
+    } else {
+        const char* comp_model = luaL_checkstring(L, 2);
+        if (!script_parse_computer_player_mode(comp_model, &player_type, &control)) {
+            return luaL_error(L, "invalid ComputerPlayer param '%s'", comp_model);
+        }
     }
-
-    const char* comp_model = luaL_checkstring(L,2);
-
-    if(strcasecmp(comp_model,"ROAMING") == 0)
+    for (PlayerNumber i = player_range.start_idx; i < player_range.end_idx; i++)
     {
-
-        struct PlayerInfo* player = get_player(player_idx);
-        player->player_type = PT_Roaming;
-        player->allocflags |= PlaF_Allocated;
-        player->allocflags |= PlaF_CompCtrl;
-        player->id_number = player_idx;
-        return 0;
-
+        script_set_computer_player(i, player_type, model, control);
     }
-    else
-    {
-        luaL_error(L,"invalid Computer_player param '%s'",comp_model);
-        return 0;
-    }
+    return 0;
 }
 
 static int lua_Ally_players(lua_State *L)
@@ -608,10 +606,14 @@ static int lua_Quick_objective(lua_State *L)
 {
     const char *msg_text = lua_tostring(L, 1);
     TbMapLocation target = luaL_optLocation(L, 2);
-
+    short id;
+    char type;
+    luaL_checkMessageIcon(L, 3, &type, &id);
+    if (type == MsgType_Blank)
+        id = -1;
     for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
     {
-        process_objective(msg_text, plyr_idx, target, 0, 0);
+        process_objective_with_icon(msg_text, plyr_idx, target, 0, 0,id);
     }
     return 0;
 }
@@ -622,10 +624,14 @@ static int lua_Quick_information(lua_State *L)
     const char *msg_text = lua_tostring(L, 2);
     TbMapLocation target = luaL_optLocation(L, 3);
     snprintf(game.quick_messages[slot], MESSAGE_TEXT_LEN, "%s", msg_text);
-
+    short id;
+    char type;
+    luaL_checkMessageIcon(L, 4, &type, &id);
+    if (type == MsgType_Blank)
+        id = -1;
     for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
     {
-        set_quick_information(slot, plyr_idx, target, 0, 0);
+        set_quick_information_with_icon(slot, plyr_idx, target, 0, 0,id);
     }
     return 0;
 }
@@ -705,8 +711,12 @@ static int lua_Quick_player_objective(lua_State* L)
     const char* msg_text = lua_tostring(L, 1);
     PlayerNumber plyr_idx = luaL_checkPlayerSingle(L, 2);
     TbMapLocation target = luaL_optLocation(L, 3);
-
-    process_objective(msg_text, plyr_idx, target, 0, 0);
+    short id;
+    char type;
+    luaL_checkMessageIcon(L, 4, &type, &id);
+    if (type == MsgType_Blank)
+        id = -1;
+    process_objective_with_icon(msg_text, plyr_idx, target, 0, 0,id);
     return 0;
 }
 
@@ -717,8 +727,12 @@ static int lua_Quick_player_information(lua_State* L)
     const char* msg_text = lua_tostring(L, 3);
     TbMapLocation target = luaL_optLocation(L, 4);
     snprintf(game.quick_messages[slot], MESSAGE_TEXT_LEN, "%s", msg_text);
-
-    set_quick_information(slot, plyr_idx, target, 0, 0);
+    short id;
+    char type;
+    luaL_checkMessageIcon(L, 5, &type, &id);
+    if (type == MsgType_Blank)
+        id = -1;
+    set_quick_information_with_icon(slot,plyr_idx,target,0,0,id);
     return 0;
 }
 
@@ -759,7 +773,7 @@ static int lua_Display_message(lua_State *L)
     return 0;
 }
 
-static int lua_get_game_timestamp(lua_State *L)
+static int lua_Get_game_timestamp(lua_State *L)
 {
     struct TbDate date;
     struct TbTime time;
@@ -943,7 +957,7 @@ static int lua_Display_variable(lua_State *L)
 }
 
 
-static int lua_DISPLAY_VARIABLE_WITH_LABEL(lua_State *L)
+static int lua_Display_variable_with_label(lua_State *L)
 {
     PlayerNumber player   = luaL_checkPlayerSingle(L, 1);
     int32_t varib_id, varib_type;
@@ -1352,20 +1366,53 @@ static int lua_Set_door_configuration(lua_State *L)
 
 static int lua_Set_object_configuration(lua_State *L)
 {
-    set_configuration(L, &objects_named_fields_set, "SET_OBJECT_CONFIGURATION");
     ThingModel model = luaL_checkNamedCommand(L, 1, object_desc);
+    struct ObjectConfigStats *objst = get_object_model_stats(model);
+    uint32_t old_collision_flags = objst->collision_flags;
+    MapCoordDelta old_size_xy = objst->size_xy;
+    set_configuration(L, &objects_named_fields_set, "SET_OBJECT_CONFIGURATION");
     update_all_objects_of_model(model);
+    update_navigation_around_model(TCls_Object, model, old_collision_flags, old_size_xy);
     return 0;
 }
 
 static int lua_Set_trap_configuration(lua_State *L)
 {
+    ThingModel model = luaL_checkNamedCommand(L, 1, trap_desc);
+    struct TrapConfigStats *trapst = get_trap_model_stats(model);
+    uint32_t old_collision_flags = trapst->collision_flags;
+    MapCoordDelta old_size_xy = trapst->size_xy;
     set_configuration(L, &trapdoor_trap_named_fields_set, "SET_TRAP_CONFIGURATION");
     create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_model(TCls_Trap, model, old_collision_flags, old_size_xy);
     return 0;
 }
 
 //static int lua_Set_creature_configuration(lua_State *L)
+
+static int lua_Get_creature_configuration(lua_State *L)
+{
+    ThingModel crmodel = lua_istable(L, 1) ? luaL_checkCreature(L, 1)->model : luaL_checkNamedCommand(L, 1, creature_desc);
+    const char *property = luaL_checkstring(L, 2);
+    short block;
+    short creatvar;
+    if (!get_creature_configuration_variable(property, &block, &creatvar))
+        return luaL_argerror(L, 2, "unknown creature configuration property");
+    if (block == CrtConf_SPRITES)
+    {
+        lua_pushinteger(L, get_creature_model_graphics(crmodel, creatvar - 1));
+        return 1;
+    }
+    if (block == CrtConf_SOUNDS)
+    {
+        struct CreatureSound *crsound = get_creature_model_sound(crmodel, creatvar);
+        lua_pushinteger(L, crsound->index);
+        lua_pushinteger(L, crsound->count);
+        return 2;
+    }
+    return luaL_argerror(L, 2, "creature configuration property cannot be read yet");
+}
+
 static int lua_Set_effect_generator_configuration(lua_State *L)
 {
     set_configuration(L, &effects_effectgenerator_named_fields_set, "SET_EFFECT_GENERATOR_CONFIGURATION");
@@ -2118,8 +2165,7 @@ static int lua_Change_slab_texture(lua_State *L)
     else
     {
         SlabCodedCoords slb_num = get_slab_number(slb_x, slb_y);
-        game.slab_ext_data[slb_num] = texture_id;
-        game.slab_ext_data_initial[slb_num] = texture_id;
+        set_slab_texture_set(slb_num, texture_id, true);
     }
 
     return 0;
@@ -2658,6 +2704,37 @@ static int lua_Pay_for_power(lua_State *L)
     return 1;
 }
 
+static int lua_Set_custom_buff_icons(lua_State *L)
+{
+    const char *name = luaL_checkstring(L, 1);
+    if (strlen(name) > COMMAND_WORD_LEN - 1)
+        return luaL_argerror(L, 1, "slot name too long");
+    long icons[32];
+    short dy[32] = {0};
+    int count = 0;
+    if (lua_istable(L, 2))
+    {
+        for (int i = 1; (i <= (int)lua_objlen(L, 2)) && (count < 32); i++)
+        {
+            lua_rawgeti(L, 2, i);
+            int fields = lua_istable(L, -1);
+            if (fields)
+            {
+                lua_getfield(L, -1, "icon");
+                lua_getfield(L, -2, "y");
+                dy[count] = (short)lua_tointeger(L, -1);
+                lua_pop(L, 1);
+            }
+            icons[count++] = luaL_checkIcon(L, -1);
+            lua_pop(L, fields + 1);
+        }
+    }
+    else if (!lua_isnoneornil(L, 2))
+        icons[count++] = luaL_checkIcon(L, 2);
+    set_custom_buff_icon_slot(name, icons, dy, count);
+    return 0;
+}
+
 static const luaL_Reg global_methods[] = {
 //Setup Commands
    {"SetGenerateSpeed",                 lua_Set_generate_speed           },
@@ -2714,8 +2791,9 @@ static const luaL_Reg global_methods[] = {
    {"QuickPlayerInformation"                ,lua_Quick_player_information               },
    {"QuickPlayerInformationWithPos"         ,lua_Quick_player_information_with_pos      },
    {"DisplayMessage"                        ,lua_Display_message                 },
+   {"SetCustomBuffIcons"                    ,lua_Set_custom_buff_icons           },
    {"QuickMessage"                          ,lua_Quick_message                   },
-   {"GetGameTimestamp"                      ,lua_get_game_timestamp              },
+   {"GetGameTimestamp"                      ,lua_Get_game_timestamp              },
    {"ClearMessage"                          ,lua_Clear_message                   },
    {"HeartLostObjective"                    ,lua_Heart_lost_objective            },
    {"HeartLostQuickObjective"               ,lua_Heart_lost_quick_objective      },
@@ -2723,7 +2801,7 @@ static const luaL_Reg global_methods[] = {
    {"TutorialFlashButton"                   ,lua_Tutorial_flash_button           },
    {"DisplayCountdown"                      ,lua_Display_countdown               },
    {"DisplayVariable"                       ,lua_Display_variable                },
-   {"DisplayVariableWithLabel"              ,lua_DISPLAY_VARIABLE_WITH_LABEL     },
+   {"DisplayVariableWithLabel"              ,lua_Display_variable_with_label     },
    {"HideVariable"                          ,lua_Hide_variable                   },
 
 //Manipulating Map
@@ -2754,6 +2832,7 @@ static const luaL_Reg global_methods[] = {
     {"SetObjectConfiguration",               lua_Set_object_configuration        },
     {"SetTrapConfiguration",                 lua_Set_trap_configuration          },
     //{"SetCreatureConfiguration",           lua_Set_creature_configuration      },
+    {"GetCreatureConfiguration",             lua_Get_creature_configuration      },
     {"SetEffectGeneratorConfiguration",      lua_Set_effect_generator_configuration},
     //{"SetPowerConfiguration",              lua_Set_power_configuration         },
     {"SetRoomConfiguration",                 lua_Set_room_configuration          },

@@ -35,6 +35,7 @@
 #include "bflib_math.h"
 #include "bflib_sndlib.h"
 #include "bflib_sound.h"
+#include "kfx/audio/AudioFormats.h"
 #include "sprites.h"
 #include "gui_draw.h"
 #include "bflib_vidraw.h"
@@ -65,6 +66,7 @@
 #include "config_translation.h"
 #include "api.h"
 #include "post_inc.h"
+#include "bflib_endian.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -83,6 +85,7 @@ LevelNumber mouse_over_lvnum;
 LevelNumber playing_speech_lvnum;
 struct TbHugeSprite map_window;
 long map_window_len = 0;
+static unsigned char *map_window_buf;
 
 TbClockMSec play_desc_speech_time;
 unsigned long played_bad_descriptive_speech;
@@ -856,7 +859,6 @@ TbBool play_description_speech(LevelNumber lvnum, short play_good)
       {
           fname = prepare_file_fmtpath(FGrp_AtlSound,"%s",lvinfo->speech_before);
       }
-      playing_good_descriptive_speech = 1;
     } else
     {
       if (lvinfo->speech_after[0] == '\0')
@@ -873,8 +875,17 @@ TbBool play_description_speech(LevelNumber lvnum, short play_good)
       {
           fname = prepare_file_fmtpath(FGrp_AtlSound,"%s",lvinfo->speech_after);
       }
-      playing_bad_descriptive_speech = 1;
     }
+    if (!kfx_audio_path_supported(fname))
+    {
+        WARNLOG("unsupported audio format '%s', supported: %s", fname, kfx_audio_format_list_text());
+        playing_speech_lvnum = lvnum;
+        return false;
+    }
+    if (play_good)
+      playing_good_descriptive_speech = 1;
+    else
+      playing_bad_descriptive_speech = 1;
     playing_speech_lvnum = lvnum;
     SYNCMSG("Playing %s", fname);
     //volume is overwritten in update_frontmap_ambient_sound
@@ -924,6 +935,12 @@ void unload_map_and_window(void)
     clear_rooms();
     clear_dungeons();
     memcpy(frontend_palette, frontend_backup_palette, PALETTE_SIZE);
+    if (map_window_buf != NULL)
+    {
+        RendererWaitIdle();
+        free(map_window_buf);
+        map_window_buf = NULL;
+    }
     map_window_len = 0;
 }
 
@@ -979,11 +996,29 @@ TbBool load_map_and_window(LevelNumber lvnum)
         return false;
     }
     map_screen = &game.land_map_start;
-    // Texture blocks memory isn't used here, so reuse it instead of allocating
-    unsigned char* ptr = block_mem;
     memcpy(frontend_backup_palette, &frontend_palette, PALETTE_SIZE);
     // Now prepare window sprite file name and load the file
     fname = prepare_file_fmtpath(FGrp_LandView,"%s.dat",land_window);
+    int32_t wlen = (int32_t)LbFileLengthRnc(fname);
+    if (wlen < (int32_t)(WINDOW_Y_SIZE*sizeof(int32_t)))
+    {
+        ERRORLOG("Unable to load Land Map Window \"%s.dat\"",land_window);
+        unload_map_and_window();
+        return false;
+    }
+    if (map_window_buf != NULL)
+    {
+        RendererWaitIdle();
+        free(map_window_buf);
+    }
+    map_window_buf = (unsigned char *)malloc(wlen);
+    if (map_window_buf == NULL)
+    {
+        ERRORLOG("Not enough memory for Land Map Window \"%s.dat\"",land_window);
+        unload_map_and_window();
+        return false;
+    }
+    unsigned char* ptr = map_window_buf;
     map_window_len = LbFileLoadAt(fname, ptr);
     if (map_window_len < (int32_t)(WINDOW_Y_SIZE*sizeof(int32_t)))
     {
@@ -995,6 +1030,18 @@ TbBool load_map_and_window(LevelNumber lvnum)
     map_window.Lines = (int32_t *)&ptr[0];
     // Prepare pointer to window data
     map_window.Data = &ptr[WINDOW_Y_SIZE*sizeof(int32_t)];
+	
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	static int32_t map_window_lines[WINDOW_Y_SIZE];
+
+	for (int i = 0; i < WINDOW_Y_SIZE; i++)
+	{
+		map_window_lines[i] = (int32_t)read_le32(&ptr[i * 4]);
+	}
+
+	map_window.Lines = map_window_lines;
+	map_window.Data = &ptr[WINDOW_Y_SIZE * 4];	
+#endif		
     // Fill the rest of huge sprite
     map_window.SWidth = WINDOW_X_SIZE;
     map_window.SHeight = WINDOW_Y_SIZE;
@@ -1162,8 +1209,8 @@ TbBool frontmap_load(void)
     {
         // don't use play_non_3d_sample; we want looping, fading, and volume control
         SoundEmitterID emit_id = get_emitter_id(S3DGetSoundEmitter(Non3DEmitter));
-        play_sample(emit_id, campaign.ambient_good, 0, 0x40, NORMAL_PITCH, -1, 2);
-        play_sample(emit_id, campaign.ambient_bad, 0, 0x40, NORMAL_PITCH, -1, 2);
+        play_sample(emit_id, campaign.ambient_good, 0, 0x40, NORMAL_PITCH, -1, 2, 2147483646, false);
+        play_sample(emit_id, campaign.ambient_bad, 0, 0x40, NORMAL_PITCH, -1, 2, 2147483646, false);
     }
     set_music_volume(settings.music_volume);
     frontmap_start_music();

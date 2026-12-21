@@ -25,6 +25,7 @@
 #include "sound_manager.h"
 #include "bflib_sndlib.h"
 #include "gui_soundmsgs.h"
+#include "kfx/audio/AudioFormats.h"
 #include "globals.h"
 #include "game_legacy.h"
 #include <ctype.h>
@@ -1130,27 +1131,46 @@ TbBool cache_common_sound_ids(void)
 
 static TbBool value_is_sound_filepath(const char* text)
 {
-    const char* dot = strrchr(text, '.');
-    if (dot == NULL) return false;
-    char ext[8]; int i;
-    for (i = 0; i < 7 && dot[i]; i++)
-        ext[i] = (char)tolower((unsigned char)dot[i]);
-    ext[i] = '\0';
-    return strcmp(ext, ".wav") == 0 || strcmp(ext, ".mp3") == 0 || strcmp(ext, ".flac") == 0 || strcmp(ext, ".ogg") == 0;
+    return kfx_audio_path_supported(text) != 0;
+}
+
+/** Warns when text has a file extension that is not a supported audio format. */
+static TbBool warn_unsupported_audio_format(const char* text)
+{
+    if (!kfx_audio_path_has_extension(text))
+        return false;
+    WARNLOG("unsupported audio format '%s', supported: %s", text, kfx_audio_format_list_text());
+    return true;
+}
+
+int sound_id_from_text_count(const char* text, int count)
+{
+    TbBool is_path = value_is_sound_filepath(text);
+    if (!is_path || count <= 1)
+    {
+        int id = sound_manager_get_id(text);
+        if (id > 0)
+            return id;
+    }
+    if (!is_path)
+        return 0;
+    if (count <= 1)
+    {
+        SoundSmplTblID loaded_id = sound_manager_load_named_sound(text, text, 1);
+        return (loaded_id > 0) ? (int)loaded_id : 0;
+    }
+    char key[512];
+    snprintf(key, sizeof(key), "%s#%d", text, count);
+    int id = sound_manager_get_id(key);
+    if (id > 0)
+        return id;
+    SoundSmplTblID loaded_id = sound_manager_load_named_sound(key, text, count);
+    return (loaded_id > 0) ? (int)loaded_id : 0;
 }
 
 int sound_id_from_text(const char* text)
 {
-    int id = sound_manager_get_id(text);
-    if (id > 0)
-        return id;
-    if (value_is_sound_filepath(text))
-    {
-        SoundSmplTblID loaded_id = sound_manager_load_named_sound(text, text, 1);
-        if (loaded_id > 0)
-            return (int)loaded_id;
-    }
-    return 0;
+    return sound_id_from_text_count(text, 1);
 }
 
 int64_t value_sound_id(const struct NamedField* named_field, const char* value_text,
@@ -1168,7 +1188,8 @@ int64_t value_sound_id(const struct NamedField* named_field, const char* value_t
     }
     if (!value_is_sound_filepath(value_text))
     {
-        NAMFIELDWRNLOG("Unrecognized sound name for field '%s', got '%s'", named_field->name, value_text);
+        if (!warn_unsupported_audio_format(value_text))
+            NAMFIELDWRNLOG("Unrecognized sound name for field '%s', got '%s'", named_field->name, value_text);
     }
     return 0;
 }
@@ -1208,7 +1229,8 @@ void speech_ref_parse(SpeechRef* ref, const char* text)
         return;
     }
     if (!value_is_sound_filepath(text)) {
-        WARNLOG("Unrecognized speech value '%s': not a number, known name, or audio file path", text);
+        if (!warn_unsupported_audio_format(text))
+            WARNLOG("Unrecognized speech value '%s': not a number, known name, or audio file path", text);
         return;
     }
     snprintf(ref->path, sizeof(ref->path), "%s", text);
@@ -1237,8 +1259,9 @@ int64_t value_speech_ref(const struct NamedField* named_field, const char* value
     if (smsg > 0)
         return (int64_t)smsg;
     if (!value_is_sound_filepath(value_text)) {
-        NAMFIELDWRNLOG("Unrecognized speech value '%s' for field '%s': not a number, known name, or audio file path",
-                       value_text, named_field->name);
+        if (!warn_unsupported_audio_format(value_text))
+            NAMFIELDWRNLOG("Unrecognized speech value '%s' for field '%s': not a number, known name, or audio file path",
+                           value_text, named_field->name);
         return 0;
     }
     snprintf(s_speech_ref_pending_path, sizeof(s_speech_ref_pending_path), "%s", value_text);

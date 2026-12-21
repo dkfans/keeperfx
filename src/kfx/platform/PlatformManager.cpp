@@ -12,6 +12,7 @@
 #include "kfx/platform/IPlatform.h"
 #include "kfx/platform/PlatformWindows.h"
 #include "kfx/platform/PlatformLinux.h"
+#include "kfx/platform/PlatformMacOS.h"
 #include "kfx/platform/FileFind.h"
 #include "kfx/platform/FileSystemLb.h"
 #include "platform.h"
@@ -34,6 +35,8 @@ IPlatform* GetPlatform()
 {
 #if defined(_WIN32)
     static PlatformWindows s_platform;
+#elif defined(__APPLE__)
+    static PlatformMacOS s_platform;
 #else
     static PlatformLinux s_platform;
 #endif
@@ -200,6 +203,13 @@ extern "C" int PlatformManager_CreateWindow(const char* title, int x, int y, int
 {
     IWindowSystem* ws = GetSDLWindowSystem();
     return (ws && ws->CreateWindow(title, x, y, w, h, flags)) ? 1 : 0;
+}
+
+extern "C" void PlatformManager_DestroyWindow(void)
+{
+    IWindowSystem* ws = GetSDLWindowSystem();
+    if (ws)
+        ws->DestroyWindow();
 }
 
 extern "C" void PlatformManager_SetGameSurfaceSize(int w, int h)

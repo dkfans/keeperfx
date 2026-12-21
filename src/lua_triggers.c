@@ -20,6 +20,7 @@
 #include "room_data.h"
 #include "thing_data.h"
 #include "config_mods.h"
+#include "engine_redraw.h"
 
 #include "post_inc.h"
 
@@ -91,6 +92,7 @@ static void lua_on_start_for_mod_list(lua_State* L, const struct ModConfigItem *
 void lua_on_game_start()
 {
 	SYNCDBG(6,"Starting");
+	clear_custom_buff_icons();
 
 	if (mods_conf.after_base_cnt > 0)
 	{
@@ -125,6 +127,34 @@ void lua_on_game_start()
 	if (mods_conf.after_map_cnt > 0)
 	{
 		lua_on_start_for_mod_list(Lvl_script, mods_conf.after_map_item, mods_conf.after_map_cnt);
+	}
+}
+
+void lua_on_game_save()
+{
+	SYNCDBG(6,"Starting");
+	lua_getglobal(Lvl_script, "OnGameSave");
+	if (lua_isfunction(Lvl_script, -1))
+	{
+		CheckLua(Lvl_script, lua_pcall(Lvl_script, 0, 0, 0), "OnGameSave");
+	}
+	else
+	{
+		lua_pop(Lvl_script, 1);
+	}
+}
+
+void lua_on_game_load()
+{
+	SYNCDBG(6,"Starting");
+	lua_getglobal(Lvl_script, "OnGameLoad");
+	if (lua_isfunction(Lvl_script, -1))
+	{
+		CheckLua(Lvl_script, lua_pcall(Lvl_script, 0, 0, 0), "OnGameLoad");
+	}
+	else
+	{
+		lua_pop(Lvl_script, 1);
 	}
 }
 

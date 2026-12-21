@@ -3,6 +3,7 @@
 #include "bflib_filelst.h"
 #include "bflib_dernc.h"
 #include "globals.h"        // SYNCLOG
+#include "bflib_endian.h"
 #include "kfx/renderer/RendererBridge_UI.h" // RendererForgetSprites
 #include <vector>
 #include <memory>
@@ -40,17 +41,29 @@ bool load_index_file(TbSpriteSheet & sheet, offset_list & offsets, const char * 
     const auto fname = modify_data_load_filename_function(filename);
     const size_t index_size = LbFileLengthRnc(fname);
     if (index_size <= 0) return false;
-    const size_t num_sprites = index_size / sizeof(sprite_entry);
+    const size_t entry_size = sizeof(sprite_entry);
+    if (entry_size == 0) return false;
+    if ((index_size % entry_size) != 0) return false;
+    const size_t num_sprites = index_size / entry_size;
     if (num_sprites == 0) return false;
-    std::vector<sprite_entry> entries(num_sprites);
-    if (LbFileLoadAt(fname, entries.data()) != index_size) return false;
+    std::vector<uint8_t> raw(index_size);
+    if (LbFileLoadAt(fname, raw.data()) != (long)index_size) return false;
     sheet.sprites.reserve(num_sprites);
     sheet.data.resize(num_sprites);
     offsets.reserve(num_sprites + 1);
     for (size_t i = 0; i < num_sprites; ++i) {
-        const auto & entry = entries[i];
-        sheet.sprites.emplace_back(TbSprite{nullptr, entry.width, entry.height});
-        offsets.emplace_back(entry.offset, i);
+        const uint8_t *p = raw.data() + i * entry_size;
+#ifdef SPRITE_FORMAT_V2
+        const uint32_t offset = read_le32(p + 0);
+        const uint16_t width  = read_le16(p + 4);
+        const uint16_t height = read_le16(p + 6);
+#else
+        const uint32_t offset = read_le32(p + 0);
+        const uint8_t  width  = p[4];
+        const uint8_t  height = p[5];
+#endif
+        sheet.sprites.emplace_back(TbSprite{nullptr, width, height});
+        offsets.emplace_back(offset, i);
     }
     return true;
 }
@@ -75,7 +88,7 @@ bool load_data_file(TbSpriteSheet & sheet, offset_list & offsets, const char * f
         const auto sprite_idx = offsets[i].second;
         auto & sprite = sheet.sprites[sprite_idx];
         auto & data = sheet.data[sprite_idx];
-        data = std::move(std::vector<unsigned char>(first, last));
+        data = std::vector<unsigned char>(first, last);
         sprite.Data = data.data();
     }
     return true;

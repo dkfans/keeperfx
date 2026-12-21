@@ -2,10 +2,12 @@
 
 if(WIN32)
     kfx_status("PLATFORM" "Windows / MinGW-w64 (i686)")
-elseif(UNIX AND NOT APPLE)
+elseif(APPLE)
+    kfx_status("PLATFORM" "macOS (${CMAKE_SYSTEM_PROCESSOR})")
+elseif(UNIX)
     kfx_status("PLATFORM" "Linux (x86_64)")
 else()
-    message(FATAL_ERROR "Unsupported platform (only Windows/MinGW and Linux are supported)")
+    message(FATAL_ERROR "Unsupported platform (only Windows/MinGW, Linux and macOS are supported)")
 endif()
 
 add_compile_definitions("DEBUG=$<IF:$<CONFIG:Debug>,1,0>")
@@ -14,6 +16,8 @@ option(KEEPERFX_TRACY "Enable Tracy profiler instrumentation" OFF)
 
 option(KFX_SPLIT_DEBUG
     "Linux: move debug info out of the binaries into <binary>.debug files (always on for MinGW)" OFF)
+# ThreadSanitizer needs GCC or Clang on Linux; it has no effect elsewhere.
+option(KEEPERFX_TSAN "Enable ThreadSanitizer (Linux only)" OFF)
 
 # Static-linkage defines for the prebuilt Windows dependencies.
 if(WIN32)

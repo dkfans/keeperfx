@@ -36,6 +36,7 @@
 #include "replay.h"
 #include "thing_data.h"
 #include "thing_list.h"
+#include "engine_textures.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -134,6 +135,9 @@ static size_t stage_cap;
 #if defined(_WIN32)
 REWIND_SECTION(".rwd$a") static char rwd_start[1];
 REWIND_SECTION(".rwd$z") static char rwd_end[1];
+#elif defined(__APPLE__)
+extern char rwd_start[] __asm("section$start$__DATA$kfx_rwd");
+extern char rwd_end[] __asm("section$end$__DATA$kfx_rwd");
 #else
 extern char __start_kfx_rwd[];
 extern char __stop_kfx_rwd[];
@@ -602,6 +606,7 @@ void replay_rewind_step(void)
         return;
     }
     restore_snapshot(snapshot);
+    texture_sets_reconcile();
     observer_update_view();
     rederive_local_state();
     local_state.view_type = PVT_None;

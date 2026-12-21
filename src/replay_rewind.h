@@ -37,6 +37,9 @@ extern "C" {
 #elif defined(_WIN32)
 #define REWIND_SECTION(name) __attribute__((section(name)))
 #define kfx_rewindable REWIND_SECTION(".rwd$u")
+#elif defined(__APPLE__)
+// Mach-O section names are "segment,section"; bounds come from section$start/section$end.
+#define kfx_rewindable __attribute__((section("__DATA,kfx_rwd")))
 #else
 #define kfx_rewindable __attribute__((section("kfx_rwd")))
 #endif

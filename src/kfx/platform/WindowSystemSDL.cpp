@@ -148,7 +148,19 @@ bool WindowSystemSDL::GetCursorPosition(int* out_x, int* out_y) const
     if (!m_window)
         return false;
     float wx = 0.0f, wy = 0.0f;
-    SDL_GetMouseState(&wx, &wy);
+    if (SDL_GetMouseFocus() == m_window) {
+        SDL_GetMouseState(&wx, &wy);
+    } else {
+        // SDL only learns the cursor position from mouse events; until the
+        // mouse moves over a new window (e.g. right after it opens on macOS)
+        // SDL_GetMouseState() reports 0,0. Ask the OS instead.
+        float gx = 0.0f, gy = 0.0f;
+        int win_x = 0, win_y = 0;
+        SDL_GetGlobalMouseState(&gx, &gy);
+        SDL_GetWindowPosition(m_window, &win_x, &win_y);
+        wx = gx - win_x;
+        wy = gy - win_y;
+    }
     int px = 0, py = 0, pw = 0, ph = 0;
     GetPresentRect(&px, &py, &pw, &ph);
     float ux = 1.0f, uy = 1.0f;
@@ -452,7 +464,7 @@ bool WindowSystemSDL::CreateWindow(const char* title, int x, int y, int w, int h
         // GL context is fully created and current -- matches develop's
         // platform_create_gl_context() sequencing.
         sdl3_flags |= SDL_WINDOW_HIDDEN;
-        GLContextSDL::RequestWindowAttributes();
+        GLContextSDL::RequestWindowAttributes((flags & KFX_WF_GL_DEBUG) != 0);
     }
 
     m_window = SDL_CreateWindow(title, w, h, sdl3_flags);
@@ -476,6 +488,18 @@ void WindowSystemSDL::ShowWindow()
 {
     if (m_window != nullptr)
         SDL_ShowWindow(m_window);
+}
+
+void WindowSystemSDL::DestroyWindow()
+{
+    if (m_window == nullptr)
+        return;
+    SDL_SetWindowRelativeMouseMode(m_window, false);
+    SDL_SetWindowMouseGrab(m_window, false);
+    SDL_DestroyWindow(m_window);
+    m_window = nullptr;
+    m_keepComposited = false;
+    m_desktopFullscreenOnly = false;
 }
 
 std::unique_ptr<IGLContext> WindowSystemSDL::CreateGLContext()

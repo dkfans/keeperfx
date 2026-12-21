@@ -83,12 +83,7 @@ static TbBool any_player_close_enough_to_see(const struct Coord3d *pos)
 {
     for (NetUserId user = 0; user < MAX_NET_USERS; user++)
     {
-        PlayerNumber plyr_idx = get_net_user_player_number(user);
-        if (plyr_idx < 0)
-            continue;
-        struct PlayerInfo *player = get_player(plyr_idx);
-        if ( (player_exists(player)) && ((player->allocflags & PlaF_CompCtrl) == 0))
-        {
+        if (user_controls_player(user)) {
             MapCoord x = 0;
             MapCoord y = 0;
             const int32_t radius = user_get_visibility_bounds(user, &x, &y);
@@ -135,7 +130,7 @@ struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmod
     {
         i = UNSYNC_RANDOM(eestat->sprite_size_max  - (int)eestat->sprite_size_min  + 1);
         long n = UNSYNC_RANDOM(eestat->sprite_speed_max - (int)eestat->sprite_speed_min + 1);
-        set_thing_draw(thing, eestat->sprite_idx, eestat->sprite_speed_min + n, eestat->sprite_size_min + i, 0, 0, eestat->draw_class);
+        set_thing_draw(thing, eestat->sprite_idx, eestat->sprite_speed_min + n, eestat->sprite_size_min + i, 0, eestat->start_frame, eestat->draw_class);
         set_flag_value(thing->rendering_flags, TRF_Unshaded, eestat->unshaded);
         thing->rendering_flags ^= (thing->rendering_flags ^ (TRF_Transpar_8 * eestat->transparent)) & (TRF_Transpar_Flags);
         set_flag_value(thing->rendering_flags, TRF_AnimateOnce, eestat->animate_once);
@@ -163,7 +158,7 @@ struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmod
         }
         else
         {
-            thing->health = keepersprite_frames(thing->anim_sprite);
+            thing->health = keepersprite_frames(thing->anim_sprite) - max(eestat->start_frame, 0);
         }
     }
 
@@ -1018,7 +1013,7 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
     }
     TbBool affected = false;
     SYNCDBG(17,"Starting for %s, max damage %d, max blow %d, owner %d",thing_model_name(tngdst),(int)max_damage,(int)blow_strength,(int)owner);
-    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos))
+    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Friendly fire usually causes less damage and at smaller distance
         if ((tngdst->class_id == TCls_Creature) && (tngdst->owner == owner)) {
@@ -1147,7 +1142,7 @@ TbBool explosion_affecting_door(struct Thing *tngsrc, struct Thing *tngdst, cons
         return false;
     }
 
-    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst))
+    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst) && !barrier_blocks_line_to_thing(&tngsrc->mappos, tngdst, TCF_BlockShots))
     {
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);
         if (distance < max_dist)
@@ -1456,7 +1451,7 @@ TbBool poison_cloud_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, 
     } else {
         return affected;
     }
-    if (line_of_sight_3d(pos, &tngdst->mappos))
+    if (line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Note that gas has no distinction over friendly and enemy fire
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);

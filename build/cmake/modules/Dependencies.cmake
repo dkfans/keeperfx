@@ -65,33 +65,27 @@ if(WIN32)
     # SDL_net is intentionally absent: api.c now uses a native Winsock socket
     # layer (SDL3_net is not reliably packaged). See docs SDL3-MIGRATION notes.
     set(SDL3_VER      3.4.18)
-    set(SDL3_MIX_VER  3.2.4)
     set(SDL3_IMG_VER  3.4.6)
 
     kfx_fetch(sdl3       "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-devel-${SDL3_VER}-mingw.tar.gz" SKIP_EXAMPLES)
-    kfx_fetch(sdl3_mixer "https://github.com/libsdl-org/SDL_mixer/releases/download/release-${SDL3_MIX_VER}/SDL3_mixer-devel-${SDL3_MIX_VER}-mingw.tar.gz" SKIP_EXAMPLES)
     kfx_fetch(sdl3_image "https://github.com/libsdl-org/SDL_image/releases/download/release-${SDL3_IMG_VER}/SDL3_image-devel-${SDL3_IMG_VER}-mingw.tar.gz" SKIP_EXAMPLES)
 
     set(SDL3_PREFIX      "${D}/sdl3/SDL3-${SDL3_VER}/i686-w64-mingw32")
-    set(SDL3_MIX_PREFIX  "${D}/sdl3_mixer/SDL3_mixer-${SDL3_MIX_VER}/i686-w64-mingw32")
     set(SDL3_IMG_PREFIX  "${D}/sdl3_image/SDL3_image-${SDL3_IMG_VER}/i686-w64-mingw32")
 
     add_library(kfx_sdl3 INTERFACE)
     # SDL3 headers live under include/SDL3/*.h; code uses <SDL3/SDL.h>,
-    # <SDL3_mixer/SDL_mixer.h>, <SDL3_image/SDL_image.h>.
+    # <SDL3_image/SDL_image.h>.
     target_include_directories(kfx_sdl3 INTERFACE
         "${SDL3_PREFIX}/include"
-        "${SDL3_MIX_PREFIX}/include"
         "${SDL3_IMG_PREFIX}/include")
     target_link_libraries(kfx_sdl3 INTERFACE
         "${SDL3_PREFIX}/lib/libSDL3.dll.a"
-        "${SDL3_MIX_PREFIX}/lib/libSDL3_mixer.dll.a"
         "${SDL3_IMG_PREFIX}/lib/libSDL3_image.dll.a")
 
     # SDL3 links dynamically, so ship its runtime DLLs (CPack picks these up).
     install(FILES
         "${SDL3_PREFIX}/bin/SDL3.dll"
-        "${SDL3_MIX_PREFIX}/bin/SDL3_mixer.dll"
         "${SDL3_IMG_PREFIX}/bin/SDL3_image.dll"
         DESTINATION .)
 
@@ -150,6 +144,26 @@ if(WIN32)
     target_include_directories(centitoml INTERFACE "${KFX_CENTITOML_SRC}")
 
 else()
+    if(APPLE)
+        # Homebrew installs some dependencies "keg-only" (not linked into the
+        # Homebrew prefix), so pkg-config does not see them by default. Add their
+        # pkgconfig dirs here so a plain configure works without manual exports.
+        # curl: prefer Homebrew's over the macOS SDK libcurl, which may be built
+        # without the WebSocket API that src/ uses (curl/websockets.h).
+        find_program(KFX_BREW brew)
+        if(KFX_BREW)
+            execute_process(COMMAND "${KFX_BREW}" --prefix
+                OUTPUT_VARIABLE KFX_BREW_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
+            list(APPEND CMAKE_PREFIX_PATH "${KFX_BREW_PREFIX}")
+            foreach(_keg openal-soft zlib curl)
+                set(_pc "${KFX_BREW_PREFIX}/opt/${_keg}/lib/pkgconfig")
+                if(EXISTS "${_pc}")
+                    set(ENV{PKG_CONFIG_PATH} "${_pc}:$ENV{PKG_CONFIG_PATH}")
+                endif()
+            endforeach()
+        endif()
+    endif()
+
     find_package(PkgConfig REQUIRED)
 
     add_library(kfx_sdl3 INTERFACE)
@@ -158,39 +172,30 @@ else()
     if(NOT SDL3_image_FOUND)
         pkg_check_modules(SDL3_image IMPORTED_TARGET SDL3_image)
     endif()
-    pkg_check_modules(SDL3_mixer IMPORTED_TARGET sdl3-mixer)
-    if(NOT SDL3_mixer_FOUND)
-        pkg_check_modules(SDL3_mixer IMPORTED_TARGET SDL3_mixer)
-    endif()
-    if(SDL3_FOUND AND SDL3_image_FOUND AND SDL3_mixer_FOUND)
+    if(SDL3_FOUND AND SDL3_image_FOUND)
         message(STATUS "SDL3: using system libraries (pkg-config)")
         target_link_libraries(kfx_sdl3 INTERFACE
-            PkgConfig::SDL3 PkgConfig::SDL3_image PkgConfig::SDL3_mixer)
+            PkgConfig::SDL3 PkgConfig::SDL3_image)
     else()
         message(STATUS "SDL3: system libraries not found; building from source (FetchContent)")
         include(FetchContent)
         set(SDL3_VER      3.4.18)
-        set(SDL3_MIX_VER  3.2.4)
         set(SDL3_IMG_VER  3.4.6)
         # Shared libs, no tests/examples. Use system decoder libraries rather than
         # vendored ones: the release source tarballs do not bundle the external/
         # decoder submodules, so VENDORED would fail. Distros that hit this path
-        # need libpng + the ogg/vorbis/flac/mpg123 -dev packages (see CI).
+        # need the libpng and libjpeg -dev packages (see CI).
         set(SDL_TEST_LIBRARY   OFF CACHE BOOL "" FORCE)
         set(SDL_EXAMPLES       OFF CACHE BOOL "" FORCE)
         set(SDLIMAGE_SAMPLES   OFF CACHE BOOL "" FORCE)
         set(SDLIMAGE_VENDORED  OFF CACHE BOOL "" FORCE)
-        set(SDLMIXER_SAMPLES   OFF CACHE BOOL "" FORCE)
-        set(SDLMIXER_VENDORED  OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(SDL3
             URL "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz")
         FetchContent_Declare(SDL3_image
             URL "https://github.com/libsdl-org/SDL_image/releases/download/release-${SDL3_IMG_VER}/SDL3_image-${SDL3_IMG_VER}.tar.gz")
-        FetchContent_Declare(SDL3_mixer
-            URL "https://github.com/libsdl-org/SDL_mixer/releases/download/release-${SDL3_MIX_VER}/SDL3_mixer-${SDL3_MIX_VER}.tar.gz")
-        FetchContent_MakeAvailable(SDL3 SDL3_image SDL3_mixer)
+        FetchContent_MakeAvailable(SDL3 SDL3_image)
         target_link_libraries(kfx_sdl3 INTERFACE
-            SDL3::SDL3 SDL3_image::SDL3_image SDL3_mixer::SDL3_mixer)
+            SDL3::SDL3 SDL3_image::SDL3_image)
     endif()
 
     pkg_check_modules(FFMPEG     REQUIRED IMPORTED_TARGET libavformat libavcodec libswresample libavutil)
@@ -200,17 +205,101 @@ else()
     pkg_check_modules(MINIZIP    REQUIRED IMPORTED_TARGET minizip)
     pkg_check_modules(ZLIB       REQUIRED IMPORTED_TARGET zlib)
 
-    # Not reliably packaged; use the prebuilt lin64 static libs (as linux.mk does).
-    kfx_fetch(astronomy "${KFX_DEPS_BASE}/20250418/astronomy-lin64.tar.gz")
-    kfx_fetch(centijson "${KFX_DEPS_BASE}/20250418/centijson-lin64.tar.gz")
-    kfx_fetch(enet6     "${KFX_DEPS_BASE}/20260213/enet6-lin64.tar.gz")
-    kfx_fetch(libcurl   "${KFX_DEPS_BASE}/20260310/libcurl-lin64.tar.gz")
+    if(APPLE)
+        # The kfx-deps prebuilt static libs are Linux x86_64 only, so build the
+        # same libraries from source (versions match what kfx-deps builds from).
+        include(FetchContent)
 
-    kfx_imported(astronomy_static "${D}/astronomy/libastronomy.a" "${D}/astronomy/include")
-    kfx_imported(centijson_static "${D}/centijson/libjson.a"      "${D}/centijson/include")
-    kfx_imported(enet6_static     "${D}/enet6/libenet6.a"         "${D}/enet6/include")
-    kfx_imported(curl_static      "${D}/libcurl/lib/libcurl.a"    "${D}/libcurl/include")
-    target_link_libraries(curl_static INTERFACE ssl crypto zstd)
+        # enet6: its own CMake project (feature checks for the socket API).
+        FetchContent_Declare(enet6
+            URL "https://github.com/SirLynix/enet6/archive/refs/tags/v6.1.3.tar.gz"
+            URL_HASH SHA256=58276a1c17aebd090886229de8537f93317a9abe880b8377ce800891778bb12d
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            EXCLUDE_FROM_ALL)
+        set(BUILD_SHARED_LIBS OFF)
+        FetchContent_MakeAvailable(enet6)
+        unset(BUILD_SHARED_LIBS)
+        add_library(enet6_static ALIAS enet6)
+
+        # centijson: plain C sources; only fetch them (SOURCE_SUBDIR without a
+        # CMakeLists.txt keeps FetchContent from adding the upstream project).
+        FetchContent_Declare(centijson
+            URL "https://github.com/mity/centijson/archive/refs/tags/v0.0.1.tar.gz"
+            URL_HASH SHA256=a8076a3939358d0f4c8402b21fb9d386684f74b635d91bc8de6446df138dc734
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR kfx-no-cmake)
+        FetchContent_MakeAvailable(centijson)
+        add_library(centijson_static STATIC
+            "${centijson_SOURCE_DIR}/src/json.c"
+            "${centijson_SOURCE_DIR}/src/json-dom.c"
+            "${centijson_SOURCE_DIR}/src/json-ptr.c"
+            "${centijson_SOURCE_DIR}/src/value.c")
+        target_include_directories(centijson_static PUBLIC "${centijson_SOURCE_DIR}/src")
+
+        # astronomy: a single C file; download just it and its header (the full
+        # repository archive is ~30 MB).
+        set(_astro_url "https://raw.githubusercontent.com/cosinekitty/astronomy/v2.1.19/source/c")
+        set(_astro_dir "${D}/astronomy-src")
+        foreach(_f_hash
+                "astronomy.c=388920479d819713963ffd0f8ab0677944f66c6c94239ceddddd3b0d5d064432"
+                "astronomy.h=83a31011957c2b87e22f0828820f370f1a495aa4d51357bb57d714cde839dc00")
+            string(REPLACE "=" ";" _f_hash "${_f_hash}")
+            list(GET _f_hash 0 _f)
+            list(GET _f_hash 1 _hash)
+            # Re-check files kept from an earlier configure; a mismatch is downloaded again.
+            if(EXISTS "${_astro_dir}/${_f}")
+                file(SHA256 "${_astro_dir}/${_f}" _have)
+                if(NOT _have STREQUAL _hash)
+                    message(STATUS "astronomy/${_f} does not match its SHA256, downloading it again")
+                    file(REMOVE "${_astro_dir}/${_f}")
+                endif()
+            endif()
+            if(NOT EXISTS "${_astro_dir}/${_f}")
+                message(STATUS "Downloading dep: astronomy/${_f}")
+                file(DOWNLOAD "${_astro_url}/${_f}" "${_astro_dir}/${_f}"
+                    EXPECTED_HASH SHA256=${_hash} STATUS _st)
+                list(GET _st 0 _code)
+                if(NOT _code EQUAL 0)
+                    message(FATAL_ERROR "Failed to download ${_astro_url}/${_f}: ${_st}")
+                endif()
+            endif()
+        endforeach()
+        add_library(astronomy_static STATIC "${_astro_dir}/astronomy.c")
+        target_include_directories(astronomy_static PUBLIC "${_astro_dir}")
+
+        pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+        set(KFX_CURL_LIB PkgConfig::CURL)
+
+        # miniupnpc and libnatpmp: Homebrew. Sources include <miniupnpc/...>
+        # and <natpmp.h>, so use the plain include prefix rather than the
+        # miniupnpc pkg-config cflags (which point inside include/miniupnpc).
+        find_path(KFX_MINIUPNPC_INCLUDE miniupnpc/miniupnpc.h REQUIRED)
+        find_library(KFX_MINIUPNPC_LIB miniupnpc REQUIRED)
+        find_path(KFX_NATPMP_INCLUDE natpmp.h REQUIRED)
+        find_library(KFX_NATPMP_LIB natpmp REQUIRED)
+        add_library(kfx_portforward INTERFACE)
+        target_include_directories(kfx_portforward INTERFACE
+            "${KFX_MINIUPNPC_INCLUDE}" "${KFX_NATPMP_INCLUDE}")
+        target_link_libraries(kfx_portforward INTERFACE
+            "${KFX_MINIUPNPC_LIB}" "${KFX_NATPMP_LIB}")
+        set(KFX_PORTFORWARD_LIBS kfx_portforward)
+        # iconv is part of glibc on Linux but a separate library on macOS.
+        set(KFX_SYSTEM_LIBS iconv)
+    else()
+        # Not reliably packaged; use the prebuilt lin64 static libs (as linux.mk does).
+        kfx_fetch(astronomy "${KFX_DEPS_BASE}/20250418/astronomy-lin64.tar.gz")
+        kfx_fetch(centijson "${KFX_DEPS_BASE}/20250418/centijson-lin64.tar.gz")
+        kfx_fetch(enet6     "${KFX_DEPS_BASE}/20260213/enet6-lin64.tar.gz")
+        kfx_fetch(libcurl   "${KFX_DEPS_BASE}/20260310/libcurl-lin64.tar.gz")
+
+        kfx_imported(astronomy_static "${D}/astronomy/libastronomy.a" "${D}/astronomy/include")
+        kfx_imported(centijson_static "${D}/centijson/libjson.a"      "${D}/centijson/include")
+        kfx_imported(enet6_static     "${D}/enet6/libenet6.a"         "${D}/enet6/include")
+        kfx_imported(curl_static      "${D}/libcurl/lib/libcurl.a"    "${D}/libcurl/include")
+        target_link_libraries(curl_static INTERFACE ssl crypto zstd)
+        set(KFX_CURL_LIB curl_static)
+        set(KFX_PORTFORWARD_LIBS miniupnpc natpmp)
+    endif()
 
     add_library(centitoml OBJECT "${KFX_CENTITOML_SRC}/toml_api.c")
     target_link_libraries(centitoml PUBLIC centijson_static)
@@ -262,9 +351,9 @@ function(kfx_link_dependencies TARGET)
             kfx_sdl3
             PkgConfig::FFMPEG PkgConfig::OPENAL PkgConfig::LUAJIT
             PkgConfig::SPNG PkgConfig::MINIZIP PkgConfig::ZLIB
-            astronomy_static centijson_static enet6_static curl_static
+            astronomy_static centijson_static enet6_static ${KFX_CURL_LIB}
             centitoml
-            miniupnpc natpmp dl)
+            ${KFX_PORTFORWARD_LIBS} ${KFX_SYSTEM_LIBS} dl)
     endif()
     target_link_libraries(${TARGET} PRIVATE OpenGL::GL glad)
 endfunction()
