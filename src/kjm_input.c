@@ -736,7 +736,7 @@ TbBool mouse_is_over_panel_map(ScreenCoord x, ScreenCoord y)
 TbBool mouse_is_over_menu(MenuID menu)
 {
     MenuNumber k = menu_id_to_number(menu);
-    if (k <= 0)
+    if (k < 0)
         return false;
 
     struct GuiMenu* gmnu = get_active_menu(k);
