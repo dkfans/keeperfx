@@ -8,6 +8,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "kfx/platform/WindowSystemSDL.h"
+#include "kfx/display/DisplayPlacement.h"
 #include "kfx/platform/IPlatform.h"
 #include "kfx/platform/GLContextSDL.h"
 #include "bflib_basics.h"
@@ -258,20 +259,11 @@ void WindowSystemSDL::GetPresentRect(int* out_x, int* out_y, int* out_w, int* ou
 {
     int x = 0, y = 0, w = 0, h = 0;
     GetVisibleArea(&x, &y, &w, &h);
-    if (m_gameW > 0 && m_gameH > 0 && w > 0 && h > 0)
-    {
-        const double scale = SDL_min((double)w / m_gameW, (double)h / m_gameH);
-        const int fit_w = (int)(m_gameW * scale + 0.5);
-        const int fit_h = (int)(m_gameH * scale + 0.5);
-        x += (w - fit_w) / 2;
-        y += (h - fit_h) / 2;
-        w = fit_w;
-        h = fit_h;
-    }
-    if (out_x) *out_x = x;
-    if (out_y) *out_y = y;
-    if (out_w) *out_w = w;
-    if (out_h) *out_h = h;
+    const DisplayRect r = DisplayPlace_Fit(DisplayRect{x, y, w, h}, m_gameW, m_gameH);
+    if (out_x) *out_x = r.x;
+    if (out_y) *out_y = r.y;
+    if (out_w) *out_w = r.w;
+    if (out_h) *out_h = r.h;
 }
 
 // Drawable pixels per window coordinate unit (cursor positions are in window units).

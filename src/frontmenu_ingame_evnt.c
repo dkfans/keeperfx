@@ -231,7 +231,7 @@ void gui_setup_friend_over(struct GuiButton *gbtn)
         struct Thing* thing = INVALID_THING;
         if (dungeon->visible_battles[visbtl_id] != 0)
         {
-            int battlr_id = (gbtn->scr_pos_x - lbDisplay.MMouseX * pixel_size) / (gbtn->width / 7) + 6;
+            int battlr_id = (gbtn->scr_pos_x - lbDisplay.MMouseX) / (gbtn->width / 7) + 6;
             if (battlr_id < MESSAGE_BATTLERS_COUNT-1) {
                 thing = thing_get(friendly_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id]);
             }
@@ -333,7 +333,7 @@ void gui_setup_enemy_over(struct GuiButton *gbtn)
         struct Thing* thing = INVALID_THING;
         if (dungeon->visible_battles[visbtl_id] != 0)
         {
-            int battlr_id = (lbDisplay.MMouseX * pixel_size - gbtn->scr_pos_x) / (gbtn->width / 7);
+            int battlr_id = (lbDisplay.MMouseX - gbtn->scr_pos_x) / (gbtn->width / 7);
             if (battlr_id < MESSAGE_BATTLERS_COUNT-1) {
                 thing = thing_get(enemy_battler_list[MESSAGE_BATTLERS_COUNT * visbtl_id + battlr_id]);
             }
@@ -469,7 +469,7 @@ void draw_bonus_timer(void)
         y = 0;
     }
     LbTextDrawResized(0, y, tx_units_per_px, text);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 /**
@@ -544,7 +544,7 @@ void draw_timer(void)
         y = 0;
     }
     LbTextDrawResized(0, y, tx_units_per_px, text);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 struct TextBoxLayout {
@@ -610,7 +610,7 @@ static void draw_bottom_right_text(const char *text, const struct TextBoxLayout 
         draw_gui_panel_sprite_left_player(layout->scr_x + layout->width + 4 * units_per_pixel / 16,
             layout->scr_y + y, layout->icon_scale, GPS_plyrsym_symbol_room_red_std_a, my_player_number);
     }
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 // name of user to display while watching a game
@@ -1006,7 +1006,7 @@ void draw_paused_message(int tx_units_per_px)
     }
     LbTextDrawResized(0, 0, tx_units_per_px, get_string(GUIStr_PausedMsg));
     LbTextSetRemap(NULL);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 TbBool timer_enabled(void)
@@ -1087,7 +1087,7 @@ void draw_script_timer(PlayerNumber plyr_idx, unsigned char timer_id, unsigned l
 
     LbTextDrawResized(0, y, tx_units_per_px, text);
     LbTextUseByteCoding(true);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 TbBool display_variable_enabled(void)
@@ -1216,7 +1216,7 @@ void draw_script_variable_list(void)
         }
     }
 
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 void draw_script_variable(PlayerNumber plyr_idx, unsigned char valtype, unsigned char validx, long target, unsigned char targettype)
@@ -1285,7 +1285,7 @@ void draw_script_variable(PlayerNumber plyr_idx, unsigned char valtype, unsigned
         y = 0;
     }
     LbTextDrawResized(0, y, tx_units_per_px, text);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 #define DEBUG_TEXT_FONT_SIZE 11

@@ -19,6 +19,7 @@
 #include "kfx_memory.h"
 #include "pre_inc.h"
 #include "config_settings.h"
+#include "kfx/display/DisplaySettings.h"
 #include "globals.h"
 #include "sounds.h"
 #include "bflib_basics.h"
@@ -394,7 +395,7 @@ void setup_default_settings(void)
     settings.movie_volume                  = 127;
     settings.roomflags_on                  = 1;
     settings.gamma_correction              = 0;
-    settings.switching_vidmodes_index      = Lb_SCREEN_MODE_INVALID;
+    settings.display_resolution_index      = 0;
     settings.tooltips_on                   = true;
     settings.first_person_move_invert      = 0;
     settings.first_person_move_sensitivity = 6;
@@ -456,8 +457,9 @@ TbBool load_settings(void)
         if (val && value_type(val) == VALUE_INT32) settings.gamma_correction = (unsigned short)value_int32(val);
         val = value_dict_get(vsec, "roomflags_on");
         if (val && value_type(val) == VALUE_INT32) settings.roomflags_on = (unsigned char)value_int32(val);
-        val = value_dict_get(vsec, "switching_vidmodes_index");
-        if (val && value_type(val) == VALUE_INT32) settings.switching_vidmodes_index = value_int32(val);
+        val = value_dict_get(vsec, "display_resolution_index");
+        if (!val) val = value_dict_get(vsec, "switching_vidmodes_index");
+        if (val && value_type(val) == VALUE_INT32) settings.display_resolution_index = value_int32(val);
     }
 
     /* [audio] */
@@ -571,7 +573,8 @@ TbBool load_settings(void)
     settings.video_cluedo_mode = clamp(settings.video_cluedo_mode, 0, 1);
     settings.mentor_volume = clamp(settings.mentor_volume, 0, FULL_LOUDNESS);
     settings.gamma_correction = clamp(settings.gamma_correction, 0, GAMMA_LEVELS_COUNT);
-    settings.switching_vidmodes_index = clamp(settings.switching_vidmodes_index, 0, MAX_GAME_VIDMODE_COUNT);
+    if (settings.display_resolution_index < 0) settings.display_resolution_index = 0;
+    DisplaySettings_SetListPosition(settings.display_resolution_index);
     settings.minimap_zoom = clamp(settings.minimap_zoom, 256, 2048);
     settings.isometric_view_zoom_level = clamp(settings.isometric_view_zoom_level, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
     settings.frontview_zoom_level = clamp(settings.frontview_zoom_level, FRONTVIEW_CAMERA_ZOOM_MIN, FRONTVIEW_CAMERA_ZOOM_MAX);
@@ -608,7 +611,7 @@ short save_settings(void)
     TOSAVE("cluedo_mode = %d\n", (int)settings.video_cluedo_mode);
     TOSAVE("gamma_correction = %d\n", (int)settings.gamma_correction);
     TOSAVE("roomflags_on = %d\n", (int)settings.roomflags_on);
-    TOSAVE("switching_vidmodes_index = %d\n", settings.switching_vidmodes_index);
+    TOSAVE("display_resolution_index = %d\n", settings.display_resolution_index);
     TOSAVE("\n[audio]\n");
     TOSAVE("sound_volume = %d\n", (int)settings.sound_volume);
     TOSAVE("music_volume = %d\n", (int)settings.music_volume);

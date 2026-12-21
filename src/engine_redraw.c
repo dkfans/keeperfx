@@ -457,7 +457,7 @@ void prepare_map_fade_buffers(unsigned char *fade_src, unsigned char *fade_dest,
             unsigned char* src = lbDisplay.WScreen + RendererScreenWidth() * i;
             unsigned char* dst = &fade_src[fadebuf_pos];
             fadebuf_pos += scanline;
-            memcpy(dst, src, MyScreenWidth/pixel_size);
+            memcpy(dst, src, MyScreenWidth);
         }
     }
     // create the parchment screen
@@ -474,7 +474,7 @@ void prepare_map_fade_buffers(unsigned char *fade_src, unsigned char *fade_dest,
             unsigned char* src = lbDisplay.WScreen + RendererScreenWidth() * i;
             unsigned char* dst = &fade_dest[fadebuf_pos];
             fadebuf_pos += scanline;
-            memcpy(dst, src, MyScreenWidth/pixel_size);
+            memcpy(dst, src, MyScreenWidth);
         }
     }
 }
@@ -482,8 +482,8 @@ void prepare_map_fade_buffers(unsigned char *fade_src, unsigned char *fade_dest,
 static void draw_map_fade(TbBool fading_in)
 {
     SYNCDBG(6,"Starting");
-    int real_w = MyScreenWidth/pixel_size;
-    int real_h = MyScreenHeight/pixel_size;
+    int real_w = MyScreenWidth;
+    int real_h = MyScreenHeight;
     const TbBool starting = !local_state.map_fade_prepared;
     if (starting)
     {
@@ -547,7 +547,7 @@ void update_local_view(NetUserId user, TbBool keep_local_camera)
         lens_mode = 2;
         S3DSetLineOfSightFunction(dummy_sound_line_of_sight);
         S3DSetDeadzoneRadius(0);
-        LbMouseSetPosition((MyScreenWidth/pixel_size) >> 1,(MyScreenHeight/pixel_size) >> 1);
+        LbMouseSetPosition((MyScreenWidth) >> 1,(MyScreenHeight) >> 1);
         return;
     }
     if (view_type != PVT_MapScreen)
@@ -1074,7 +1074,7 @@ void redraw_display(void)
         long w = LbTextStringWidth(text) * units_per_pixel / 16 + 6 * i;
         i = LbTextLineHeight()*units_per_pixel/16;
         RendererSetDrawFlags(Lb_TEXT_HALIGN_CENTER);
-        long h = pixel_size * i + pixel_size * i / 2;
+        long h = i + i / 2;
         if (MyScreenHeight < 400)
         {
             w *= 2;
@@ -1084,8 +1084,8 @@ void redraw_display(void)
         long pos_y = 16 * units_per_pixel / 16;
         LbTextSetWindow(pos_x, pos_y, w, h);
         draw_slab64k(pos_x, pos_y, units_per_pixel, w, h);
-        LbTextDrawResized(0/pixel_size, 0/pixel_size, tx_units_per_px, text);
-        LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+        LbTextDrawResized(0, 0, tx_units_per_px, text);
+        LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
     }
     draw_archon_co_users();
     draw_co_user_cursors();
