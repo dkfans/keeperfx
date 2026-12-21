@@ -730,6 +730,30 @@ TbBool mouse_is_over_panel_map(ScreenCoord x, ScreenCoord y)
 }
 
 /**
+ * Returns if the mouse is over the specified menu and it is active
+ * @return
+ */
+TbBool mouse_is_over_menu(MenuID menu)
+{
+    MenuNumber k = menu_id_to_number(menu);
+    if (k < 0)
+        return false;
+
+    struct GuiMenu* gmnu = get_active_menu(k);
+    if (gmnu->is_turned_on != true)
+        return false;
+    if (GetMouseX() < gmnu->pos_x)
+        return false;
+    if (GetMouseX() > (gmnu->pos_x + gmnu->width))
+        return false;
+    if (GetMouseY() < gmnu->pos_y)
+        return false;
+    if (GetMouseY() > (gmnu->pos_y + gmnu->height))
+        return false;
+    return true;
+}
+
+/**
  * Returns if the mouse is over the bottom part of the side menu, below the tab buttons and above the placefiller.
  * @return
  */

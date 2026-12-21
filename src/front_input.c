@@ -30,7 +30,6 @@
 #include "bflib_mouse.h"
 #include "bflib_sprfnt.h"
 #include "bflib_datetm.h"
-#include "bflib_fileio.h"
 #include "net_exchange_common.h"
 #include "net_exchange_gameplay.h"
 #include "net_game.h"
@@ -40,7 +39,6 @@
 #include "bflib_sound.h"
 #include "config_sounds.h"
 #include "bflib_sndlib.h"
-#include "bflib_joyst.h"
 #include "kjm_input.h"
 #include "frontend.h"
 #include "frontmenu_ingame_tabs.h"
@@ -654,7 +652,7 @@ static void get_snap_camera_inputs(const struct Camera *cam, struct Packet *pckt
 static TbBool wheel_reserved_by_menu(void)
 {
     return menu_is_active(GMnu_RESURRECT_CREATURE) || menu_is_active(GMnu_TRANSFER_CREATURE)
-        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE);
+        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE) || mouse_is_over_menu(GMnu_BATTLE) || mouse_is_over_menu(GMnu_TEXT_INFO);
 }
 
 static TbBool cursor_entered_panning_edge(void)
@@ -2237,17 +2235,6 @@ static void get_isometric_or_front_view_mouse_inputs(struct Packet *pckt,int rot
             update_query_menu();
         }
     }
-    if (menu_is_active(GMnu_BATTLE) && (rotate_pressed))
-    {
-        if (wheel_scrolled_up)
-        {
-            gui_previous_battle(0);
-        }
-        if (wheel_scrolled_down)
-        {
-            gui_next_battle(0);
-        }
-    }
     // Only pan the camera as often as normal despite frameskip
     if (! move_camera_this_turn)
         return;
@@ -2302,7 +2289,7 @@ static void get_isometric_view_nonaction_inputs(struct Packet* packet)
     if (move_camera_this_turn)
     {
         static TbBool rotating = false;
-        const TbBool set_rotate_pos = ! rotating;
+        const TbBool set_rotate_pos = (rotating == false);
         rotating = false;
 
         if (rotate_pressed)
