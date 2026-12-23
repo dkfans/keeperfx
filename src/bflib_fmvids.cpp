@@ -11,6 +11,7 @@
 #include "kfx/audio/AudioLog.h"
 #include "config_settings.h"
 
+#ifndef KFX_NO_FFMPEG
 // See: https://trac.ffmpeg.org/ticket/3626
 extern "C" {
 	#include <libavformat/avformat.h>
@@ -19,6 +20,7 @@ extern "C" {
 	#include <libswresample/swresample.h>
     #pragma GCC diagnostic warning "-Wdeprecated-declarations"
 }
+#endif // KFX_NO_FFMPEG
 
 #include <cstdio>
 #include <string>
@@ -30,6 +32,14 @@ extern "C" {
 #include <vector>
 #include "post_inc.h"
 
+#ifdef KFX_NO_FFMPEG
+// Built without FFmpeg (KFX_WITH_FFMPEG=OFF, e.g. mobile builds): movies are
+// skipped. Returning true lets the caller carry on as if the movie had ended.
+extern "C" TbBool play_smk(const char * filename, const int flags) {
+	WARNLOG("Movie playback not available in this build, skipping %s", filename);
+	return true;
+}
+#else
 namespace {
 
 struct movie_t {
@@ -543,6 +553,7 @@ extern "C" TbBool play_smk(const char * filename, const int flags) {
 	}
 	return false;
 }
+#endif // KFX_NO_FFMPEG
 
 namespace {
 

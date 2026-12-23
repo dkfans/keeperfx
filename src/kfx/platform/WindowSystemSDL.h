@@ -21,6 +21,8 @@ public:
     void WarpCursor(int x, int y) override;
     void RecenterCursor() override;
     bool GetCursorPosition(int* out_x, int* out_y) const override;
+    /** Converts a window position (SDL window coordinates) to game-surface coordinates. */
+    void WindowToGame(float wx, float wy, int* out_x, int* out_y) const;
     void GetCursorScale(float* out_sx, float* out_sy) const override;
     bool IsCursorInWindow() const override;
 

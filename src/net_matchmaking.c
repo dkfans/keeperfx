@@ -25,13 +25,49 @@
 #ifndef _WIN32
 #include <sys/select.h>
 #endif
+#ifndef KFX_NO_CURL
 #include <curl/curl.h>
 #include <curl/websockets.h>
+#endif
 #include <string.h>
 #include <stdio.h>
 #include "net_lobby.h"
 #include <json-dom.h>
 #include "post_inc.h"
+
+#ifdef KFX_NO_CURL
+/******************************************************************************/
+// Built without libcurl (KFX_WITH_CURL=OFF, e.g. mobile builds): no online
+// matchmaking. LAN and direct-IP multiplayer are not affected.
+
+TbBool matchmaking_enabled = false;
+char matchmaking_ws_url[MATCHMAKING_URL_MAX] = "";
+char matchmaking_ip_url[MATCHMAKING_URL_MAX] = "";
+char join_lobby_id[MATCHMAKING_ID_MAX] = {0};
+struct TbNetworkSessionNameEntry matchmaking_sessions[MATCHMAKING_SESSIONS_MAX];
+int matchmaking_session_count = 0;
+
+void matchmaking_set_server(const char *host)
+{
+    matchmaking_enabled = false;
+}
+void matchmaking_connect_async(void) {}
+int matchmaking_request_list(void) { return 0; }
+void matchmaking_disconnect(enum NetSessionPhase phase) {}
+void matchmaking_start_game(int map_number, const char *map_name) {}
+void matchmaking_service(void) {}
+void matchmaking_refresh_sessions(void) {}
+int matchmaking_create(const char *udp_ipv4, int udp_ipv4_port, int udp_ipv6_port, int direct_ipv4_port)
+{
+    return 0;
+}
+int matchmaking_punch(const char *lobby_id, const char *udp_ipv4, int udp_ipv4_port, int udp_ipv6_port, PunchAddresses *output)
+{
+    return -1;
+}
+int matchmaking_poll_punch(PunchAddresses *output) { return 0; }
+
+#else
 
 #define WEBSOCKET_BUFFER_SIZE         262144
 #define WEBSOCKET_RECEIVE_TIMEOUT_MS  3000
@@ -654,3 +690,5 @@ int matchmaking_poll_punch(PunchAddresses *output)
     SDL_UnlockMutex(mutex);
     return result;
 }
+
+#endif // KFX_NO_CURL

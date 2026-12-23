@@ -58,6 +58,7 @@
 #include "config_objects.h"
 #include "config_spritecolors.h"
 #include "config_terrain.h"
+#include "gui_touch_buttons.h"
 #include "config_trapdoor.h"
 #include "creature_control.h"
 #include "creature_instances.h"
@@ -185,6 +186,22 @@ void gui_get_creature_in_battle(struct GuiButton *gbtn)
         return;
     }
     TRACE_THING(thing);
+    // Touch screens have no right button here: a tap goes to the creature
+    // (the right button's action) and a second quick tap on it picks it up.
+    if (touch_buttons_wanted && (pwkind <= 0))
+    {
+        static ThingIndex last_tapped = 0;
+        static TbClockMSec last_tap_time = 0;
+        const TbClockMSec now = LbTimerClock();
+        if ((last_tapped != battle_creature_over) || (now - last_tap_time > 400))
+        {
+            last_tapped = battle_creature_over;
+            last_tap_time = now;
+            gui_go_to_person_in_battle(gbtn);
+            return;
+        }
+        last_tapped = 0;
+    }
     // If a spell is selected, try to cast it
     if (pwkind > 0)
     {

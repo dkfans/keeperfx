@@ -48,6 +48,10 @@ extern volatile int lbUserQuit;
 extern volatile TbBool lbMouseGrab;
 extern volatile TbBool lbMouseGrabbed;
 extern unsigned char last_used_input_device;
+/** Whether the camera may pan with the cursor at a screen edge. On touch
+ *  devices only while a real mouse or trackpad is used: there the cursor
+ *  stays where the last finger left it (or in the corner before any touch). */
+extern TbBool mouse_edge_panning_allowed;
 
 /******************************************************************************/
 TbBool LbPollInputs(void);

@@ -72,6 +72,8 @@
 #include "packets.h"
 #include "custom_sprites.h"
 #include "keeperfx.hpp"
+#include "config_settings.h"
+#include "gui_touch_buttons.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -943,6 +945,11 @@ void redraw_display(void)
       process_pointer_graphic();
     interpolate_local_cameras();
     const unsigned char view_type = get_local_view_type();
+    // Touch controls: no pointer while possessing (the view turns instead)
+    // or over the side panel (the finger shows where it is).
+    lbMousePointerHidden = touch_buttons_wanted &&
+        ((view_type == PVT_CreatureContrl) || (view_type == PVT_CreaturePasngr) ||
+         (local_state.show_gui && (GetMouseX() < status_panel_width)));
     if (view_type != PVT_DungeonTop) {
         observer_update_cursor();
     }
@@ -1090,6 +1097,26 @@ void redraw_display(void)
     draw_archon_co_users();
     draw_co_user_cursors();
     draw_eastegg();
+    if ((view_type == PVT_CreatureContrl) || (view_type == PVT_CreaturePasngr))
+    {
+        // Leaving a possessed creature takes the right mouse button.
+        draw_touch_key_button(get_string(GUIStr_MnuExit), KC_MOUSE2, KMod_NONE, winfont, true);
+        draw_touch_possession_controls(engine_window_reserved_left());
+        struct Thing *ctrltng = thing_get(get_local_user_state()->controlled_thing_idx);
+        if (thing_is_creature(ctrltng) && flag_is_set(ctrltng->movement_flags, TMvF_Flying))
+        {
+            const struct GameKey *up = &settings.kbkeys[Gkey_Ascend];
+            const struct GameKey *down = &settings.kbkeys[Gkey_Descend];
+            draw_touch_key_button_at(TBP_RightUpper, get_string(GUIStr_CtrlAscend), up->code, up->mods, winfont, true);
+            draw_touch_key_button_at(TBP_RightLower, get_string(GUIStr_CtrlDescend), down->code, down->mods, winfont, true);
+        }
+    } else
+    if (get_my_player()->victory_state != VicS_Undecided)
+    {
+        // Without a keyboard there is no other way to leave a finished level.
+        const struct GameKey *finish = &settings.kbkeys[Gkey_FinishLevel];
+        draw_touch_key_button(get_string(GUIStr_FinishLevel), finish->code, finish->mods, winfont, true);
+    }
     if (map_fade == PVT_None) {
         RendererBeginOverlayCapture(OVERLAY_CAPTURE_TOOLTIP);
         draw_tooltip();
