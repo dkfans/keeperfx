@@ -284,7 +284,8 @@ else()
             "${KFX_MINIUPNPC_LIB}" "${KFX_NATPMP_LIB}")
         set(KFX_PORTFORWARD_LIBS kfx_portforward)
         # iconv is part of glibc on Linux but a separate library on macOS.
-        set(KFX_SYSTEM_LIBS iconv)
+        # AppKit: trackpad gesture monitor (PlatformMacOSGestures.mm).
+        set(KFX_SYSTEM_LIBS iconv "-framework AppKit")
     else()
         # Not reliably packaged; use the prebuilt lin64 static libs (as linux.mk does).
         kfx_fetch(astronomy "${KFX_DEPS_BASE}/20250418/astronomy-lin64.tar.gz")

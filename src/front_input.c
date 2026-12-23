@@ -88,6 +88,7 @@
 #include "keeperfx.hpp"
 
 #include <math.h>
+#include "kfx/input/CameraGesture.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -653,6 +654,74 @@ static TbBool wheel_reserved_by_menu(void)
 {
     return menu_is_active(GMnu_RESURRECT_CREATURE) || menu_is_active(GMnu_TRANSFER_CREATURE)
         || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE) || mouse_is_over_menu(GMnu_BATTLE) || mouse_is_over_menu(GMnu_TEXT_INFO);
+}
+
+/** True when trackpad/touch gestures should move the dungeon camera instead of acting as the wheel. */
+TbBool camera_gestures_allowed(void)
+{
+    if ((get_local_view_type() != PVT_DungeonTop) || is_observer_camera_active() || wheel_reserved_by_menu())
+        return false;
+    // Inputs that get_inputs() does not process now (chat, text entry, map
+    // fade, disabled input) and windows that scroll with the wheel.
+    const unsigned long blocked_flags = UsrIF_KeyboardInputDisabled | UsrIF_MouseInputDisabled | UsrIF_NewMPMessage;
+    if (((get_local_user_state()->init_flags & blocked_flags) != 0) || (get_local_map_fade() != PVT_None)
+        || game_is_busy_doing_gui_string_input())
+        return false;
+    if (menu_is_active(GMnu_ERROR_BOX))
+        return false;
+    if (menu_is_active(GMnu_TEXT_INFO) && is_game_key_pressed(Gkey_RotateMod, false, true))
+        return false;
+    return true;
+}
+
+/** Applies the trackpad/touch camera gestures collected since the last frame (pan, zoom, rotate). */
+static void get_camera_gesture_inputs(struct Packet *pckt)
+{
+    struct CameraGestureInput gesture;
+    if (!camera_gestures_allowed()) {
+        camera_gesture_reset();
+        return;
+    }
+    if (!camera_gesture_take(&gesture)) {
+        return;
+    }
+    struct Camera *cam = get_local_active_camera();
+    if ((gesture.pan_x != 0) || (gesture.pan_y != 0)) {
+        // The renderer draws map units at zoom/65536 screen pixels (rotpers_parallel_3() in
+        // engine_render.c), the front view at an eighth of that zoom (draw_frontview_engine());
+        // in the isometric view the camera tilt also shortens ground distances towards the
+        // horizon. The camera moves against the content.
+        int32_t zoom = scale_camera_zoom_to_screen(cam->zoom) / pixel_size;
+        if (cam->view_mode == PVM_FrontView) {
+            zoom >>= 3;
+        }
+        if (zoom > 0) {
+            const float units_per_pixel = 65536.0f / zoom;
+            float tilt = 1.0f;
+            if (cam->view_mode != PVM_FrontView) {
+                tilt = fabsf((float)LbSinL(cam->rotation_angle_y) / 65536.0f);
+                if (tilt < 0.2f) {
+                    tilt = 0.2f;
+                }
+            }
+            pan_local_camera((MapCoordDelta)(-gesture.pan_x * units_per_pixel), (MapCoordDelta)(-gesture.pan_y * units_per_pixel / tilt));
+        }
+    }
+    if (gesture.zoom_steps != 0) {
+        if ((pckt->control_flags & PCtr_MapCoordsValid) != 0) {
+            set_packet_control(pckt, PCtr_ViewZoomPos);
+        }
+        set_packet_control(pckt, (gesture.zoom_steps > 0) ? PCtr_ViewZoomIn : PCtr_ViewZoomOut);
+    }
+    if (gesture.rotate != 0) {
+        struct Coord3d pivot;
+        memset(&pivot, 0, sizeof(pivot));
+        if (gesture.has_pivot && screen_to_map(cam, gesture.pivot_x, gesture.pivot_y, &pivot)) {
+            turn_local_camera(gesture.rotate, pivot.x.val, pivot.y.val);
+        } else {
+            turn_local_camera(gesture.rotate, -1, -1);
+        }
+    }
 }
 
 static TbBool cursor_entered_panning_edge(void)
@@ -2285,6 +2354,7 @@ static void get_isometric_view_nonaction_inputs(struct Packet* packet)
     TbBool no_mods = ((rotate_pressed != 0) || (speed_pressed != 0) || (check_current_gui_layer(GuiLayer_OneClick)));
 
     get_isometric_or_front_view_mouse_inputs(packet, rotate_pressed, no_mods);
+    get_camera_gesture_inputs(packet);
     // Only update the camera as often as normal despite frameskip
     if (move_camera_this_turn)
     {
@@ -2386,6 +2456,7 @@ static void get_front_view_nonaction_inputs(struct Packet* pckt)
       pckt->additional_packet_values |= PCAdV_AlternatePressed;
 
     get_isometric_or_front_view_mouse_inputs(pckt,rotate_pressed,no_mods);
+    get_camera_gesture_inputs(pckt);
     // Only update the camera as often as normal despite frameskip
     if (move_camera_this_turn)
     {

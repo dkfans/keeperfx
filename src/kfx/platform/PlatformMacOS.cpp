@@ -20,6 +20,7 @@
 #include <dirent.h>
 #include <fnmatch.h>
 #include <unistd.h>
+#include "kfx/platform/PlatformMacOSGestures.h"
 #include "post_inc.h"
 
 static bool filespec_is_pattern(const char* filespec)
@@ -121,6 +122,8 @@ bool PlatformMacOS::VideoInit()
     if (!SDL_Init(SDL_INIT_VIDEO))
         return false;
     atexit(SDL_Quit);
+    // Trackpad rotation for the camera; SDL does not forward it.
+    macos_gestures_install();
     return true;
 }
 
