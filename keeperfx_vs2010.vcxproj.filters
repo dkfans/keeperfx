@@ -337,6 +337,9 @@
     <ClCompile Include="src\kfx\save\core\schema\schema_world.c" />
     <ClCompile Include="src\kfx\display\Display.cpp" />
     <ClCompile Include="src\kfx\log\KfxLog.cpp" />
+    <ClCompile Include="src\kfx\palette\PaletteRegistry.c" />
+    <ClCompile Include="src\kfx\palette\PaletteCache.c" />
+    <ClCompile Include="src\kfx\palette\PaletteTables.c" />
     <ClCompile Include="src\kfx\display\DisplayPlacement.cpp" />
     <ClCompile Include="src\kfx\display\DisplaySettings.cpp" />
     <ClCompile Include="src\kfx\tilesets\TileSetLoader.cpp" />
@@ -712,6 +715,9 @@
     <ClInclude Include="src\kfx\save\core\schema\save_tables_decl.h" />
     <ClInclude Include="src\kfx\display\Display.h" />
     <ClInclude Include="src\kfx\log\KfxLog.h" />
+    <ClInclude Include="src\kfx\palette\PaletteRegistry.h" />
+    <ClInclude Include="src\kfx\palette\PaletteCache.h" />
+    <ClInclude Include="src\kfx\palette\PaletteTables.h" />
     <ClInclude Include="src\kfx\display\DisplayLog.h" />
     <ClInclude Include="src\kfx\display\DisplayPlacement.h" />
     <ClInclude Include="src\kfx\display\DisplaySettings.h" />
