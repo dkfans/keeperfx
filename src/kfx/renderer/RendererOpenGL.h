@@ -22,6 +22,7 @@ public:
     void ClearScreen(unsigned char colour) override;
     void PresentFrame() override;
     void WaitIdle() override;
+    uint64_t CompletedFrame() const override;
 
     BackendCapabilities GetCapabilities() const override { return BackendCapabilities{ 1 }; }
     bool CanDraw() const override

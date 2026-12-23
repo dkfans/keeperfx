@@ -1,8 +1,9 @@
 /******************************************************************************/
 /** @file GLKeeperSpriteCache.h
  *     Creature sprite cache: a GL_TEXTURE_2D_ARRAY of RG8 layers that frames
- *     are shelf-packed into on first use. It grows by doubling and, at its
- *     ceiling, evicts whole layers (see SpriteCacheLayers). Render thread only.
+ *     are shelf-packed into on first use. It reuses whole layers left over from an
+ *     earlier level, grows by doubling, and at its ceiling evicts the least recently
+ *     used layer (see SpriteCacheLayers). Render thread only.
  */
 /******************************************************************************/
 #ifndef KFX_GLKEEPERSPRITECACHE_H
@@ -33,13 +34,17 @@ public:
 
     /** Finds a frame, or decodes and packs it, growing or evicting as needed.
      *  False means use the per-sprite path. */
-    bool Lookup(int32_t sprite_id, const unsigned char* data, int src_w, int src_h, Ref* out);
+    bool Lookup(uint64_t cache_key, const unsigned char* data, int src_w, int src_h, Ref* out);
 
     /** Starts a render frame; layers used in it are never evicted. */
     void BeginFrame() { ++m_frame; }
 
     /** Empties the cache; the texture keeps its size. */
     void Clear();
+
+    /** Called on level change: starts new hit/miss counts and marks every layer
+     *  used so far as stale, so it is reused before the texture grows. No frame is dropped. */
+    void BeginLevel();
 
     /** One sentence with this level's numbers, for the video memory line. */
     std::string Summary() const;

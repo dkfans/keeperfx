@@ -19,6 +19,7 @@
 #include "pre_inc.h"
 #include "kfx/renderer/RendererManager.h"
 #include "creature_graphics.h"
+#include "kfx/sprites/CreatureSprites.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -45,24 +46,8 @@ extern "C" {
 #endif
 /******************************************************************************/
 
-struct KeeperSpriteDisk {
-    uint32_t DataOffset;
-    unsigned char SWidth;
-    unsigned char SHeight;
-    unsigned char FrameWidth;
-    unsigned char FrameHeight;
-    unsigned char Rotable;
-    unsigned char FramesCount;
-    unsigned char FrameOffsW;
-    unsigned char FrameOffsH;
-    short offset_x;
-    short offset_y;
-};
-
 /******************************************************************************/
 
-struct KeeperSprite *creature_table;
-size_t creature_table_length = 0;
 
 /******************************************************************************/
 static const unsigned short creature_list[CREATURE_FRAMELIST_LENGTH] = {
@@ -188,52 +173,28 @@ struct PickedUpOffset *get_creature_picked_up_offset(struct Thing *thing)
 
 unsigned char keepersprite_frames(unsigned short n)
 {
-    if (n >= KEEPERSPRITE_ADD_OFFSET && n < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM)
-    {
-        return creature_table_add[n - KEEPERSPRITE_ADD_OFFSET].FramesCount;
-    }
-    if (n < CREATURE_FRAMELIST_LENGTH)
-    {
-        const unsigned short i = creature_list[n];
-        if (i < creature_table_length)
-        {
-            return creature_table[i].FramesCount;
-        }
-    }
-    ERRORLOG("Frame %u out of range", n);
-    return 0;
+    const struct KeeperSprite *kspr = keepersprite_array(n);
+    return kspr ? kspr->FramesCount : 0;
 }
 
 unsigned char keepersprite_rotable(unsigned short n)
 {
-    if (n >= KEEPERSPRITE_ADD_OFFSET && n < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM)
-    {
-        return creature_table_add[n - KEEPERSPRITE_ADD_OFFSET].Rotable;
-    }
-    if (n < CREATURE_FRAMELIST_LENGTH)
-    {
-        const unsigned short i = creature_list[n];
-        if (i < creature_table_length)
-        {
-            return creature_table[i].Rotable;
-        }
-    }
-    ERRORLOG("Frame %u out of range", n);
-    return 0;
+    const struct KeeperSprite *kspr = keepersprite_array(n);
+    return kspr ? kspr->Rotable : 0;
 }
 
 struct KeeperSprite * keepersprite_array(unsigned short n)
 {
     if (n >= KEEPERSPRITE_ADD_OFFSET && n < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM)
     {
-        return &creature_table_add[n - KEEPERSPRITE_ADD_OFFSET];
+        return CreatureSprites_Meta(n);
     }
     if (n < CREATURE_FRAMELIST_LENGTH)
     {
         const unsigned short i = creature_list[n];
-        if (i < creature_table_length)
+        if (i < CreatureSprites_OriginalCount())
         {
-            return &creature_table[i];
+            return CreatureSprites_Meta(i);
         }
     }
     ERRORLOG("Frame %u out of range", n);
@@ -266,16 +227,9 @@ long get_lifespan_of_animation(long ani, long speed)
 
 static struct KeeperSprite* sprite_by_frame(long kspr_frame)
 {
-    if (kspr_frame >= KEEPERSPRITE_ADD_OFFSET &&  kspr_frame < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM)
+    if (kspr_frame >= 0 && kspr_frame < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM)
     {
-        return &creature_table_add[kspr_frame - KEEPERSPRITE_ADD_OFFSET];
-    }
-    if (kspr_frame >= 0 && kspr_frame < CREATURE_FRAMELIST_LENGTH)
-    {
-        const unsigned short i = creature_list[kspr_frame];
-        if (i < creature_table_length) {
-            return &creature_table[i];
-        }
+        return keepersprite_array(kspr_frame);
     }
     ERRORLOG("Frame %ld out of range", kspr_frame);
     return NULL;
@@ -614,42 +568,6 @@ void set_creature_graphic(struct Thing *thing)
     update_creature_graphic_anim(thing, creature_control_get_from_thing(thing));
     // Update tint
     update_creature_graphic_tint(thing);
-}
-
-size_t creature_table_load_get_size(size_t disk_size)
-{
-    size_t items = disk_size / sizeof(struct KeeperSpriteDisk);
-    if (items * sizeof(struct KeeperSpriteDisk) != disk_size)
-    {
-        ERRORLOG("Unexpected creature.tab");
-    }
-    creature_table_length = items;
-    return items * sizeof(struct KeeperSprite);
-}
-
-void creature_table_load_unpack(unsigned char *src_buf, size_t disk_size)
-{
-    size_t items = disk_size / sizeof(struct KeeperSpriteDisk);
-    struct KeeperSpriteDisk* src = (struct KeeperSpriteDisk*)src_buf;
-    struct KeeperSprite *tmp = malloc(items * sizeof(struct KeeperSprite));
-    for (int i = 0; i < items; i++, src++)
-    {
-        tmp[i].DataOffset = u32le(src->DataOffset);
-        tmp[i].SWidth = src->SWidth;
-        tmp[i].SHeight = src->SHeight;
-        tmp[i].FrameWidth = src->FrameWidth;
-        tmp[i].FrameHeight = src->FrameHeight;
-        tmp[i].Rotable = src->Rotable;
-        tmp[i].FramesCount = src->FramesCount;
-        tmp[i].FrameOffsW = src->FrameOffsW;
-        tmp[i].FrameOffsH = src->FrameOffsH;
-        tmp[i].offset_x = u16le(src->offset_x);
-        tmp[i].offset_y = u16le(src->offset_y);
-        tmp[i].shadow_offset = 0;
-        tmp[i].frame_flags = 0;
-    }
-    memcpy(src_buf, tmp, items * sizeof(struct KeeperSprite));
-    free(tmp);
 }
 
 /******************************************************************************/

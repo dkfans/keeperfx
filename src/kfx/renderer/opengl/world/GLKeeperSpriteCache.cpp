@@ -5,6 +5,7 @@
 #include "kfx/renderer/opengl/core/GLFunctions.h"
 #include "kfx/renderer/opengl/core/GLLog.h"
 #include "kfx/renderer/opengl/core/GLResourceMapper.h"
+#include "kfx/sprites/CreatureFrameKey.h"
 #include "kfx/profiling/KfxProfiling.h"
 #include <algorithm>
 #include <cstdio>
@@ -49,13 +50,13 @@ bool GLKeeperSpriteCache::Create(GLResourceMapper* mapper)
     return true;
 }
 
-bool GLKeeperSpriteCache::Lookup(int32_t sprite_id, const unsigned char* data, int src_w, int src_h, Ref* out)
+bool GLKeeperSpriteCache::Lookup(uint64_t cache_key, const unsigned char* data, int src_w, int src_h, Ref* out)
 {
-    if (!m_mapper || m_handle == kInvalidGpuResource || sprite_id < 0)
+    if (!m_mapper || m_handle == kInvalidGpuResource || cache_key == CREATURE_FRAME_KEY_NONE)
         return false;
 
     SpriteCacheLayers::Entry e;
-    if (m_layers.Find(sprite_id, &e))
+    if (m_layers.Find(cache_key, &e))
     {
         m_layers.MarkUsed(e.layer, m_frame);
         ++m_hits;
@@ -63,13 +64,13 @@ bool GLKeeperSpriteCache::Lookup(int32_t sprite_id, const unsigned char* data, i
         return true;
     }
 
-    SpriteCacheLayers::PlaceResult r = m_layers.Place(sprite_id, src_w, src_h, m_frame, &e);
+    SpriteCacheLayers::PlaceResult r = m_layers.Place(cache_key, src_w, src_h, m_frame, &e);
     if (r == SpriteCacheLayers::NeedsGrow)
     {
         const int32_t next = AtlasNextCapacity(m_layers.Capacity(), m_layers.Capacity() + 1, m_max_layers);
         if (!grow(next))
             m_layers.SetCeiling(m_layers.Capacity()); // can't grow: evict from now on
-        r = m_layers.Place(sprite_id, src_w, src_h, m_frame, &e);
+        r = m_layers.Place(cache_key, src_w, src_h, m_frame, &e);
     }
     if (r != SpriteCacheLayers::Placed && r != SpriteCacheLayers::PlacedAfterEvict)
     {
@@ -100,7 +101,7 @@ bool GLKeeperSpriteCache::Lookup(int32_t sprite_id, const unsigned char* data, i
                     GL_RG, GL_UNSIGNED_BYTE, kspr_decode_buf);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     const bool darkens = decoded_sprite_darkens(src_w, src_h);
-    m_layers.SetDarkens(sprite_id, darkens);
+    m_layers.SetDarkens(cache_key, darkens);
     ++m_misses;
     *out = { e.layer, e.x, e.y, darkens };
     return true;
@@ -138,6 +139,13 @@ std::string GLKeeperSpriteCache::Summary() const
 void GLKeeperSpriteCache::Clear()
 {
     m_layers.Clear();
+    BeginLevel();
+}
+
+void GLKeeperSpriteCache::BeginLevel()
+{
+    // +1: the release runs inside the old level's last frame, whose layers are stale too.
+    m_layers.SetLevelStart(m_frame + 1);
     m_hits = 0;
     m_misses = 0;
     m_full_logged = false;

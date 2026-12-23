@@ -21,7 +21,7 @@ public:
     };
     enum PlaceResult {
         Placed,           ///< Fits in a layer the cache already has.
-        PlacedAfterEvict, ///< An old layer was emptied for it.
+        PlacedAfterEvict, ///< An old or stale layer was emptied for it.
         NeedsGrow,        ///< Room only by growing; call SetCapacity and retry.
         NoRoom,           ///< At the ceiling and every layer was used this frame.
         TooBig,           ///< Larger than a layer.
@@ -34,10 +34,12 @@ public:
     int32_t Capacity() const { return (int32_t)m_layers.size(); }
     int32_t Ceiling() const { return m_ceiling; }
 
-    bool Find(int32_t sprite_id, Entry* out) const;
-    PlaceResult Place(int32_t sprite_id, int32_t w, int32_t h, uint64_t frame, Entry* out);
-    void SetDarkens(int32_t sprite_id, bool darkens);
+    bool Find(uint64_t key, Entry* out) const;
+    PlaceResult Place(uint64_t key, int32_t w, int32_t h, uint64_t frame, Entry* out);
+    void SetDarkens(uint64_t key, bool darkens);
     void MarkUsed(int32_t layer, uint64_t frame);
+    /** Layers last used before this frame count as stale and are reused before growing. */
+    void SetLevelStart(uint64_t frame) { m_level_start = frame; }
     void Clear();
 
     int32_t UsedLayers() const { return m_used_layers; }
@@ -57,10 +59,13 @@ private:
     int32_t m_used_layers = 0;
     int32_t m_peak_layers = 0;
     uint32_t m_evictions = 0;
+    uint64_t m_level_start = 0;
     std::vector<Layer> m_layers;
-    std::unordered_map<int32_t, Entry> m_entries;
+    std::unordered_map<uint64_t, Entry> m_entries;
 
-    bool try_layer(int32_t layer, int32_t sprite_id, int32_t w, int32_t h, uint64_t frame, Entry* out);
+    bool try_layer(int32_t layer, uint64_t key, int32_t w, int32_t h, uint64_t frame, Entry* out);
+    int32_t least_recent_layer(uint64_t frame, uint64_t used_before) const;
+    PlaceResult evict_and_place(int32_t victim, uint64_t key, int32_t w, int32_t h, uint64_t frame, Entry* out);
 };
 
 #endif
