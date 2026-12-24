@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "engine_textures.h"
 
 #include "globals.h"
@@ -127,7 +128,7 @@ static void show_set(int32_t set, unsigned char *buf)
 
 void texture_sets_init(void)
 {
-    texture_sets[0].buffer = (unsigned char *)malloc(TILE_SET_BYTES);
+    texture_sets[0].buffer = (unsigned char *)KfxAlloc(TILE_SET_BYTES);
     if (texture_sets[0].buffer == NULL)
     {
         ERRORLOG("Can't allocate the level tile set (%u bytes)", (unsigned)TILE_SET_BYTES);
@@ -275,7 +276,7 @@ static void set_alias(int32_t new_alias)
     if (new_alias <= 0)
         return;
     struct TextureSetSlot *slot = &texture_sets[new_alias];
-    free(slot->buffer);
+    KfxFree(slot->buffer);
     slot->buffer = NULL;
     slot->alias_of_zero = true;
     slot->state = TileSet_Resident;
@@ -320,14 +321,14 @@ void texture_sets_release_level(void)
     TileSetLoader_WaitIdle();
     struct TileSetResult res;
     while (TileSetLoader_TakeDone(&res))
-        free(res.buffer);
+        KfxFree(res.buffer);
     if (level_textures_ready)
         log_level_stats();
     RendererWaitIdle();
     for (int32_t v = 1; v < TEXTURE_VARIATIONS_COUNT; v++)
     {
         struct TextureSetSlot *slot = &texture_sets[v];
-        free(slot->buffer);
+        KfxFree(slot->buffer);
         slot->buffer = NULL;
         slot->state = TileSet_Absent;
         slot->alias_of_zero = false;
@@ -399,7 +400,7 @@ void texture_sets_shutdown(void)
     RendererWaitIdle();
     for (int32_t v = 0; v < TEXTURE_VARIATIONS_COUNT; v++)
     {
-        free(texture_sets[v].buffer);
+        KfxFree(texture_sets[v].buffer);
         texture_sets[v].buffer = NULL;
         texture_sets[v].state = TileSet_Absent;
     }
@@ -434,7 +435,7 @@ void texture_sets_publish_ready(void)
         struct TextureSetSlot *slot = &texture_sets[res.set];
         if ((res.level_serial != texture_sets_level_serial) || (slot->state != TileSet_Pending))
         {
-            free(res.buffer);
+            KfxFree(res.buffer);
             continue;
         }
         if (res.buffer == NULL)

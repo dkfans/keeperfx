@@ -121,10 +121,10 @@ static TbBool load_gui_strings_data_from_file(const char *fname, unsigned short 
   }
 
   size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-  char *gui_strings_data = (char *)calloc(out_buf_size, 1);
+  char *gui_strings_data = (char *)KfxCalloc(out_buf_size, 1);
   if (gui_strings_data == NULL)
   {
-    free(raw_data);
+    KfxFree(raw_data);
     if ((flags & CnfLd_IgnoreErrors) == 0)
     {
       ERRORLOG("Can't allocate memory for UTF-8 GUI Strings data");
@@ -134,10 +134,10 @@ static TbBool load_gui_strings_data_from_file(const char *fname, unsigned short 
   }
 
   size_t utf8_size = convert_codepage_to_utf8_buffer(raw_data, (size_t)loaded_size, gui_strings_data, out_buf_size, install_info.lang_id);
-  free(raw_data);
+  KfxFree(raw_data);
   if (utf8_size == 0)
   {
-    free(gui_strings_data);
+    KfxFree(gui_strings_data);
     if ((flags & CnfLd_IgnoreErrors) == 0)
     {
       ERRORLOG("GUI Strings file couldn't be converted to UTF-8");
@@ -276,10 +276,10 @@ TbBool load_campaign_strings_data_from_file(const char *fname, unsigned short fl
   }
 
   size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-  char *strings_data = (char *)calloc(out_buf_size, 1);
+  char *strings_data = (char *)KfxCalloc(out_buf_size, 1);
   if (strings_data == NULL)
   {
-    free(raw_data);
+    KfxFree(raw_data);
     if ((flags & CnfLd_IgnoreErrors) == 0)
     {
       ERRORLOG("Can't allocate memory for UTF-8 Campaign Strings data");
@@ -288,10 +288,10 @@ TbBool load_campaign_strings_data_from_file(const char *fname, unsigned short fl
   }
 
   size_t utf8_size = convert_codepage_to_utf8_buffer(raw_data, (size_t)loaded_size, strings_data, out_buf_size, lang_id);
-  free(raw_data);
+  KfxFree(raw_data);
   if (utf8_size == 0)
   {
-    free(strings_data);
+    KfxFree(strings_data);
     if ((flags & CnfLd_IgnoreErrors) == 0)
     {
       ERRORLOG("Campaign Strings file couldn't be converted to UTF-8");

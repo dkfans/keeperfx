@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "observer.h"
 #include "kfx/renderer/RendererManager.h"
 #include "frontmenu_ingame_map.h"
@@ -704,10 +705,10 @@ static void setup_map_shape(long units_per_px)
     if (MapDiagonalLength != 2*(PANEL_MAP_RADIUS*units_per_px/16))
     {
         MapDiagonalLength = 2*(PANEL_MAP_RADIUS*units_per_px/16);
-        free(MapShapeStart);
-        MapShapeStart = (int32_t *)calloc(MapDiagonalLength, sizeof(int32_t));
-        free(MapShapeEnd);
-        MapShapeEnd = (int32_t *)calloc(MapDiagonalLength, sizeof(int32_t));
+        KfxFree(MapShapeStart);
+        MapShapeStart = (int32_t *)KfxCalloc(MapDiagonalLength, sizeof(int32_t));
+        KfxFree(MapShapeEnd);
+        MapShapeEnd = (int32_t *)KfxCalloc(MapDiagonalLength, sizeof(int32_t));
     }
     if ((MapShapeStart == NULL) || (MapShapeEnd == NULL)) {
         MapDiagonalLength = 0;

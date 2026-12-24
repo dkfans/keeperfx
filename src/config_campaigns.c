@@ -720,7 +720,7 @@ short parse_campaign_common_blocks(struct GameCampaign *campgn,char *buf,long le
           }
           break;
       case 24: // DESCRIPTION_GEO
-          campgn->level_description_geo = malloc(sizeof(struct LevelDescriptionGeo));
+          campgn->level_description_geo = KfxAlloc(sizeof(struct LevelDescriptionGeo));
           if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
           {
             k = atoi(word_buf);
@@ -1101,7 +1101,7 @@ short parse_campaign_map_block(long lvnum, unsigned long lvoptions, char *buf, l
             get_conf_parameter_whole(buf,&pos,len,lvinfo->intro_desc_id,LINEMSG_SIZE);
             break;
         case 16: // DESCRIPTION_GEO
-            lvinfo->level_description_geo = malloc(sizeof(struct LevelDescriptionGeo));
+            lvinfo->level_description_geo = KfxAlloc(sizeof(struct LevelDescriptionGeo));
             if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
             {
                 k = atoi(word_buf);

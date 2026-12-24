@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "game_merge.h"
 
 #include "globals.h"
@@ -42,12 +43,12 @@ TbBool set_custom_intralevel_data(const void *data, uint32_t len)
     char *copy = NULL;
     if (len > 0)
     {
-        copy = (char *)malloc(len);
+        copy = (char *)KfxAlloc(len);
         if (copy == NULL)
             return false;
         memcpy(copy, data, len);
     }
-    free(custom_intralevel_data);
+    KfxFree(custom_intralevel_data);
     custom_intralevel_data = copy;
     custom_intralevel_data_len = len;
     return true;

@@ -18,6 +18,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "globals.h"
 #include "bflib_filelst.h"
 #include "bflib_basics.h"
@@ -53,7 +54,7 @@ short LbDataFree(struct TbLoadFiles *load_file)
 //#ifdef __DEBUG
         LbJustLog("LbDataFree: freeing \"%s\"...",load_file->FName);
 //#endif
-        free(*data);
+        KfxFree(*data);
         (*data) = NULL;
 //#ifdef __DEBUG
         LbJustLog("done\n");
@@ -99,7 +100,7 @@ int LbDataLoad(struct TbLoadFiles *load_file, LoadFilesGetSizeFunc get_size_fn, 
 #ifdef __DEBUG
       LbJustLog("LbDataLoad: * in fname \"%s\"\n",fname);
 #endif
-    *(load_file->Start) = calloc(load_file->SLength, 1);
+    *(load_file->Start) = KfxCalloc(load_file->SLength, 1);
     if ( (*(load_file->Start)) == NULL )
         return -100;
   } else
@@ -113,7 +114,7 @@ int LbDataLoad(struct TbLoadFiles *load_file, LoadFilesGetSizeFunc get_size_fn, 
         return -101;
     if (!is_static)
     {
-        *(load_file->Start) = calloc(load_file->SLength + 512, 1);
+        *(load_file->Start) = KfxCalloc(load_file->SLength + 512, 1);
     }
     if ((*(load_file->Start)) == NULL)
         return -100;

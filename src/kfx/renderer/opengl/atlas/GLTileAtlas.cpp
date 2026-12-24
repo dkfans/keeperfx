@@ -6,6 +6,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/opengl/atlas/GLTileAtlas.h"
 #include "kfx/renderer/opengl/core/GLResourceMapper.h"
 
@@ -34,7 +35,7 @@ bool GLTileAtlas::Init()
 
     if (!m_r8_scratch)
     {
-        m_r8_scratch = (uint8_t*)malloc((size_t)k_atlas_w * k_atlas_h);
+        m_r8_scratch = (uint8_t*)KfxAlloc((size_t)k_atlas_w * k_atlas_h);
         if (!m_r8_scratch)
         {
             ERRORLOG("GLTileAtlas::Init — failed to allocate R8 scratch buffer");
@@ -143,7 +144,7 @@ void GLTileAtlas::Free()
 {
     if (m_r8_scratch)
     {
-        free(m_r8_scratch);
+        KfxFree(m_r8_scratch);
         m_r8_scratch = nullptr;
     }
     ResetSets();

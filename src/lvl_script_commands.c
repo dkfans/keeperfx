@@ -12,6 +12,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include <inttypes.h>
 #include <math.h>
 #include <string.h>
@@ -5594,7 +5595,7 @@ static void set_player_colour_process(struct ScriptContext *context)
 
 static void set_game_rule_check(const struct ScriptLine* scline)
 {
-    char* rulevalue_str = malloc(MAX_TEXT_LENGTH);
+    char* rulevalue_str = KfxAlloc(MAX_TEXT_LENGTH);
     if (rulevalue_str == NULL)
         return;
     snprintf(rulevalue_str, MAX_TEXT_LENGTH, "%s", scline->tp[1]);
@@ -5611,7 +5612,7 @@ static void set_game_rule_check(const struct ScriptLine* scline)
             if (!parameter_is_number(scline->tp[2]))
             {
                 SCRPTERRLOG("Invalid player: %s", scline->tp[1]);
-                free(rulevalue_str);
+                KfxFree(rulevalue_str);
                 return;
             }
             plyr_idx = ALL_PLAYERS;
@@ -5637,7 +5638,7 @@ static void set_game_rule_check(const struct ScriptLine* scline)
             break;
         }
     }
-    free(rulevalue_str);
+    KfxFree(rulevalue_str);
     if (ruledesc == -1)
     {
         SCRPTERRLOG("Unknown Game Rule '%s'.", rulename);

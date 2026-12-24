@@ -14,6 +14,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
@@ -37,7 +38,7 @@ static TbBool load_high_score_table(void)
     char* fname = prepare_file_path(FGrp_Save, campaign.hiscore_fname);
     if (campaign.hiscore_count <= 0)
     {
-        free(campaign.hiscore_table);
+        KfxFree(campaign.hiscore_table);
         campaign.hiscore_table = NULL;
         return true;
     }
@@ -54,10 +55,10 @@ static TbBool load_high_score_table(void)
         struct SaveError err;
         if ((SaveManager_ReadHighScores(fname, &table, &count, &err) != SVR_Ok) || (count != (uint32_t)campaign.hiscore_count))
         {
-            free(table);
+            KfxFree(table);
             return false;
         }
-        free(campaign.hiscore_table);
+        KfxFree(campaign.hiscore_table);
         campaign.hiscore_table = table;
         return true;
     }
@@ -65,15 +66,15 @@ static TbBool load_high_score_table(void)
     long arr_size = campaign.hiscore_count * sizeof(struct HighScore);
     if (LbFileLengthRnc(fname) != arr_size)
         return false;
-    struct HighScore* legacy = (struct HighScore *)calloc(campaign.hiscore_count, sizeof(struct HighScore));
+    struct HighScore* legacy = (struct HighScore *)KfxCalloc(campaign.hiscore_count, sizeof(struct HighScore));
     if (legacy == NULL)
         return false;
     if (LbFileLoadAt(fname, legacy) != arr_size)
     {
-        free(legacy);
+        KfxFree(legacy);
         return false;
     }
-    free(campaign.hiscore_table);
+    KfxFree(campaign.hiscore_table);
     campaign.hiscore_table = legacy;
     save_high_score_table();
     return true;
@@ -89,7 +90,7 @@ static TbBool create_empty_high_score_table(void)
   int nmap = 1 * VISIBLE_HIGH_SCORES_COUNT;
   long arr_size = campaign.hiscore_count * sizeof(struct HighScore);
   if (campaign.hiscore_table == NULL)
-    campaign.hiscore_table = (struct HighScore *)calloc(arr_size, 1);
+    campaign.hiscore_table = (struct HighScore *)KfxCalloc(arr_size, 1);
   if (campaign.hiscore_table == NULL)
     return false;
   for (i=0; i < VISIBLE_HIGH_SCORES_COUNT; i++)

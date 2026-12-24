@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "game_heap.h"
 
 #include "globals.h"
@@ -75,6 +76,6 @@ void reset_heap_manager(void)
 void *he_alloc(size_t size)
 {
     // We could need some wrapper
-    return malloc(size);
+    return KfxAlloc(size);
 }
 /******************************************************************************/

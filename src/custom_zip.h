@@ -22,6 +22,7 @@
 #define GIT_CUSTOM_ZIP_H
 
 #include "globals.h"
+#include "kfx_memory.h"
 #include <minizip/unzip.h>
 
 #ifdef __cplusplus
@@ -55,7 +56,7 @@ int fastUnzClearCache(void);
  *
  * @param lvnum       Level number whose mapNNNNN.zip should be searched.
  * @param entry_name  Path of the entry within the zip, e.g. "sound/boom.wav".
- * @param out_data    On success, set to a malloc'd buffer (caller must free()).
+ * @param out_data    On success, set to a malloc'd buffer (caller must KfxFree()).
  * @param out_size    On success, set to the entry's uncompressed size.
  * @return true if the zip exists and the entry was found and read successfully.
  */

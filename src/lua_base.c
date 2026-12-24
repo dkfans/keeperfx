@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -516,7 +517,7 @@ static int lua_ordered_pairs(lua_State *L)
         lua_pushvalue(L, -1);
         lua_rawseti(L, 2, ++count);
     }
-    // 3: sort records. Userdata rather than malloc: a Lua error below cannot leak it.
+    // 3: sort records. Userdata rather than KfxAlloc: a Lua error below cannot leak it.
     struct LuaSortKey *keys = (struct LuaSortKey *)lua_newuserdata(L, sizeof(struct LuaSortKey) * (count > 0 ? count : 1));
     for (int i = 0; i < count; i++) {
         lua_rawgeti(L, 2, i + 1);
@@ -685,7 +686,7 @@ static int process_lua_serialization(lua_State *L)
     if (buffer_size == 0) {
         buffer_size = 1;
     }
-    operation->output = malloc(buffer_size);
+    operation->output = KfxAlloc(buffer_size);
     if (operation->output == NULL) {
         return luaL_error(L, "Failed to allocate Lua serialized data buffer");
     }
@@ -707,7 +708,7 @@ char *lua_get_serialised_data(size_t *len)
     *len = 0;
     struct LuaSerialization operation = {"GetSerializedData", NULL, NULL, 0};
     if (!call_lua_serialization(&operation)) {
-        free(operation.output);
+        KfxFree(operation.output);
         return NULL;
     }
     *len = operation.length;

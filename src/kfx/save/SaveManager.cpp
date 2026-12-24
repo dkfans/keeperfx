@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "game_saves.h"
 
 #include "globals.h"
@@ -169,8 +170,8 @@ struct LoadedSave {
 static enum SaveCheckResult read_game_kfxs(const char *fname, struct LoadedSave *loaded_save)
 {
     struct SaveError err;
-    loaded_save->game.reset(static_cast<Game *>(malloc(sizeof(Game))));
-    loaded_save->ilvl.reset(static_cast<IntralevelData *>(malloc(sizeof(IntralevelData))));
+    loaded_save->game.reset(static_cast<Game *>(KfxAlloc(sizeof(Game))));
+    loaded_save->ilvl.reset(static_cast<IntralevelData *>(KfxAlloc(sizeof(IntralevelData))));
     if (!loaded_save->game || !loaded_save->ilvl)
     {
         SAVEWARN("out of memory reading \"%s\"", fname);
@@ -386,7 +387,7 @@ enum SaveResult SaveManager::ReadHighScores(const char *fname, HighScore **table
     *table = nullptr;
     if (!scores.empty())
     {
-        *table = static_cast<HighScore *>(malloc(scores.size() * sizeof(HighScore)));
+        *table = static_cast<HighScore *>(KfxAlloc(scores.size() * sizeof(HighScore)));
         if (*table == nullptr)
         {
             *count = 0;

@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -2357,10 +2358,10 @@ static int lua_set_custom_intralevel_data(lua_State *L)
         return 1;
     }
     uLongf zlen = compressBound(decompressed_len);
-    unsigned char *data = (unsigned char *)malloc(8 + zlen);
+    unsigned char *data = (unsigned char *)KfxAlloc(8 + zlen);
     if (data == NULL || compress2(data + 8, &zlen, (const Bytef *)raw, decompressed_len, Z_DEFAULT_COMPRESSION) != Z_OK)
     {
-        free(data);
+        KfxFree(data);
         WARNLOG("SetCustomCampaignData: can't compress %u bytes", (unsigned)decompressed_len);
         lua_pushboolean(L, false);
         return 1;
@@ -2371,13 +2372,13 @@ static int lua_set_custom_intralevel_data(lua_State *L)
     size_t visible_len = custom_data_visible_size(len, decompressed_len);
 if (visible_len > CUSTOM_INTRALEVEL_DATA_MAX_SIZE)
     {
-        free(data);
+        KfxFree(data);
         WARNLOG("SetCustomCampaignData: %u bytes is over the maximum of %u", (unsigned)visible_len, (unsigned)CUSTOM_INTRALEVEL_DATA_MAX_SIZE);
         lua_pushboolean(L, false);
         return 1;
     }
     TbBool ok = set_custom_intralevel_data(data, (uint32_t)len);
-    free(data);
+    KfxFree(data);
     if (!ok)
     {
         WARNLOG("SetCustomCampaignData: can't allocate %u bytes", (unsigned)len);
@@ -2414,18 +2415,18 @@ static size_t push_custom_intralevel_data(lua_State *L)
         lua_pushnil(L);
         return visible_len;
     }
-    char *raw = (char *)malloc(decompressed_len);
+    char *raw = (char *)KfxAlloc(decompressed_len);
     uLongf len = decompressed_len;
     if (raw == NULL || uncompress((Bytef *)raw, &len, data + 8, custom_intralevel_data_len - 8) != Z_OK || len != decompressed_len)
     {
-        free(raw);
+        KfxFree(raw);
         ERRORLOG("GetCustomCampaignData: the stored data is damaged");
         lua_pushnil(L);
         return visible_len;
     }
     lua_getglobal(L, "DeserializeCustomIntralevelData");
     lua_pushlstring(L, raw, decompressed_len);
-    free(raw);
+    KfxFree(raw);
     if (lua_pcall(L, 1, 1, 0) != 0)
     {
         ERRORLOG("GetCustomCampaignData: %s", lua_tostring(L, -1));

@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "lvl_filesdk1.h"
 
 #include "globals.h"
@@ -141,7 +142,7 @@ unsigned char *load_single_map_file_to_buffer(LevelNumber lvnum,const char *fext
           SYNCMSG("Optional file \"map%05u.%s\" doesn't exist or is too small.", lvnum, fext);
       return NULL;
   }
-  unsigned char* buf = calloc(fsize + 16, 1);
+  unsigned char* buf = KfxCalloc(fsize + 16, 1);
   if (buf == NULL)
   {
     if ((flags & LMFF_Optional) == 0)
@@ -157,7 +158,7 @@ unsigned char *load_single_map_file_to_buffer(LevelNumber lvnum,const char *fext
       WARNMSG("Reading map file \"map%05u.%s\" failed.",lvnum,fext);
     else
       SYNCMSG("Reading optional file \"map%05u.%s\" failed.",lvnum,fext);
-    free(buf);
+    KfxFree(buf);
     return NULL;
   }
   *ldsize = fsize;
@@ -308,7 +309,7 @@ short level_lif_file_parse(const char *fname, char *buf, long buflen)
  */
 TbBool find_and_load_lif_files(void)
 {
-    unsigned char* buf = calloc(MAX_LIF_SIZE, 1);
+    unsigned char* buf = KfxCalloc(MAX_LIF_SIZE, 1);
     if (buf == NULL)
     {
         ERRORLOG("Can't allocate memory for .LIF files parsing.");
@@ -335,7 +336,7 @@ TbBool find_and_load_lif_files(void)
     } while (LbFileFindNext(ff, &fe) >= 0);
     LbFileFindEnd(ff);
   }
-  free(buf);
+  KfxFree(buf);
   return result;
 }
 
@@ -633,7 +634,7 @@ TbBool level_lof_file_parse(const char *fname, char *buf, long len)
 TbBool find_and_load_lof_files(void)
 {
     SYNCDBG(16,"Starting");
-    unsigned char* buf = calloc(MAX_LIF_SIZE, 1);
+    unsigned char* buf = KfxCalloc(MAX_LIF_SIZE, 1);
     if (buf == NULL)
     {
       ERRORLOG("Can't allocate memory for .LOF files parsing.");
@@ -660,7 +661,7 @@ TbBool find_and_load_lof_files(void)
         } while (LbFileFindNext(ff, &fe) >= 0);
         LbFileFindEnd(ff);
     }
-    free(buf);
+    KfxFree(buf);
     return result;
 }
 
@@ -709,7 +710,7 @@ TbBool load_column_file(LevelNumber lv_num)
         set_column_floor_filled_subtiles(colmn, n);
         i += sizeof(struct Column);
     }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -733,7 +734,7 @@ TbBool load_map_data_file(LevelNumber lv_num)
 			i += 2;
         }
     }
-    free(buf);
+    KfxFree(buf);
     // Clear some bits and do some other setup
     for (y=0; y < (game.map_subtiles_y+1); y++)
     {
@@ -790,7 +791,7 @@ static TbBool load_thing_file(LevelNumber lv_num)
         thing_create_thing(&itng);
         i += sizeof(struct LegacyInitThing);
     }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -810,7 +811,7 @@ static int load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *m
     if (toml_parse((char*)buf, err, sizeof(err), root_ptr))
     {
         WARNMSG("Unable to load %s file\n %s", msg_name, err);
-        free(buf);
+        KfxFree(buf);
         return -1;
     }
     VALUE *common_section = value_dict_get(root_ptr, "common");
@@ -818,7 +819,7 @@ static int load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *m
     {
         WARNMSG("No [common] in %s for level %d", msg_name, lv_num);
         value_fini(root_ptr);
-        free(buf);
+        KfxFree(buf);
         return -1;
     }
     int32_t total;
@@ -838,7 +839,7 @@ static int load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *m
     {
         WARNMSG("Bad amount of secions in %s file", msg_name);
         value_fini(root_ptr);
-        free(buf);
+        KfxFree(buf);
         return -1;
     }
     if (total >= max_count)
@@ -871,7 +872,7 @@ static int load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *m
         }
     }
     value_fini(root_ptr);
-    free(buf);
+    KfxFree(buf);
     return status;
 }
 
@@ -915,7 +916,7 @@ TbBool load_action_point_file(LevelNumber lv_num)
           ERRORLOG("Cannot allocate action point %ld during APT load", k);
     i += sizeof(struct LegacyInitActionPoint);
   }
-  free(buf);
+  KfxFree(buf);
   return true;
 }
 
@@ -1077,7 +1078,7 @@ long load_map_wibble_file(unsigned long lv_num)
         set_mapblk_wibble_value(mapblk, k);
         i++;
       }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -1104,7 +1105,7 @@ short load_map_ownership_file(LevelNumber lv_num)
             set_slab_owner(subtile_slab(x),subtile_slab(y),PLAYER_NEUTRAL);
         i++;
       }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -1182,7 +1183,7 @@ TbBool load_map_wlb_file(unsigned long lv_num)
         }
         i++;
       }
-    free(buf);
+    KfxFree(buf);
     if (nfixes > 0)
     {
       ERRORLOG("WLB file is muddled - Fixed values for %lu tiles",nfixes);
@@ -1229,7 +1230,7 @@ short load_map_slab_file(unsigned long lv_num)
             i += 2;
         }
     }
-    free(buf);
+    KfxFree(buf);
     initialise_map_collides();
     initialise_map_health();
     initialise_extra_slab_info(lv_num);
@@ -1253,7 +1254,7 @@ short load_map_flag_file(unsigned long lv_num)
             i += 2;
         }
     }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -1305,7 +1306,7 @@ static TbBool load_static_light_file(unsigned long lv_num)
         }
         i += sizeof(struct LegacyInitLight);
     }
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -1331,7 +1332,7 @@ short load_and_setup_map_info(unsigned long lv_num)
         return false;
     }
     game.texture_id = buf[0];
-    free(buf);
+    KfxFree(buf);
     return true;
 }
 
@@ -1386,7 +1387,7 @@ void load_map_string_data(struct GameCampaign *campgn, LevelNumber lvnum, short 
         return;
     }
     size_t size = filelen + 256;
-    char* raw_data = calloc(size, sizeof(char));
+    char* raw_data = KfxCalloc(size, sizeof(char));
     if (raw_data == NULL)
     {
         ERRORLOG("Can't allocate memory for Map Strings data");
@@ -1396,30 +1397,30 @@ void load_map_string_data(struct GameCampaign *campgn, LevelNumber lvnum, short 
     if (loaded_size < 16)
     {
         ERRORLOG("Map Strings file couldn't be loaded or is too small");
-        free(raw_data);
+        KfxFree(raw_data);
         return;
     }
 
     size_t out_buf_size = (size_t)loaded_size * 4 + 1;
-    level_strings_data = (char *)calloc(out_buf_size, 1);
+    level_strings_data = (char *)KfxCalloc(out_buf_size, 1);
     if (level_strings_data == NULL)
     {
-        free(raw_data);
+        KfxFree(raw_data);
         ERRORLOG("Can't allocate memory for UTF-8 GUI Strings data \"%s\"",fname);
         return;
 
     }
 
     size_t utf8_size = convert_codepage_to_utf8_buffer(raw_data, (size_t)loaded_size, level_strings_data, out_buf_size, lang_id);
-    free(raw_data);
+    KfxFree(raw_data);
     if (utf8_size == 0)
     {
-        free(level_strings_data);
+        KfxFree(level_strings_data);
         ERRORLOG("GUI Strings file couldn't be converted to UTF-8 \"%s\"",fname);
         return;
     }
 
-    level_strings_data = realloc(level_strings_data, utf8_size + 1);
+    level_strings_data = KfxRealloc(level_strings_data, utf8_size + 1);
 
     unsigned long loaded_strings_count = count_strings(level_strings_data, utf8_size);
     char* strings_data_end = level_strings_data + utf8_size;
@@ -1517,7 +1518,7 @@ void free_level_strings_data()
   // Resetting all values to empty strings
   reset_strings(level_strings, STRINGS_MAX);
   // Freeing memory
-  free(level_strings_data);
+  KfxFree(level_strings_data);
   level_strings_data = NULL;
 }
 /******************************************************************************/

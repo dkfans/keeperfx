@@ -4,6 +4,7 @@
 #define KFX_TILESETS_TILESETLOADER_H
 
 #include <stdint.h>
+#include "kfx_memory.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,7 +23,7 @@ struct TileSetJob {
     char path_b[TILE_SET_PATH_SIZE];
 };
 
-/** A loaded set. The receiver owns buffer and releases it with free(). */
+/** A loaded set. The receiver owns buffer and releases it with KfxFree(). */
 struct TileSetResult {
     int32_t set;
     uint32_t level_serial;

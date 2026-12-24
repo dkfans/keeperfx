@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "replay_rewind.h"
 
 #include <zlib.h>
@@ -217,11 +218,11 @@ static TbBool init_buffers(void)
     }
     if (!kernel_tracking || (snapshot_size == 0)) return false;
 
-    snapshot = (unsigned char *)calloc(1, snapshot_size);
-    fragment_stage = (unsigned char *)calloc(1, snapshot_size - snapshot_fragments_start);
-    chunk_dirty = (unsigned char *)calloc(1, max(kernel_memtracker_get_chunk_count(), 1));
+    snapshot = (unsigned char *)KfxCalloc(1, snapshot_size);
+    fragment_stage = (unsigned char *)KfxCalloc(1, snapshot_size - snapshot_fragments_start);
+    chunk_dirty = (unsigned char *)KfxCalloc(1, max(kernel_memtracker_get_chunk_count(), 1));
     ring_cap = (size_t)replay_rewind_buffer_kb * 1024;
-    ring = (unsigned char *)malloc(ring_cap);
+    ring = (unsigned char *)KfxAlloc(ring_cap);
     if ((snapshot == NULL) || (fragment_stage == NULL) || (chunk_dirty == NULL) || (ring == NULL))
     {
         ERRORLOG("Cannot allocate replay rewind buffers");
@@ -415,7 +416,7 @@ static TbBool stage_reserve(size_t need)
     size_t cap = (stage_cap > 0) ? stage_cap : 65536;
     while (cap < need)
         cap *= 2;
-    unsigned char *grown = (unsigned char *)realloc(stage, cap);
+    unsigned char *grown = (unsigned char *)KfxRealloc(stage, cap);
     if (grown == NULL)
         return false;
     stage = grown;
@@ -453,7 +454,7 @@ static TbBool capture_lua(struct RewindKeyframe *kf)
             kf->lua_raw_len = len;
         }
     }
-    free(data);
+    KfxFree(data);
     return ok;
 }
 
@@ -654,8 +655,8 @@ void replay_rewind_deinit(void)
     rewind_disabled = false;
     newest = NULL;
     keyframes_count = 0;
-    free(ring);
-    free(stage);
+    KfxFree(ring);
+    KfxFree(stage);
     ring = NULL;
     stage = NULL;
     ring_cap = 0;
@@ -664,9 +665,9 @@ void replay_rewind_deinit(void)
     ring_wrap = SIZE_MAX;
     stage_cap = 0;
     snapshot_kf = NULL;
-    free(snapshot);
-    free(fragment_stage);
-    free(chunk_dirty);
+    KfxFree(snapshot);
+    KfxFree(fragment_stage);
+    KfxFree(chunk_dirty);
     snapshot = NULL;
     fragment_stage = NULL;
     chunk_dirty = NULL;

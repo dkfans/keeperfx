@@ -16,6 +16,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "net_spectator.h"
 #include "replay.h"
 #include "packets.h"
@@ -123,7 +124,7 @@ static TbBool packet_file_compressed(void)
 static void release_turn_buffer(void)
 {
     if (packet_turn_buf != packet_turn_small)
-        free(packet_turn_buf);
+        KfxFree(packet_turn_buf);
     packet_turn_buf = packet_turn_small;
     packet_turn_cap = PACKET_TURN_MAX_SIZE;
     packet_turn_len = 0;
@@ -204,12 +205,12 @@ static TbBool reserve_turn_buffer(size_t needed)
     if (needed <= packet_turn_cap)
         return true;
     size_t ncap = max(needed, packet_turn_cap * 2);
-    unsigned char *nbuf = malloc(ncap);
+    unsigned char *nbuf = KfxAlloc(ncap);
     if (nbuf == NULL)
         return false;
     memcpy(nbuf, packet_turn_buf, packet_turn_len);
     if (packet_turn_buf != packet_turn_small)
-        free(packet_turn_buf);
+        KfxFree(packet_turn_buf);
     packet_turn_buf = nbuf;
     packet_turn_cap = ncap;
     return true;
@@ -269,13 +270,13 @@ static TbBool encode_packet_bits(const unsigned char *buf, size_t len)
     const TbBool on_heap = (len > PACKET_TURN_MAX_SIZE);
     if (on_heap)
     {
-        zeros = malloc((len + 1) * sizeof(uint32_t));
-        cost = malloc((len + 1) * sizeof(uint32_t));
-        code = malloc(len + 1);
-        arg = malloc(len + 1);
+        zeros = KfxAlloc((len + 1) * sizeof(uint32_t));
+        cost = KfxAlloc((len + 1) * sizeof(uint32_t));
+        code = KfxAlloc(len + 1);
+        arg = KfxAlloc(len + 1);
         if ((zeros == NULL) || (cost == NULL) || (code == NULL) || (arg == NULL))
         {
-            free(zeros); free(cost); free(code); free(arg);
+            KfxFree(zeros); KfxFree(cost); KfxFree(code); KfxFree(arg);
             return false;
         }
     }
@@ -335,7 +336,7 @@ static TbBool encode_packet_bits(const unsigned char *buf, size_t len)
     }
     if (on_heap)
     {
-        free(zeros); free(cost); free(code); free(arg);
+        KfxFree(zeros); KfxFree(cost); KfxFree(code); KfxFree(arg);
     }
     return true;
 }
@@ -500,7 +501,7 @@ TbBool replay_restore_reader_pos(const struct ReplayReaderPos *pos)
 {
     memcpy(packet_codec_prev, pos->codec_prev, sizeof(packet_codec_prev));
     replay.pckt_gameturn = pos->pckt_gameturn;
-    free(pending_resync);
+    KfxFree(pending_resync);
     pending_resync = NULL;
     pending_resync_len = 0;
     replay_checksum_pending = false;
@@ -627,7 +628,7 @@ static TbBool finish_turn_write(void)
         return true;
     unsigned char out_small[PACKET_TURN_MAX_SIZE * 3 / 2 + 2];
     const size_t out_cap = packet_turn_len * 3 / 2 + 2;
-    packet_bits_out = (out_cap <= sizeof(out_small)) ? out_small : malloc(out_cap);
+    packet_bits_out = (out_cap <= sizeof(out_small)) ? out_small : KfxAlloc(out_cap);
     if (packet_bits_out == NULL)
     {
         release_turn_buffer();
@@ -645,7 +646,7 @@ static TbBool finish_turn_write(void)
     if (ok && (LbFileWrite(replay.fp, packet_bits_out, packet_bits_out_len) != (long)packet_bits_out_len))
         ok = false;
     if (packet_bits_out != out_small)
-        free(packet_bits_out);
+        KfxFree(packet_bits_out);
     packet_bits_out = NULL;
     return ok;
 }
@@ -821,19 +822,19 @@ static TbBool read_long_turn_records(TbBool apply)
         } else
         if (apply && (kind == LTK_Resync))
         {
-            char *message = (char *)malloc(len > 0 ? len : 1);
+            char *message = (char *)KfxAlloc(len > 0 ? len : 1);
             if (message == NULL)
                 return false;
             if (!read_packet_bytes(message, len))
             {
-                free(message);
+                KfxFree(message);
                 return false;
             }
             used += len;
             if (pending_resync != NULL)
             {
                 WARNLOG("Replay turn has more than one resync; using the last");
-                free(pending_resync);
+                KfxFree(pending_resync);
             }
             pending_resync = message;
             pending_resync_len = len;
@@ -1279,7 +1280,7 @@ void replay_apply_pending_resync(void)
     if (pending_resync == NULL)
         return;
     const TbBool applied = apply_recorded_resync(pending_resync, pending_resync_len);
-    free(pending_resync);
+    KfxFree(pending_resync);
     pending_resync = NULL;
     pending_resync_len = 0;
     if (!applied)
@@ -1364,7 +1365,7 @@ void close_packet_file(void)
     }
     free_packet_load_decoder();
     replay_rewind_deinit();
-    free(pending_resync);
+    KfxFree(pending_resync);
     pending_resync = NULL;
     pending_resync_len = 0;
     replay_checksum_pending = false;
@@ -1415,12 +1416,12 @@ static void evict_old_replays(int type, uint32_t keep)
             if (count == cap)
             {
                 cap = cap ? cap * 2 : 16;
-                char **grown = realloc(names, cap * sizeof(char *));
+                char **grown = KfxRealloc(names, cap * sizeof(char *));
                 if (grown == NULL)
                     break;
                 names = grown;
             }
-            names[count] = strdup(fe.Filename);
+            names[count] = KfxStrDup(fe.Filename);
             if (names[count] != NULL)
                 count++;
         } while (LbFileFindNext(ff, &fe) >= 0);
@@ -1437,8 +1438,8 @@ static void evict_old_replays(int type, uint32_t keep)
             LbFileDelete(fname);
     }
     for (size_t i = 0; i < count; i++)
-        free(names[i]);
-    free(names);
+        KfxFree(names[i]);
+    KfxFree(names);
 }
 
 static void append_git_sha(char *buf, size_t buflen)

@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "gui_soundmsgs.h"
 #include "config_sounds.h"
 #include "config_settings.h"
@@ -187,7 +188,7 @@ static std::string extract_zip_speech_to_temp(LevelNumber lvnum, const char* ent
 	std::error_code ec;
 	std::filesystem::path temp_dir = std::filesystem::temp_directory_path(ec);
 	if (ec) {
-		free(data);
+		KfxFree(data);
 		return "";
 	}
 	char subdir[64];
@@ -204,11 +205,11 @@ static std::string extract_zip_speech_to_temp(LevelNumber lvnum, const char* ent
 	if (!already_extracted) {
 		std::ofstream out(temp_file, std::ios::binary | std::ios::trunc);
 		if (!out || !out.write(reinterpret_cast<const char*>(data), (std::streamsize)size)) {
-			free(data);
+			KfxFree(data);
 			return "";
 		}
 	}
-	free(data);
+	KfxFree(data);
 	return temp_file.string();
 }
 

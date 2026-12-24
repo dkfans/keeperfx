@@ -16,6 +16,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "bflib_text.h"
 
 #if defined(_WIN32) || defined(__CYGWIN__)
@@ -158,18 +159,18 @@ size_t convert_codepage_to_utf8_buffer(const char *src, size_t src_size, char *d
     if (wlen <= 0)
         return 0;
 
-    WCHAR *wbuf = (WCHAR *)malloc((size_t)wlen * sizeof(WCHAR));
+    WCHAR *wbuf = (WCHAR *)KfxAlloc((size_t)wlen * sizeof(WCHAR));
     if (wbuf == NULL)
         return 0;
 
     if (MultiByteToWideChar(codepage, 0, src, (int)src_size, wbuf, wlen) == 0)
     {
-        free(wbuf);
+        KfxFree(wbuf);
         return 0;
     }
 
     int utf8_len = WideCharToMultiByte(CP_UTF8, 0, wbuf, wlen, dst, (int)dst_size, NULL, NULL);
-    free(wbuf);
+    KfxFree(wbuf);
     if (utf8_len <= 0)
     {
         if (dst_size > 0)

@@ -4,6 +4,7 @@
  */
 /******************************************************************************/
 #include "save_codec.h"
+#include "kfx_memory.h"
 #include "save_bytes.h"
 
 #include <array>
@@ -43,7 +44,7 @@ enum SaveResult save_fail(struct SaveError *err, enum SaveResult result, const c
 
 void save_buf_free(struct SaveBuffer *buffer)
 {
-    free(buffer->data);
+    KfxFree(buffer->data);
     buffer->data = nullptr;
     buffer->len = buffer->cap = 0;
 }
@@ -59,7 +60,7 @@ int save_buf_append(struct SaveBuffer *buffer, const void *data, uint32_t len)
             cap *= 2;
         if (cap > UINT32_MAX)
             cap = UINT32_MAX;
-        auto *grown = static_cast<uint8_t *>(realloc(buffer->data, static_cast<size_t>(cap)));
+        auto *grown = static_cast<uint8_t *>(KfxRealloc(buffer->data, static_cast<size_t>(cap)));
         if (grown == nullptr)
             return -1;
         buffer->data = grown;
@@ -220,7 +221,7 @@ enum SaveResult save_reader_next(struct SaveReader *reader, struct SaveChunk *ch
 enum SaveResult save_chunk_unpack(const struct SaveChunk *chunk, uint8_t **out, uint32_t *out_len, struct SaveError *err)
 {
     char fcc[5];
-    auto *raw = static_cast<uint8_t *>(malloc(chunk->raw_len ? chunk->raw_len : 1));
+    auto *raw = static_cast<uint8_t *>(KfxAlloc(chunk->raw_len ? chunk->raw_len : 1));
     if (raw == nullptr)
         return save_fail(err, SVR_NoMemory, "out of memory reading chunk %s", fourcc_str(chunk->id, fcc));
     if (chunk->flags & SCF_Zlib)
@@ -228,7 +229,7 @@ enum SaveResult save_chunk_unpack(const struct SaveChunk *chunk, uint8_t **out, 
         uLongf dlen = chunk->raw_len;
         if ((uncompress(raw, &dlen, chunk->body, chunk->stored_len) != Z_OK) || (dlen != chunk->raw_len))
         {
-            free(raw);
+            KfxFree(raw);
             return save_fail(err, SVR_Damaged, "chunk %s can't be decompressed", fourcc_str(chunk->id, fcc));
         }
     } else
@@ -237,7 +238,7 @@ enum SaveResult save_chunk_unpack(const struct SaveChunk *chunk, uint8_t **out, 
     }
     if (static_cast<uint32_t>(crc32(0, raw, chunk->raw_len)) != chunk->crc32)
     {
-        free(raw);
+        KfxFree(raw);
         return save_fail(err, SVR_Damaged, "chunk %s failed its checksum", fourcc_str(chunk->id, fcc));
     }
     *out = raw;

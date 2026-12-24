@@ -7,6 +7,7 @@
 #define KFX_SAVEMANAGER_INTERNAL_H
 
 #include <cstddef>
+#include "kfx_memory.h"
 #include <cstdint>
 #include <cstdlib>
 #include <type_traits>
@@ -84,7 +85,7 @@ enum SaveResult ReadRecords(IFileSystem &filesystem, const char *fname, std::vec
         &records, &count, err);
     if (result == SVR_Ok && count > 0)
         out.assign(static_cast<const T *>(records), static_cast<const T *>(records) + count);
-    free(records);
+    KfxFree(records);
     return result;
 }
 

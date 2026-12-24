@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN 1
@@ -1584,7 +1585,7 @@ void api_process_multipart_json(const char *buffer, int buf_size)
                 // Extract the JSON object from buffer[start] to buffer[i+1]
                 int json_length = i - start + 1;
                 //char json_string[json_length + 1]; // +1 for null terminator
-                char* json_string = (char*)malloc((json_length + 1) * sizeof(char));
+                char* json_string = (char*)KfxAlloc((json_length + 1) * sizeof(char));
                 if (!json_string) return;
                 strncpy(json_string, buffer + start, json_length);
                 json_string[json_length] = '\0';
@@ -1592,7 +1593,7 @@ void api_process_multipart_json(const char *buffer, int buf_size)
                 // Process the extracted JSON object
                 JUSTLOG("Received message from client: %s", json_string);
                 api_process_buffer(json_string, json_length);
-                free(json_string);
+                KfxFree(json_string);
                 // Reset start to look for the next JSON object
                 start = -1;
             }

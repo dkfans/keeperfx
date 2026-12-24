@@ -6,6 +6,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/renderer/TileAtlasPacker.h"
 
 #include "engine_textures.h"   // block_ptrs[], TEXTURE_BLOCKS_COUNT, TEXTURE_*
@@ -35,7 +36,7 @@ bool TileAtlasPacker::InitPacker()
         return true; // already allocated
 
     const size_t sz = (size_t)k_atlas_w * k_atlas_h * 4;
-    m_rgba_scratch = (uint8_t*)malloc(sz);
+    m_rgba_scratch = (uint8_t*)KfxAlloc(sz);
     if (!m_rgba_scratch)
     {
         ERRORLOG("TileAtlasPacker: failed to allocate scratch buffer (%u bytes)", (unsigned)sz);
@@ -48,7 +49,7 @@ void TileAtlasPacker::FreePacker()
 {
     if (m_rgba_scratch)
     {
-        free(m_rgba_scratch);
+        KfxFree(m_rgba_scratch);
         m_rgba_scratch = nullptr;
     }
 }

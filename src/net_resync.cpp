@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "net_resync.h"
 #include "bflib_datetm.h"
 #include "bflib_enet.h"
@@ -176,7 +177,7 @@ char *encode_resync_message(const void * buffer, size_t total_length, size_t *me
         return NULL;
     }
 
-    char * message_buffer = (char *) malloc(sizeof(ResyncHeader) + compressed_size);
+    char * message_buffer = (char *) KfxAlloc(sizeof(ResyncHeader) + compressed_size);
     if (message_buffer == NULL) {
         ERRORLOG("Failed to allocate message buffer");
         return NULL;
@@ -185,7 +186,7 @@ char *encode_resync_message(const void * buffer, size_t total_length, size_t *me
     int compress_result = compress2((Bytef *)(message_buffer + sizeof(ResyncHeader)), &compressed_size, (const Bytef *)buffer, total_length, Z_BEST_SPEED);
     if (compress_result != Z_OK) {
         ERRORLOG("Compression failed: zlib error %d", compress_result);
-        free(message_buffer);
+        KfxFree(message_buffer);
         return NULL;
     }
 
@@ -224,7 +225,7 @@ static TbBool send_resync_data(const void * buffer, size_t total_length)
         return false;
     }
     send_resync_message(message_buffer, message_size);
-    free(message_buffer);
+    KfxFree(message_buffer);
     return true;
 }
 
@@ -257,7 +258,7 @@ static TbBool decode_resync_message(const char * message_buffer, size_t message_
     if (output_size == 0) {
         output_size = 1;
     }
-    char * output_buffer = (char *) malloc(output_size);
+    char * output_buffer = (char *) KfxAlloc(output_size);
     if (output_buffer == NULL) {
         ERRORLOG("Failed to allocate resync destination buffer");
         return false;
@@ -269,7 +270,7 @@ static TbBool decode_resync_message(const char * message_buffer, size_t message_
     if (uncompress_result != Z_OK || dest_len != header.original_length) {
         ERRORLOG("Decompression failed: zlib error %d, expected %u bytes, got %u bytes",
             uncompress_result, header.original_length, (uint32_t)dest_len);
-        free(output_buffer);
+        KfxFree(output_buffer);
         return false;
     }
 
@@ -277,7 +278,7 @@ static TbBool decode_resync_message(const char * message_buffer, size_t message_
     verify_crc = crc32(verify_crc, (const Bytef *)output_buffer, header.original_length);
     if ((uint32_t)verify_crc != header.data_checksum) {
         ERRORLOG("Resync data checksum mismatch");
-        free(output_buffer);
+        KfxFree(output_buffer);
         return false;
     }
 
@@ -315,7 +316,7 @@ static TbBool receive_resync_message(char **message_out, size_t *message_size_ou
             return false;
         }
         size_t expected_size = received_size;
-        char *message_buffer = (char *)malloc(received_size);
+        char *message_buffer = (char *)KfxAlloc(received_size);
         if (message_buffer == NULL) {
             ERRORLOG("Failed to allocate message buffer");
             return false;
@@ -323,7 +324,7 @@ static TbBool receive_resync_message(char **message_out, size_t *message_size_ou
 
         received_size = netstate.sp->readmsg(SERVER_ID, message_buffer, received_size);
         if (received_size != expected_size) {
-            free(message_buffer);
+            KfxFree(message_buffer);
             return false;
         }
         if (received_size > 0 && received_size <= sizeof(netstate.msg_buffer) && message_buffer[0] == NETMSG_USERUPDATE) {
@@ -333,7 +334,7 @@ static TbBool receive_resync_message(char **message_out, size_t *message_size_ou
                 netstate.msg_buffer[received_size] = '\0';
             }
             process_user_update_message(SERVER_ID, netstate.msg_buffer + 1, netstate.msg_buffer + received_size);
-            free(message_buffer);
+            KfxFree(message_buffer);
             continue;
         }
         if (received_size < sizeof(ResyncHeader)) {
@@ -342,12 +343,12 @@ static TbBool receive_resync_message(char **message_out, size_t *message_size_ou
             } else {
                 ERRORLOG("Ignoring message too small for resync data: %u bytes", (uint32_t)received_size);
             }
-            free(message_buffer);
+            KfxFree(message_buffer);
             continue;
         }
         if (message_buffer[0] != NETMSG_RESYNC_DATA) {
             MULTIPLAYER_LOG("Received wrong message type: %d", message_buffer[0]);
-            free(message_buffer);
+            KfxFree(message_buffer);
             continue;
         }
         MULTIPLAYER_LOG("Client: Received resync message, %u bytes", (uint32_t)received_size);
@@ -370,7 +371,7 @@ static TbBool receive_resync_data(char ** data_buffer, size_t * data_length)
         return false;
     }
     TbBool result = decode_resync_message(message_buffer, message_size, *data_length, data_buffer, data_length);
-    free(message_buffer);
+    KfxFree(message_buffer);
     if (result) {
         NETLOG("Client: Resync data received successfully");
     }
@@ -393,7 +394,7 @@ TbBool LbNetwork_Resync(void * data_buffer, size_t buffer_length)
         if (result) {
             memcpy(data_buffer, received_data, buffer_length);
         }
-        free(received_data);
+        KfxFree(received_data);
     }
 
     if (!result) {
@@ -486,16 +487,16 @@ char *build_resync_game_data(size_t *full_resync_len)
     for (int i = 0; i < RSec_COUNT; i++) {
         if (section_len[i] > UINT32_MAX - sizeof(uint32_t) - total_len) {
             ERRORLOG("Full resync data too large");
-            free(lua_data);
+            KfxFree(lua_data);
             return NULL;
         }
         total_len += sizeof(uint32_t) + section_len[i];
     }
 
-    char * full_resync_data = (char *) malloc(total_len);
+    char * full_resync_data = (char *) KfxAlloc(total_len);
     if (full_resync_data == NULL) {
         ERRORLOG("Failed to allocate full resync buffer");
-        free(lua_data);
+        KfxFree(lua_data);
         return NULL;
     }
     char *pos = full_resync_data;
@@ -509,7 +510,7 @@ char *build_resync_game_data(size_t *full_resync_len)
         pos += len32;
     }
     transfer_navigation_state(pos, NavigationState_Store);
-    free(lua_data);
+    KfxFree(lua_data);
     *full_resync_len = total_len;
     return full_resync_data;
 }
@@ -581,7 +582,7 @@ static TbBool apply_resync_game_message(const char * message_buffer, size_t mess
         return false;
     }
     TbBool result = apply_resync_game_data(full_resync_data, full_resync_len);
-    free(full_resync_data);
+    KfxFree(full_resync_data);
     if (result) {
         ResyncHeader header;
         memcpy(&header, message_buffer, sizeof(header));
@@ -599,7 +600,7 @@ static char *create_resync_game_message(size_t *message_size)
         return NULL;
     }
     char *message_buffer = encode_resync_message(full_resync_data, full_resync_len, message_size);
-    free(full_resync_data);
+    KfxFree(full_resync_data);
     return message_buffer;
 }
 
@@ -621,7 +622,7 @@ TbBool send_resync_game(void)
     }
     send_resync_message(message_buffer, message_size);
     replay_record_resync(message_buffer, message_size);
-    free(message_buffer);
+    KfxFree(message_buffer);
     animate_resync_progress_bar(90, 100);
     NETLOG("Host: Resync data queued");
     return true;
@@ -641,7 +642,7 @@ TbBool receive_resync_game(void)
     if (result) {
         replay_record_resync(message_buffer, message_size);
     }
-    free(message_buffer);
+    KfxFree(message_buffer);
     if (!result) {
         return false;
     }

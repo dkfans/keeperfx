@@ -1,4 +1,5 @@
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "sound_manager.h"
 #include "bflib_sndlib.h"
 #include "bflib_fileio.h"
@@ -726,7 +727,7 @@ static SoundSmplTblID load_named_sound_fs_or_zip(KeeperFX::SoundManager& sm, con
     size_t size = 0;
     if (resolve_sound_path_in_map_zip(path_in, &data, &size)) {
         SoundSmplTblID id = sm.loadCustomSoundFromMemory(name, data, size);
-        free(data);
+        KfxFree(data);
         return id;
     }
     return 0;
@@ -745,7 +746,7 @@ static SoundSmplTblID load_creature_sound_fs_or_zip(KeeperFX::SoundManager& sm, 
     size_t size = 0;
     if (resolve_sound_path_in_map_zip(path_in, &data, &size)) {
         SoundSmplTblID id = sm.loadCustomSoundFromMemory(sound_name, data, size);
-        free(data);
+        KfxFree(data);
         return id;
     }
     return 0;

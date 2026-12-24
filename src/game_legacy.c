@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "game_legacy.h"
 
 #include "globals.h"
@@ -37,7 +38,7 @@ struct Configs *conf_baseline = NULL;
 void take_conf_baseline(void)
 {
     if (conf_baseline == NULL)
-        conf_baseline = (struct Configs *)malloc(sizeof(struct Configs));
+        conf_baseline = (struct Configs *)KfxAlloc(sizeof(struct Configs));
     if (conf_baseline != NULL)
         memcpy(conf_baseline, &game.conf, sizeof(struct Configs));
 }

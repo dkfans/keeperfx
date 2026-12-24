@@ -2,6 +2,7 @@
  *     Background loading of tile texture sets. The worker reads files only;
  *     it never logs and never touches game state. */
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "kfx/tilesets/TileSetLoader.h"
 #include "bflib_dernc.h"
 
@@ -62,7 +63,7 @@ public:
         std::lock_guard<std::mutex> lock(m_mutex);
         m_jobs.clear();
         for (TileSetResult& res : m_done)
-            free(res.buffer);
+            KfxFree(res.buffer);
         m_done.clear();
     }
 
@@ -97,7 +98,7 @@ private:
         res.level_serial = job.level_serial;
         res.result_a = LbLoadAtMax_ReadError;
         res.result_b = LbLoadAtMax_ReadError;
-        res.buffer = static_cast<unsigned char*>(malloc(TILE_SET_BYTES));
+        res.buffer = static_cast<unsigned char*>(KfxAlloc(TILE_SET_BYTES));
         if (res.buffer == nullptr)
             return res;
         memset(res.buffer, TILE_SET_FILL_COLOUR, TILE_SET_BYTES);
