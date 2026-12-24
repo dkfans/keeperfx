@@ -26,6 +26,7 @@
 #include "config.h"
 #include "config_creature.h"
 #include "config_sounds.h"
+#include "sound_manager.h"
 #include "config_crtrmodel.h"
 #include "config_cubes.h"
 #include "config_effects.h"
@@ -220,6 +221,7 @@ const struct NamedField magic_shot_named_fields[] = {
   {"PROPERTIES",           -1, field_t(struct ShotConfigStats, model_flags),                 0,  INT32_MIN,  UINT32_MAX, shotmodel_properties_commands,value_flagsfield,assign_default},
   {"PUSHONHIT",             0, field_t(struct ShotConfigStats, push_on_hit),                 0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"FIRINGSOUND",           0, field_t(struct ShotConfigStats, firing_sound),                0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
+  {"FIRINGSOUND",           1, field_t(struct ShotConfigStats, firing_sound_variants),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"SHOTSOUND",             0, field_t(struct ShotConfigStats, shot_sound),                  0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
   {"FIRINGSOUNDVARIANTS",   0, field_t(struct ShotConfigStats, firing_sound_variants),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"MAXRANGE",              0, field_t(struct ShotConfigStats, max_range),                   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
@@ -716,7 +718,7 @@ TbBool parse_magic_spell_blocks(char *buf, long len, const char *config_textname
       {
           cmd_num = ccr_comment;
       }
-      int n = 0, k = 0;
+      int n = 0, k = 0, alias_count = 0;
       char word_buf[COMMAND_WORD_LEN];
       switch (cmd_num)
       {
@@ -758,7 +760,10 @@ TbBool parse_magic_spell_blocks(char *buf, long len, const char *config_textname
           {
               k = atoi(word_buf);
               if (k == 0 && word_buf[0] != '0')
+              {
                   k = sound_id_from_text(word_buf);
+                  alias_count = sound_manager_get_count(word_buf);
+              }
               spconf->caster_affect_sound = k;
               n++;
           }
@@ -766,6 +771,11 @@ TbBool parse_magic_spell_blocks(char *buf, long len, const char *config_textname
           {
               k = atoi(word_buf);
               spconf->caster_sounds_count = k;
+              n++;
+          }
+          else if (alias_count > 0)
+          {
+              spconf->caster_sounds_count = alias_count;
               n++;
           }
           if (n < 3)
