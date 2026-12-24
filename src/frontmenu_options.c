@@ -17,6 +17,9 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "observer.h"
+#include "kfx/display/Display.h"
+#include "kfx/renderer/RendererManager.h"
 #include "frontmenu_options.h"
 #include "globals.h"
 #include "bflib_basics.h"
@@ -35,15 +38,15 @@
 #include "front_input.h"
 #include "kjm_input.h"
 #include "packets.h"
+#include "vidmode.h"
 #include "config_settings.h"
+#include "local_camera.h"
 #include "keeperfx.hpp"
 #include "gui_topmsg.h"
 #include "lvl_script_commands.h"
 #include "lvl_script.h"
 #include "sounds.h"
 #include "post_inc.h"
-
-#include <SDL2/SDL_mixer.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -144,14 +147,14 @@ void frontend_draw_define_key(struct GuiButton *gbtn)
     } else {
         LbTextSetFont(frontend_font[1]);
     }
-    lbDisplay.DrawFlags = Lb_TEXT_HALIGN_LEFT;
+    RendererSetDrawFlags(Lb_TEXT_HALIGN_LEFT);
     // This text is a bit condensed - button size is smaller than text height
     int tx_units_per_px = ((MyScreenHeight < 400) && (dbc_initialized && dbc_enabled)) ? scale_value_menu(32) : scale_value_menu(16);
     LbTextSetWindow(gbtn->scr_pos_x, gbtn->scr_pos_y, gbtn->width, gbtn->height);
     int height = LbTextLineHeight() * tx_units_per_px / 14;
     LbTextDrawResized(0, (gbtn->height - height) / 2, tx_units_per_px, get_string(game_key_settings[key_id].string_id));
     unsigned char mods = settings.kbkeys[key_id].mods;
-    lbDisplay.DrawFlags = Lb_TEXT_HALIGN_RIGHT;
+    RendererSetDrawFlags(Lb_TEXT_HALIGN_RIGHT);
 
     char text[255];
     text[0] = '\0';
@@ -238,22 +241,35 @@ void gui_video_view_distance_level(struct GuiButton *gbtn)
 
 void gui_video_rotate_mode(struct GuiButton *gbtn)
 {
-    struct Packet* pckt = get_packet(my_player_number);
-    set_packet_action(pckt, PckA_SwitchView, rotate_mode_to_view_mode(settings.video_rotate_mode), 0, 0, 0);
+    if (observer_is_active()) {
+        observer_set_view_mode(settings.video_rotate_mode);
+    } else {
+        struct Packet* pckt = get_local_packet();
+        TbBool front_view;
+        TbBool wibble = get_local_user_state()->prefs[UPref_Wibble] != 0;
+        rotate_mode_to_dungeon_view(settings.video_rotate_mode, &front_view, &wibble);
+        set_packet_action(pckt, PckA_SwitchView, front_view, wibble, 0, 0);
+    }
     save_settings();
 }
 
 void gui_video_cluedo_mode(struct GuiButton *gbtn)
 {
-    struct Packet* pckt = get_packet(my_player_number);
-    set_packet_action(pckt, PckA_SetCluedo, video_cluedo_mode, 0, 0, 0);
+    struct Packet* pckt = get_local_packet();
+    settings.video_cluedo_mode = video_cluedo_mode;
+    save_settings();
+    if (observer_is_active()) {
+        local_observer_user_state.prefs[UPref_WallHeight] = video_cluedo_mode;
+    } else {
+        set_packet_action(pckt, PckA_SetUserPref, UPref_WallHeight, video_cluedo_mode, 0, 0);
+    }
 }
 
 void gui_video_gamma_correction(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
     video_gamma_correction = (video_gamma_correction + 1) % GAMMA_LEVELS_COUNT;
-    set_players_packet_action(player, PckA_SetGammaLevel, video_gamma_correction, 0, 0, 0);
+    set_gamma(video_gamma_correction, 1);
+    save_settings();
 }
 
 int make_audio_slider_linear(int a)
@@ -300,8 +316,7 @@ void gui_set_mentor_volume(struct GuiButton *gbtn)
 
 void gui_video_cluedo_maintain(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
-    if (player->view_mode == PVM_FrontView)
+    if ((get_local_view_type() == PVT_DungeonTop) && (get_local_user_state()->prefs[UPref_FrontView] != 0))
     {
         gbtn->btype_value |= LbBFeF_NoTooltip;
         gbtn->flags &= ~LbBtnF_Enabled;
@@ -314,14 +329,14 @@ void gui_video_cluedo_maintain(struct GuiButton *gbtn)
 
 void gui_switch_video_mode(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
-    set_players_packet_action(player, PckA_SwitchScrnRes, 0, 0, 0, 0);
+    cycle_resolution_with_hint();
 }
 
 void gui_display_current_resolution(struct GuiButton *gbtn)
 {
-    char* mode = get_vidmode_name(LbScreenActiveMode());
-    show_onscreen_msg(40, "%s", mode);
+    char desc[64];
+    Display_Describe(desc, sizeof(desc));
+    show_onscreen_msg(40, "%s", desc);
 }
 
 void frontend_set_mouse_sensitivity(struct GuiButton *gbtn)

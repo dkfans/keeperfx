@@ -1,11 +1,15 @@
 #include "pre_inc.h"
 #include "bflib_fmvids.h"
 #include "bflib_video.h"
+#include "kfx/renderer/RendererManager.h"
+#include "kfx/display/DisplayPlacement.h"
 #include "bflib_inputctrl.h"
 #include "bflib_keybrd.h"
-#include "bflib_vidsurface.h"
 #include "bflib_fileio.h"
 #include "kjm_input.h"
+#include "kfx/audio/AudioStream.h"
+#include "kfx/audio/AudioLog.h"
+#include "config_settings.h"
 
 // See: https://trac.ffmpeg.org/ticket/3626
 extern "C" {
@@ -21,241 +25,12 @@ extern "C" {
 #include <memory>
 #include <stdexcept>
 #include <chrono>
+#include <algorithm>
 #include "thread.hpp"
 #include <vector>
-#include <SDL2/SDL.h>
 #include "post_inc.h"
 
 namespace {
-
-void copy_to_screen_pxquad(unsigned char *srcbuf, unsigned char *dstbuf, long width, long dst_shift)
-{
-	const auto s = dst_shift >> 2;
-	auto w = ((uint32_t)width) >> 2;
-	auto * src = reinterpret_cast<uint32_t *>(srcbuf);
-	auto * dst = reinterpret_cast<uint32_t *>(dstbuf);
-	do {
-		const auto c = *src++;
-		const auto first_pixel_low_byte = c & 0xFF;
-		const auto first_pixel_high_byte = (c >> 8) & 0xFF;
-		const auto first_doubled_pixel = (first_pixel_high_byte << 24) + (first_pixel_high_byte << 16) + (first_pixel_low_byte << 8) + first_pixel_low_byte;
-		dst[0] = first_doubled_pixel;
-		dst[s] = first_doubled_pixel;
-		const auto second_pixel_low_byte = (c >> 16) & 0xFF;
-		const auto second_pixel_high_byte = (c >> 24) & 0xFF;
-		const auto second_doubled_pixel = (second_pixel_high_byte << 24) + (second_pixel_high_byte << 16) + (second_pixel_low_byte << 8) + second_pixel_low_byte;
-		dst[1] = second_doubled_pixel;
-		dst[s+1] = second_doubled_pixel;
-		dst += 2;
-		w--;
-	}
-	while (w > 0);
-}
-
-void copy_to_screen_pxdblh(unsigned char *srcbuf, unsigned char *dstbuf, long width, long dst_shift)
-{
-	const auto s = dst_shift >> 2;
-	auto w = ((unsigned long)width) >> 2;
-	auto src = (uint32_t *)srcbuf;
-	auto dst = (uint32_t *)dstbuf;
-	do {
-		const auto n = *src++;
-		dst[0] = n;
-		dst[s] = n;
-		dst++;
-		w--;
-	}
-	while (w > 0);
-}
-
-void copy_to_screen_pxdblw(unsigned char *srcbuf, unsigned char *dstbuf, long width)
-{
-	auto w = ((unsigned long)width) >> 2;
-	auto src = (uint32_t *)srcbuf;
-	auto dst = (uint32_t *)dstbuf;
-	do {
-		const auto c = *src++;
-		const auto first_pixel_low_byte = c & 0xFF;
-		const auto first_pixel_high_byte = (c >> 8) & 0xFF;
-		dst[0] = (first_pixel_high_byte << 24) + (first_pixel_high_byte << 16) + (first_pixel_low_byte << 8) + first_pixel_low_byte;
-		const auto second_pixel_low_byte = (c >> 16) & 0xFF;
-		const auto second_pixel_high_byte = (c >> 24) & 0xFF;
-		dst[1] = (second_pixel_high_byte << 24) + (second_pixel_high_byte << 16) + (second_pixel_low_byte << 8) + second_pixel_low_byte;
-		dst += 2;
-		w--;
-	}
-	while (w > 0);
-}
-
-void copy_to_screen(const AVFrame & frame, const int flags)
-{
-	const auto src_pitch = frame.linesize[0];
-	auto srcbuf = frame.data[0];
-	long screen_buffer_center_offset;
-	if (flags & (SMK_PixelDoubleLine | SMK_InterlaceLine)) {
-		screen_buffer_center_offset = lbDisplay.GraphicsScreenWidth * ((LbScreenHeight() - 2 * frame.height) >> 1);
-	} else {
-		screen_buffer_center_offset = lbDisplay.GraphicsScreenWidth * ((LbScreenHeight() - frame.height) >> 1);
-	}
-	auto w = frame.width;
-	if (flags & SMK_PixelDoubleWidth) {
-		w = 2 * frame.width;
-	}
-	auto dstbuf = &lbDisplay.WScreen[screen_buffer_center_offset + ((LbScreenWidth() - w) >> 1)];
-	if (flags & SMK_PixelDoubleLine) {
-		if (flags & SMK_PixelDoubleWidth) {
-			for (int h = frame.height; h > 0; h--) {
-				copy_to_screen_pxquad(srcbuf, dstbuf, frame.width, lbDisplay.GraphicsScreenWidth);
-				dstbuf += 2 * lbDisplay.GraphicsScreenWidth;
-				srcbuf += src_pitch;
-			}
-		} else {
-			for (int h = frame.height; h > 0; h--) {
-				copy_to_screen_pxdblh(srcbuf, dstbuf, frame.width, lbDisplay.GraphicsScreenWidth);
-				dstbuf += 2 * lbDisplay.GraphicsScreenWidth;
-				srcbuf += src_pitch;
-			}
-		}
-	} else {
-		if (flags & SMK_PixelDoubleWidth) {
-				if (flags & SMK_InterlaceLine) {
-					for (int h = frame.height; h > 0; h--) {
-						copy_to_screen_pxdblw(srcbuf, dstbuf, frame.width);
-						dstbuf += 2 * lbDisplay.GraphicsScreenWidth;
-						srcbuf += src_pitch;
-					}
-				} else {
-					for (int h = frame.height; h > 0; h--) {
-						copy_to_screen_pxdblw(srcbuf, dstbuf, frame.width);
-						dstbuf += lbDisplay.GraphicsScreenWidth;
-						srcbuf += src_pitch;
-					}
-				}
-		} else if (flags & SMK_InterlaceLine) {
-			for (int h = frame.height; h > 0; h--) {
-				memcpy(dstbuf, srcbuf, frame.width);
-				dstbuf += 2 * lbDisplay.GraphicsScreenWidth;
-				srcbuf += src_pitch;
-			}
-		} else {
-			for (int h = frame.height; h > 0; h--) {
-				memcpy(dstbuf, srcbuf, frame.width);
-				dstbuf += lbDisplay.GraphicsScreenWidth;
-				srcbuf += src_pitch;
-			}
-		}
-	}
-}
-
-void copy_to_screen_scaled(const AVFrame & frame, const int flags)
-{
-	const auto src_pitch = frame.linesize[0];
-	const auto src_buf = frame.data[0];
-	const auto dst_buf = &lbDisplay.WScreen[0];
-	// Compute scaling ratio -> Output co-ordinates and output size
-	const int scanline = lbDisplay.GraphicsScreenWidth;
-	const int nlines = lbDisplay.GraphicsScreenHeight;
-	int spw = 0;
-	int sph = 0;
-	int dst_width = 0;
-	int dst_height = 0;
-
-	if ((flags & SMK_FullscreenStretch) && !(flags & SMK_FullscreenFit)) {
-		// Use full screen resolution and fill the whole canvas by "stretching"
-		dst_width = scanline;
-		dst_height = nlines;
-	} else {
-		// Calculate the correct output size
-		int in_width = frame.width;
-		int in_height = frame.height;
-		float units_per_px = 0;
-		// relative aspect ratio difference between the source frame and destination frame
-		const float relative_ar_difference = (in_width * 1.0 / in_height * 1.0) / (scanline * 1.0 / nlines * 1.0);
-		// when keeping aspect ratio, instead of stretching, this is inverted depending on if we want to crop or fit
-		float comparison_ratio = 1;
-		if ((flags & SMK_FullscreenStretch) && (flags & SMK_FullscreenFit)) {
-			// stretch source from 320x200(16:10) to 320x240 (4:3) (i.e. vertical x 1.2) - "preserve *original* aspect ratio mode"
-			if (frame.width == 320 && frame.height == 200) {
-				in_height = (int)(in_height * 1.2);
-			}
-		}
-		if ((flags & SMK_FullscreenCrop) && !(flags & SMK_FullscreenFit)) {
-			// fill screen (will crop)
-			comparison_ratio = relative_ar_difference;
-		} else {
-			// fit to full screen, preserve aspect ratio (pillar/letter boxed)
-			comparison_ratio = 1.0 / relative_ar_difference;
-		}
-		// take either the destination width or height, depending on whether
-		// the destination is wider or narrower than the source
-		// (same aspect ratio is treated the same as wider),
-		// and also if we want to crop or fit
-		if (comparison_ratio <= 1.0) {
-			units_per_px = (scanline>nlines?scanline:nlines)/((in_width>in_height?in_width:in_height)/16.0);
-		} else {
-			units_per_px = (scanline>nlines?nlines:scanline)/((in_width>in_height?in_height:in_width)/16.0);
-		}
-		if ((flags & SMK_FullscreenCrop) && (flags & SMK_FullscreenFit)) {
-			// Find the highest integer scale possible
-			if (flags & SMK_FullscreenStretch) {
-				//4:3 stretch mode (crop off to the nearest 5x/6x scale
-				if (frame.width == 320 && frame.height == 200) {
-					// make sure the multiple is integer divisible by 5. Use 5x as a minimum,
-					// otherwise there will be no video (resolutions smaller than 1600x1200
-					// will have a cropped image from a buffer of that size).
-					units_per_px = (max(5, (int)(units_per_px / 16.0 / 5.0) * 5) * 16);
-				}
-			}
-			// scale to the nearest integer multiple of the source resolution.
-			units_per_px = ((int)(units_per_px / 16.0) * 16);
-		}
-		// Starting point coords and width for the destination buffer (based on desired aspect ratio)
-		spw = (int)((scanline - in_width * units_per_px / 16.0) / 2.0);
-		sph = (int)((nlines - in_height * units_per_px / 16.0) / 2.0);
-		dst_width = (int)(in_width * units_per_px / 16.0);
-		dst_height = (int)(in_height * units_per_px / 16.0);
-	}
-
-	// Clearing top of the canvas
-	for (int sh = 0; sh < sph; sh++) {
-		memset(&dst_buf[sh * scanline], 0, scanline);
-	}
-	// Clearing bottom of the canvas
-	// (Note: it must be done before drawing, to make sure we won't overwrite last line)
-	for (int sh = sph + dst_height; sh < nlines; sh++) {
-		memset(&dst_buf[sh * scanline], 0, scanline);
-	}
-	// Now drawing
-	auto dhstart = sph;
-	for (int sh = 0; sh < frame.height; sh++) {
-		const auto dhend = sph + (dst_height * (sh + 1) / frame.height);
-		const auto src = &src_buf[sh * src_pitch];
-		// make for(k=0;k<dhend-dhstart;k++) but restrict k to draw area
-		const auto mhmin = max(0, -dhstart);
-		const auto mhmax = min(dhend - dhstart, nlines - dhstart);
-		for (int k = mhmin; k < mhmax; k++) {
-			const auto dst = &dst_buf[(dhstart + k) * scanline];
-			int dwstart = spw;
-			if (dwstart > 0) {
-				memset(dst, 0, dwstart);
-			}
-			for (int sw = 0; sw < frame.width; sw++) {
-				const auto dwend = spw + (dst_width * (sw + 1) / frame.width);
-				// make for(i=0;i<dwend-dwstart;i++) but restrict i to draw area
-				const auto mwmin = max(0, -dwstart);
-				const auto mwmax = min(dwend - dwstart, scanline - dwstart);
-				for (int i = mwmin; i < mwmax; i++) {
-					dst[dwstart+i] = src[sw];
-				}
-				dwstart = dwend;
-			}
-			if (dwstart < scanline) {
-				memset(dst+dwstart, 0, scanline-dwstart);
-			}
-		}
-		dhstart = dhend;
-	}
-}
 
 struct movie_t {
 
@@ -276,9 +51,19 @@ struct movie_t {
 	SwrContext * m_resampler = nullptr;
 	time_point m_video_start;
 	AVRational m_time_base;
-	SDL_AudioDeviceID m_audio_device = 0;
+	kfx::audio::AudioStreamHandle m_audio_handle = 0;
+	bool m_use_wall_clock = true;
+	bool m_skipped = false;
+	bool m_audio_started = false;
+	uint64_t m_last_consumed = 0;
+	uint32_t m_last_underruns = 0;
+	time_point m_last_progress;
+	// Converted audio the stream ring has not accepted yet, so video decoding is not held up by a full ring.
+	std::vector<uint8_t> m_pending_audio;
+	size_t m_pending_offset = 0; // bytes of m_pending_audio already written
+	size_t m_pending_frame_bytes = 0;
 
-	int m_audio_index;
+	int m_audio_index = -1;
 	int m_video_index;
 	int m_flags;
 
@@ -291,14 +76,25 @@ struct movie_t {
 		m_flags = flags;
 		m_video_start = time_point();
 		open_input(filename);
-		open_audio_device();
 		find_stream_info();
 		setup_audio();
 		setup_video();
 		make_packet();
 		make_frame();
 		if (m_audio_context) {
-			make_resampler();
+			open_audio_stream();
+		}
+		if (m_audio_context) {
+			try {
+				make_resampler();
+			} catch (const std::exception &) {
+				kfx::audio::audio_stream_close(m_audio_handle);
+				m_audio_handle = 0;
+				avcodec_free_context(&m_audio_context);
+				m_audio_index = -1;
+				m_use_wall_clock = true;
+				AUDIOWARN("Cannot convert movie audio, playing without sound");
+			}
 		}
 		m_time_base = m_format_context->streams[m_video_index]->time_base;
 	}
@@ -322,9 +118,9 @@ struct movie_t {
 		if (m_resampler) {
 			swr_free(&m_resampler);
 		}
-		if (m_audio_device > 0) {
-			SDL_CloseAudioDevice(m_audio_device);
-			m_audio_device = 0;
+		if (m_audio_handle != 0) {
+			kfx::audio::audio_stream_close(m_audio_handle);
+			m_audio_handle = 0;
 		}
 	}
 
@@ -334,52 +130,22 @@ struct movie_t {
 		}
 	}
 
-	AVSampleFormat sdl_to_ffmpeg_format(SDL_AudioFormat format) {
-		switch (format) {
-			case AUDIO_S8: return AV_SAMPLE_FMT_U8;
-			case AUDIO_S16SYS: return AV_SAMPLE_FMT_S16;
-			case AUDIO_S32SYS: return AV_SAMPLE_FMT_S32;
-			case AUDIO_F32SYS: return AV_SAMPLE_FMT_FLT;
-			default: return AV_SAMPLE_FMT_NONE;
+	void open_audio_stream() {
+		const kfx::audio::AudioStreamFormat format{
+			kfx::audio::audio_stream_output_rate(), 2, kfx::audio::AudioSampleType::Float32};
+		m_audio_handle = kfx::audio::audio_stream_open(format);
+		if (m_audio_handle == 0) {
+			avcodec_free_context(&m_audio_context);
+			m_audio_context = nullptr;
+			m_audio_index = -1;
+			return;
 		}
-	}
-
-	AVChannelLayout channels_to_ffmpeg_layout(int channels) {
-		switch (channels) {
-			case 1: return AV_CHANNEL_LAYOUT_MONO;
-			case 2: return AV_CHANNEL_LAYOUT_STEREO;
-			case 3: return AV_CHANNEL_LAYOUT_SURROUND;
-			case 4: return AV_CHANNEL_LAYOUT_QUAD;
-			case 5: return AV_CHANNEL_LAYOUT_4POINT1;
-			case 6: return AV_CHANNEL_LAYOUT_5POINT1;
-			case 7: return AV_CHANNEL_LAYOUT_6POINT1;
-			case 8: return AV_CHANNEL_LAYOUT_7POINT1;
-			default: return {};
-		}
-	}
-
-	void open_audio_device() {
-        if (!flag_is_set(m_flags, SMK_NoSound))
-        {
-            SDL_AudioSpec desired, obtained;
-            desired.freq = 44100;
-            desired.format = AUDIO_F32SYS;
-            desired.channels = 2;
-            desired.silence = 0;
-            desired.samples = 0;
-            desired.padding = 0;
-            desired.size = 0;
-            desired.callback = nullptr;
-            desired.userdata = nullptr;
-            m_audio_device = SDL_OpenAudioDevice(nullptr, 0, &desired, &obtained, SDL_AUDIO_ALLOW_ANY_CHANGE);
-            if (m_audio_device <= 0) {
-                throw std::runtime_error("Cannot open audio device");
-            }
-            m_output_audio_channels = obtained.channels;
-            m_output_audio_frequency = obtained.freq;
-            m_output_audio_format = sdl_to_ffmpeg_format(obtained.format);
-            m_output_audio_layout = channels_to_ffmpeg_layout(obtained.channels);
-        }
+		kfx::audio::audio_stream_set_volume(m_audio_handle, std::min(1.0f, float(settings.movie_volume) / 127.0f));
+		m_output_audio_channels = 2;
+		m_output_audio_frequency = int(format.sample_rate);
+		m_output_audio_format = AV_SAMPLE_FMT_FLT;
+		m_output_audio_layout = AV_CHANNEL_LAYOUT_STEREO;
+		m_use_wall_clock = false;
 	}
 
 	void find_stream_info() {
@@ -424,9 +190,15 @@ struct movie_t {
                 m_audio_stream = m_format_context->streams[m_audio_index];
                 m_audio_codec = find_codec(m_audio_stream);
                 if (m_audio_codec) {
-                    m_audio_context = make_context(m_audio_codec);
-                    copy_parameters(m_audio_context, m_audio_stream);
-                    open_codec(m_audio_context, m_audio_codec);
+                    try {
+                        m_audio_context = make_context(m_audio_codec);
+                        copy_parameters(m_audio_context, m_audio_stream);
+                        open_codec(m_audio_context, m_audio_codec);
+                    } catch (const std::exception &) {
+                        avcodec_free_context(&m_audio_context);
+                        m_audio_index = -1;
+                        AUDIOWARN("Cannot open movie audio codec, playing without sound");
+                    }
                 }
             }
         }
@@ -489,6 +261,9 @@ struct movie_t {
 	}
 
 	void output_audio_frame() {
+		if (m_audio_handle == 0) {
+			return;
+		}
 		const auto sample_size = av_get_bytes_per_sample(m_output_audio_format);
 		const auto buffer_samples = swr_get_out_samples(m_resampler, m_frame->nb_samples);
 		uint8_t * buffer = nullptr;
@@ -500,7 +275,10 @@ struct movie_t {
 			m_output_audio_format,
 			1
 		);
-		const auto num_samples = m_output_audio_channels * swr_convert(
+		if (!buffer) {
+			return;
+		}
+		const int converted = swr_convert(
 			m_resampler,
 			&buffer,
 			buffer_samples,
@@ -512,32 +290,106 @@ struct movie_t {
 #endif
 			m_frame->nb_samples
 		);
-		SDL_QueueAudio(m_audio_device, buffer, num_samples * sample_size);
-		SDL_PauseAudioDevice(m_audio_device, 0);
+		if (converted <= 0) {
+			av_freep(&buffer);
+			return;
+		}
+		const size_t frame_bytes = size_t(m_output_audio_channels) * sample_size;
+		m_pending_frame_bytes = frame_bytes;
+		m_pending_audio.insert(m_pending_audio.end(), buffer, buffer + size_t(converted) * frame_bytes);
 		av_freep(&buffer);
+		pump_audio();
+		// Bound the backlog (a demuxer can deliver audio far ahead of the video); wait only past this.
+		const size_t max_pending_bytes = size_t(m_output_audio_frequency) * 4 * frame_bytes;
+		auto last_progress = clock::now();
+		while (pending_audio_bytes() > max_pending_bytes && m_audio_handle != 0) {
+			kfx::audio::audio_stream_start(m_audio_handle);
+			if (pump_audio()) {
+				last_progress = clock::now();
+				continue;
+			}
+			stop_audio_if_stalled(last_progress);
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
+	}
+
+	size_t pending_audio_bytes() const {
+		return m_pending_audio.size() - m_pending_offset;
+	}
+
+	// Writes as much pending audio as the ring takes; true if any was accepted.
+	bool pump_audio() {
+		if (m_audio_handle == 0 || m_pending_frame_bytes == 0 || pending_audio_bytes() == 0) {
+			return false;
+		}
+		const uint32_t frames_left = uint32_t(pending_audio_bytes() / m_pending_frame_bytes);
+		const uint32_t accepted = kfx::audio::audio_stream_write(
+			m_audio_handle, m_pending_audio.data() + m_pending_offset, frames_left);
+		m_pending_offset += size_t(accepted) * m_pending_frame_bytes;
+		if (m_pending_offset >= m_pending_audio.size()) {
+			m_pending_audio.clear();
+			m_pending_offset = 0;
+		}
+		return accepted > 0;
+	}
+
+	// Gives up on the audio clock if the ring has not moved for 2 seconds.
+	void stop_audio_if_stalled(time_point last_progress) {
+		if (clock::now() - last_progress > std::chrono::seconds(2)) {
+			m_use_wall_clock = true;
+			kfx::audio::audio_stream_close(m_audio_handle);
+			m_audio_handle = 0;
+			m_pending_audio.clear();
+			m_pending_offset = 0;
+		}
+	}
+
+	void drain_pending_audio() {
+		auto last_progress = clock::now();
+		while (pending_audio_bytes() > 0 && m_audio_handle != 0) {
+			kfx::audio::audio_stream_start(m_audio_handle);
+			if (pump_audio()) {
+				last_progress = clock::now();
+				continue;
+			}
+			stop_audio_if_stalled(last_progress);
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
 	}
 
 	void output_video_frame() {
 		// FFMpeg used to provide m_frame->palette_has_changed but it has been deprecated
 		// Assume the palette has changed every frame as there is no way for us to know anymore
-		SDL_Color palette[PALETTE_COLORS];
-		for (size_t i = 0; i < PALETTE_COLORS; ++i) {
-			palette[i].b = m_frame->data[1][(i * 4) + 0]; // blue
-			palette[i].g = m_frame->data[1][(i * 4) + 1]; // green
-			palette[i].r = m_frame->data[1][(i * 4) + 2]; // red
-		}
 		LbScreenWaitVbi(); // this is a no-op today
-		// LbPaletteSet expects values in range 0-63 for reasons, nuking 75% of the color range
-		SDL_SetPaletteColors(lbDrawSurface->format->palette, palette, 0, PALETTE_COLORS);
-		if (LbScreenLock() != Lb_SUCCESS) {
+		
+		if (!RendererBeginFrame()) {
 			return;
-		} else if (m_flags & (SMK_FullscreenFit | SMK_FullscreenStretch | SMK_FullscreenCrop)) { // new scaling mode
-			copy_to_screen_scaled(*m_frame, m_flags);
-		} else {
-			copy_to_screen(*m_frame, m_flags);
 		}
-		LbScreenUnlock();
-		LbScreenSwap();
+		const bool scaling_mode = (m_flags & (SMK_FullscreenFit | SMK_FullscreenStretch | SMK_FullscreenCrop)) != 0;
+		struct RendererPresentImageDesc present_desc = {};
+		present_desc.src = m_frame->data[0];
+		present_desc.src_pitch = m_frame->linesize[0];
+		present_desc.src_w = m_frame->width;
+		present_desc.src_h = m_frame->height;
+		present_desc.palette = PRESENT_PALETTE_EMBEDDED;
+		present_desc.embedded_palette = m_frame->data[1];
+		if (scaling_mode) {
+			const DisplayRect r = DisplayPlace_Movie(m_frame->width, m_frame->height, m_flags,
+				RendererScreenWidth(), RendererScreenHeight());
+			present_desc.dst_x = r.x; present_desc.dst_y = r.y;
+			present_desc.dst_w = r.w; present_desc.dst_h = r.h;
+		} else {
+			const int dst_w = (m_flags & SMK_PixelDoubleWidth) ? 2 * m_frame->width : m_frame->width;
+			const int dst_h = (m_flags & (SMK_PixelDoubleLine | SMK_InterlaceLine)) ? 2 * m_frame->height : m_frame->height;
+			present_desc.dst_x = (RendererPhysicalWidth() - dst_w) >> 1;
+			present_desc.dst_y = (RendererPhysicalHeight() - dst_h) >> 1;
+			present_desc.dst_w = dst_w;
+			present_desc.dst_h = dst_h;
+		}
+
+		RendererPresentImage(&present_desc);
+		RendererEndFrame();
+		RendererPresentFrame();
 	}
 
 	bool output_audio_frames() {
@@ -556,6 +408,41 @@ struct movie_t {
 
 	void wait_for_pts() {
 		const duration pts = nanoseconds((int64_t(m_frame->pts) * (1000000000 / m_time_base.den)) * m_time_base.num);
+		if (!m_use_wall_clock && m_audio_handle != 0) {
+			if (!m_audio_started) {
+				kfx::audio::audio_stream_start(m_audio_handle);
+				m_audio_started = true;
+				m_last_progress = clock::now();
+				m_last_underruns = kfx::audio::audio_stream_underruns(m_audio_handle);
+			}
+			constexpr std::chrono::milliseconds kAudioClockLag(15);
+			constexpr std::chrono::milliseconds kClockStallTimeout(500);
+			const double rate = double(kfx::audio::audio_stream_output_rate());
+			while (true) {
+				pump_audio();
+				const uint64_t consumed = kfx::audio::audio_stream_frames_consumed(m_audio_handle);
+				const duration audio_time = std::chrono::duration_cast<duration>(
+					std::chrono::duration<double>(double(consumed) / rate)) - kAudioClockLag;
+				if (audio_time >= pts) {
+					return;
+				}
+				if (kfx::audio::audio_stream_underruns(m_audio_handle) != m_last_underruns) {
+					m_use_wall_clock = true;
+					break;
+				}
+				if (consumed != m_last_consumed) {
+					m_last_consumed = consumed;
+					m_last_progress = clock::now();
+				} else if (clock::now() - m_last_progress > kClockStallTimeout) {
+					m_use_wall_clock = true;
+					break;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		}
+		if (m_video_start == time_point()) {
+			m_video_start = clock::now() - pts;
+		}
 		const auto now = time_since_video_start();
 		const auto delta = pts - now;
 		if (delta > duration()) {
@@ -576,11 +463,13 @@ struct movie_t {
 			wait_for_pts();
 			output_video_frame();
 			if (!poll_inputs()) {
+				m_skipped = true;
 				return false;
 			} else if (m_flags & SMK_NoStopOnUserInput) {
 				return true;
 			} else if (lbKeyOn[KC_ESCAPE] || lbKeyOn[KC_RETURN] || lbKeyOn[KC_SPACE] || lbDisplay.LeftButton) {
 				clear_key_pressed(lbInkey);
+				m_skipped = true;
 				return false;
 			}
 		}
@@ -628,6 +517,16 @@ struct movie_t {
 			flush_audio();
 		}
 		flush_video();
+		drain_pending_audio();
+		if (m_audio_handle != 0 && !m_skipped) {
+			kfx::audio::audio_stream_finish(m_audio_handle);
+			kfx::audio::audio_stream_start(m_audio_handle);
+			const auto drain_start = clock::now();
+			while (!kfx::audio::audio_stream_is_finished(m_audio_handle)
+				&& clock::now() - drain_start < std::chrono::milliseconds(1500)) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+		}
 	}
 };
 
@@ -919,8 +818,8 @@ long anim_make_FLI_SS2(unsigned char *curdat, unsigned char *prvdat)
 			}
 			if (2*(long)k == animation.header.width) {
 				wend--;
-				cbf += LbGraphicsScreenWidth();
-				pbf += LbGraphicsScreenWidth();
+				cbf += RendererScreenWidth();
+				pbf += RendererScreenWidth();
 				continue;
 			}
 			if ( w > 0 ) {
@@ -995,8 +894,8 @@ long anim_make_FLI_SS2(unsigned char *curdat, unsigned char *prvdat)
 				}
 			}
 		}
-		cbuf += LbGraphicsScreenWidth();
-		pbuf += LbGraphicsScreenWidth();
+		cbuf += RendererScreenWidth();
+		pbuf += RendererScreenWidth();
 	}
 
 	if (animation.header.height+wend == 0) {
@@ -1048,8 +947,8 @@ long anim_make_FLI_LC(unsigned char *curdat, unsigned char *prvdat)
 			++wend;
 		}
 		if ( wend != animation.header.width ) break;
-		cbuf += LbGraphicsScreenWidth();
-		pbuf += LbGraphicsScreenWidth();
+		cbuf += RendererScreenWidth();
+		pbuf += RendererScreenWidth();
 	}
 	if (hend != 0) {
 		hend = animation.header.height - hend;
@@ -1063,8 +962,8 @@ long anim_make_FLI_LC(unsigned char *curdat, unsigned char *prvdat)
 				wend++;
 			}
 			if ( wend != animation.header.width ) break;
-			cbuf -= LbGraphicsScreenWidth();
-			pbuf -= LbGraphicsScreenWidth();
+			cbuf -= RendererScreenWidth();
+			pbuf -= RendererScreenWidth();
 		}
 		hdim = h - hend;
 		blksize = animation.header.width * (long)hend;
@@ -1152,8 +1051,8 @@ long anim_make_FLI_LC(unsigned char *curdat, unsigned char *prvdat)
 					}
 				}
 			}
-			cbuf += LbGraphicsScreenWidth();
-			pbuf += LbGraphicsScreenWidth();
+			cbuf += RendererScreenWidth();
+			pbuf += RendererScreenWidth();
 		}
 	} else {
 		*(short *)animation.buffer_write_pointer = 0;
@@ -1419,7 +1318,7 @@ extern "C" TbBool anim_record_frame(unsigned char *screenbuf, unsigned char *pal
 {
 	if ((animation.state_flags & 0x01)==0) {
 		return false;
-	} else if (!anim_format_matches(MyScreenWidth/pixel_size,MyScreenHeight/pixel_size,LbGraphicsScreenBPP())) {
+	} else if (!anim_format_matches(MyScreenWidth,MyScreenHeight,LbGraphicsScreenBPP())) {
 		return false;
 	}
 	return anim_make_next_frame(screenbuf, palette);
@@ -1439,7 +1338,7 @@ extern "C" short anim_record()
 		if (LbFileExists(finalname)) {
 			continue;
 		}
-		return anim_open(finalname, 0, 0, MyScreenWidth/pixel_size,MyScreenHeight/pixel_size,8, 1);
+		return anim_open(finalname, 0, 0, MyScreenWidth,MyScreenHeight,8, 1);
 	}
 	ERRORLOG("No free file name for recorded movie");
 	return 0;

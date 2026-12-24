@@ -75,6 +75,7 @@ enum ComputerTaskTypes {
     CTT_AttackMagic,
     CTT_SellTrapsAndDoors,
     CTT_MoveGoldToTreasury,
+    CTT_SacrificeDiggers,
 };
 
 enum TrapDoorSellingCategory {
@@ -243,6 +244,12 @@ enum computer_process_func_list
 #define INVALID_COMPUTER_PLAYER NULL
 #define INVALID_COMPUTER_PROCESS NULL
 #define INVALID_COMPUTER_TASK &game.computer_task[0]
+
+enum ScriptPlayerControl {
+    SPCtrl_Off = 0,
+    SPCtrl_Computer,
+    SPCtrl_Human,
+};
 /******************************************************************************/
 #pragma pack(1)
 
@@ -281,25 +288,25 @@ struct ComputerDig {
     struct Coord3d pos_dest; /**< used by dig to position - the destination */
     struct Coord3d pos_begin; /**< used by dig to position (the start of the path) and for room dig/place (the centre of the room) */
     struct Coord3d pos_next; /**< used by dig to position - the next position in the path to check */
-    long distance; /**< used by dig to position - the distance between a given position and the destination */
+    int32_t distance; /**< used by dig to position - the distance between a given position and the destination */
     unsigned char hug_side; /**< used by dig to position - the rule to follow when hugging the wall (left-hand rule/side or right-hand rule/side) */
     SmallAroundIndex direction_around; /**< used by dig to position - the forwards direction of the path */
-    unsigned long action_success_flag; /**< this is always set to 1... but it's value is used to create a bool test: did action fail */
-    long number_of_failed_actions; /**< used by dig to position (incremented when gold is found but digflags is 0, or a mark for digging action failed) */
+    uint32_t action_success_flag; /**< this is always set to 1... but it's value is used to create a bool test: did action fail */
+    int32_t number_of_failed_actions; /**< used by dig to position (incremented when gold is found but digflags is 0, or a mark for digging action failed) */
     MapSubtlCoord last_backwards_step_stl_x; /**< used by dig to position - ?? when a dig action fails, we step backwards, this is this the X coordinate of the slab we stepped back in to */
     MapSubtlCoord last_backwards_step_stl_y; /**< used by dig to position - ?? when a dig action fails, we step backwards, this is this the Y coordinate of the slab we stepped back in to */
-    long calls_count; /**< used by dig to position */
-    long valuable_slabs_tagged; /**< used by dig to position - Amount of valuable slabs tagged for digging during this dig process. */
+    int32_t calls_count; /**< used by dig to position */
+    int32_t valuable_slabs_tagged; /**< used by dig to position - Amount of valuable slabs tagged for digging during this dig process. */
     /** Variables for digging (or placing) a room. */
     struct { 
-        long area; /**< The number of slabs in the room. */
-        long slabs_processed; /**< The number of slabs marked for digging or converted in to a room. */
+        int32_t area; /**< The number of slabs in the room. */
+        int32_t slabs_processed; /**< The number of slabs marked for digging or converted in to a room. */
         /** Variables for the spiral used to dig slabs/place rooms. */
         struct {
             SmallAroundIndex forward_direction; /**< The current direction we are moving through the spiral. */
-            long turns_made; /**< The number of turns made in the spiral. */
-            long steps_to_take_before_turning; /**< The number of steps to take before the next turn in the spiral. */
-            long steps_remaining_before_turn; /**< The number of steps we have left to take before we need to turn in the spiral. */
+            int32_t turns_made; /**< The number of turns made in the spiral. */
+            int32_t steps_to_take_before_turning; /**< The number of steps to take before the next turn in the spiral. */
+            int32_t steps_remaining_before_turn; /**< The number of steps we have left to take before we need to turn in the spiral. */
         } spiral;
     } room;
 };
@@ -341,7 +348,7 @@ struct ComputerTask {
     } move_gold;
     struct {
         struct Coord3d target_pos;
-        long repeat_num;
+        int32_t repeat_num;
     } magic_cta;
     struct {
         KeepPwrLevel power_level;
@@ -397,8 +404,13 @@ struct ComputerTask {
         short width;
         short height;
         RoomKind kind;
-        long area;
+        int32_t area;
     } create_room;
+    struct {
+        int max_level;
+        int digger_model_id;
+        CrtrStateId target_state;
+    } sacrifice_imp;
     struct {
         TbBool skip_speed;
     } slap_imps;
@@ -437,10 +449,10 @@ struct Computer2 { // sizeof = 5322
   // TODO we could use coord2d for trap locations
   struct Coord3d trap_locations[COMPUTER_TRAP_LOC_COUNT];
   /** Stores Sight Of Evil target points data. */
-  unsigned long soe_targets[COMPUTER_SOE_GRID_SIZE];
+  uint32_t soe_targets[COMPUTER_SOE_GRID_SIZE];
   short ongoing_process;
   short task_idx;
-  short held_thing_idx;
+  ThingIndex held_thing_idx;
 };
 
 /**
@@ -481,6 +493,8 @@ extern Comp_Check_Func computer_check_func_list[];
 struct Computer2 *get_computer_player_f(long plyr_idx,const char *func_name);
 #define get_computer_player(plyr_idx) get_computer_player_f(plyr_idx,__func__)
 TbBool computer_player_invalid(const struct Computer2 *comp);
+int32_t get_computer_assist_model(uint8_t aptype);
+int32_t get_random_skirmish_computer_model(void);
 long set_autopilot_type(PlayerNumber plridx, long aptype);
 /******************************************************************************/
 void shut_down_process(struct Computer2 *comp, struct ComputerProcess *cproc);
@@ -535,6 +549,7 @@ TbBool create_task_dig_to_gold(struct Computer2 *comp, const struct Coord3d star
 TbBool create_task_dig_to_entrance(struct Computer2 *comp, const struct Coord3d startpos, const struct Coord3d endpos, long parent_cproc_idx, long entroom_idx);
 TbBool create_task_magic_speed_up(struct Computer2 *comp, const struct Thing *creatng, KeepPwrLevel power_level);
 TbBool create_task_attack_magic(struct Computer2 *comp, const struct Thing *creatng, PowerKind pwkind, int repeat_num, KeepPwrLevel power_level, int gaction);
+TbBool create_task_sacrifice_diggers(struct Computer2 *comp, int max_level, int digger_model_id);
 TbResult script_computer_dig_to_location(long plyr_idx, TbMapLocation origin, TbMapLocation destination);
 
 TbBool computer_able_to_use_power(struct Computer2 *comp, PowerKind pwkind, KeepPwrLevel power_level, long amount);
@@ -573,12 +588,12 @@ void setup_computer_players2(void);
 void restore_computer_player_after_load(void);
 
 TbBool computer_force_dump_held_things_on_map(struct Computer2 *comp, const struct Coord3d *pos);
-TbBool computer_force_dump_specific_held_thing(struct Computer2 *comp, struct Thing *thing, const struct Coord3d *pos);
-TbBool thing_is_in_computer_power_hand_list(const struct Thing *thing, PlayerNumber plyr_idx);
 struct Thing* find_creature_for_defend_pickup(struct Computer2* comp);
 
 TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, long comp_model);
 TbBool script_support_setup_player_as_zombie_keeper(PlayerNumber plyr_idx);
+TbBool script_parse_computer_player_mode(const char *mode, char *player_type, unsigned char *control);
+void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, unsigned char control);
 TbBool reactivate_build_process(struct Computer2* comp, RoomKind rkind);
 /******************************************************************************/
 #ifdef __cplusplus

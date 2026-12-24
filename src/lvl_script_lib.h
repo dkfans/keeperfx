@@ -31,6 +31,7 @@ extern "C" {
 #endif
 
 #define COMMANDDESC_ARGS_COUNT    8
+#define SCRIPT_VAR_ENUM_COUNT    92
 
 enum TbScriptCommands {
     Cmd_NONE                               =  0,
@@ -129,7 +130,7 @@ enum TbScriptCommands {
     Cmd_MAKE_SAFE                          = 117,
     Cmd_LOCATE_HIDDEN_WORLD                = 118,
     Cmd_USE_SPECIAL_TRANSFER_CREATURE      = 119,
-    Cmd_CHANGE_CREATURES_ANNOYANCE         = 120,
+    Cmd_USE_SPECIAL_STEAL_HERO             = 120,
     Cmd_COMPUTER_DIG_TO_LOCATION           = 121,
     Cmd_DELETE_FROM_PARTY                  = 122,
     Cmd_SET_SACRIFICE_RECIPE               = 123,
@@ -205,10 +206,16 @@ enum TbScriptCommands {
     Cmd_QUICK_PLAYER_INFORMATION           = 193,
     Cmd_QUICK_PLAYER_OBJECTIVE_WITH_POS    = 194,
     Cmd_QUICK_PLAYER_INFORMATION_WITH_POS  = 195,
+    Cmd_COPY_CREATURE_TYPE                 = 196,
+    Cmd_TRIGGER_ACTION_POINT               = 197,
+    Cmd_SET_LEVEL_ENSIGN                   = 198,
+    Cmd_DISPLAY_VARIABLE_WITH_LABEL        = 199,
+    Cmd_CHANGE_CREATURES_ANNOYANCE         = 200,
 };
 
 struct ScriptLine {
   enum TbScriptCommands command;
+  int32_t file_version;
   long np[COMMANDDESC_ARGS_COUNT]; /**< Numeric parameters (to be changed into interpreted parameters, containing ie. in-game random) */
   char tcmnd[MAX_TEXT_LENGTH]; /**< Command text */
   char tp[COMMANDDESC_ARGS_COUNT][MAX_TEXT_LENGTH]; /**< Text parameters */
@@ -309,9 +316,9 @@ enum ScriptVariables {
   SVar_PLAYER_SCORE                    = 89,
   SVar_MANAGE_SCORE                    = 90,
   SVar_CONTROLLED_THING                = 91,
+  SVar_BATTLES_LOST_VS                 = 92,
+  SVar_BATTLES_WON_VS                  = 93,
  };
-
-
 
 extern const struct NamedCommand player_desc[];
 extern const struct NamedCommand controls_variable_desc[];
@@ -331,7 +338,7 @@ extern const struct NamedCommand variable_desc[];
 extern const struct NamedCommand dk1_variable_desc[];
 extern const struct NamedCommand fill_desc[];
 extern const struct NamedCommand set_door_desc[];
-extern const struct NamedCommand texture_pack_desc[];
+extern struct NamedCommand texture_pack_desc[];
 extern const struct NamedCommand locked_desc[];
 
 ThingModel parse_creature_name(const char *creature_name);
@@ -339,7 +346,9 @@ struct ScriptValue *allocate_script_value(void);
 struct Thing *script_process_new_object(ThingModel tngmodel, MapSubtlCoord stl_x, MapSubtlCoord stl_y, long arg, PlayerNumber plyr_idx, short move_angle);
 struct Thing* script_process_new_effectgen(ThingModel crmodel, TbMapLocation location, long range);
 struct Thing* script_process_new_corpse(ThingModel tngmodel, MapSubtlCoord stl_x, MapSubtlCoord stl_y, PlayerNumber plyr_idx, CrtrExpLevel exp_level, TbBool dying);
+void set_creature_property(ThingModel creature, int32_t property, TbBool enable);
 TbBool script_new_creature_type(const char* name);
+TbBool script_copy_creature_type(ThingModel source_id,const char* name);
 void command_init_value(struct ScriptValue* value, unsigned long var_index, unsigned long plr_range_id);
 void command_add_value(unsigned long var_index, unsigned long plr_range_id, long param1, long param2, long param3);
 void set_variable(int player_idx, long var_type, long var_idx, long new_val);
@@ -350,7 +359,9 @@ long parse_criteria(const char *criteria);
 #define get_players_range_single(plr_range_id) get_players_range_single_f(plr_range_id, __func__, text_line_number)
 long get_players_range_single_f(long plr_range_id, const char *func_name, long ln_num);
 TbBool parse_get_varib(const char *varib_name, int32_t *varib_id, int32_t *varib_type, long level_file_version);
-void get_chat_icon_from_value(const char* txt, char* id, char* type);
+void get_chat_icon_from_value(const char* txt, short* id, char* type);
+short get_chat_icon_sprite_idx_from_id(short id, char type);
+short get_chat_icon_sprite_idx(const char* txt);
 #define get_player_id(plrname, plr_range_id) get_player_id_f(plrname, plr_range_id, __func__, text_line_number)
 TbBool get_player_id_f(const char *plrname, int32_t *plr_range_id, const char *func_name, long ln_num);
 PlayerNumber get_objective_id_with_potential_target(const char* locname, PlayerNumber* target);

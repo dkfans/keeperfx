@@ -65,6 +65,7 @@ static const struct NamedCommand door_properties_commands[] = {
     {"SECRET",               DoMF_Secret},
     {"THICK",                DoMF_Thick},
     {"MIDAS",                DoMF_Midas},
+    {"INDESTRUCTIBLE",       DoMF_Indestructible},
     {NULL,                   0},
   };
 
@@ -257,8 +258,8 @@ static void assign_refresh_trap_anim_anim_id(const struct NamedField* named_fiel
 const struct NamedField trapdoor_door_named_fields[] = {
     //name           //pos    //field                                                                //default //min     //max    //NamedCommand
     {"NAME",                 0, field_t(struct DoorConfigStats, code_name),                0,   INT32_MIN,         UINT32_MAX, door_desc,                value_name,       assign_null},
-    {"NAMETEXTID",           0, field_t(struct DoorConfigStats, name_stridx),   GUIStr_Empty,   INT32_MIN,         UINT32_MAX, NULL,                     value_default,    assign_default},
-    {"TOOLTIPTEXTID",        0, field_t(struct DoorConfigStats, tooltip_stridx),GUIStr_Empty,   INT32_MIN,         UINT32_MAX, NULL,                     value_default,    assign_tooltip_idx_door},
+    {"NAMETEXTID",           0, field_t(struct DoorConfigStats, name_stridx),   GUIStr_Empty,   INT32_MIN,         UINT32_MAX, NULL,                     value_stringId,    assign_default},
+    {"TOOLTIPTEXTID",        0, field_t(struct DoorConfigStats, tooltip_stridx),GUIStr_Empty,   INT32_MIN,         UINT32_MAX, NULL,                     value_stringId,    assign_tooltip_idx_door},
     {"SYMBOLSPRITES",        0, field_t(struct DoorConfigStats, bigsym_sprite_idx),        0,   INT32_MIN,         UINT32_MAX, NULL,                     value_icon,       assign_icon},
     {"SYMBOLSPRITES",        1, field_t(struct DoorConfigStats, medsym_sprite_idx),        0,   INT32_MIN,         UINT32_MAX, NULL,                     value_icon,       assign_icon_update_trap_tab},
     {"POINTERSPRITES",       0, field_t(struct DoorConfigStats, pointer_sprite_idx),       0,   INT32_MIN,         UINT32_MAX, NULL,                     value_icon,       assign_icon_update_trap_tab},
@@ -299,8 +300,8 @@ const struct NamedField trapdoor_trap_named_fields[] = {
     {"SHOTS",                  0, field_t(struct TrapConfigStats, shots),                            0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"TIMEBETWEENSHOTS",       0, field_t(struct TrapConfigStats, shots_delay),                      0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"SELLINGVALUE",           0, field_t(struct TrapConfigStats, selling_value),                    0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
-    {"NAMETEXTID",             0, field_t(struct TrapConfigStats, name_stridx),                      0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
-    {"TOOLTIPTEXTID",          0, field_t(struct TrapConfigStats, tooltip_stridx),                   0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_tooltip_idx_trap},
+    {"NAMETEXTID",             0, field_t(struct TrapConfigStats, name_stridx),                      0,   INT32_MIN,         UINT32_MAX, NULL,                     value_stringId, assign_default},
+    {"TOOLTIPTEXTID",          0, field_t(struct TrapConfigStats, tooltip_stridx),                   0,   INT32_MIN,         UINT32_MAX, NULL,                     value_stringId, assign_tooltip_idx_trap},
     {"CRATE",                  0, NULL,0,                                                                           0,   INT32_MIN,         UINT32_MAX, object_desc,              value_default, assign_crate_trap},
     {"SYMBOLSPRITES",          0, field_t(struct TrapConfigStats, bigsym_sprite_idx),                0,   INT32_MIN,         UINT32_MAX, NULL,                        value_icon, assign_icon},
     {"SYMBOLSPRITES",          1, field_t(struct TrapConfigStats, medsym_sprite_idx),                0,   INT32_MIN,         UINT32_MAX, NULL,                        value_icon, assign_icon_update_trap_tab},
@@ -308,6 +309,7 @@ const struct NamedField trapdoor_trap_named_fields[] = {
     {"PANELTABINDEX",          0, field_t(struct TrapConfigStats, panel_tab_idx),                    0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_panel_tab_idx_trap},
     {"TRIGGERTYPE",            0, field_t(struct TrapConfigStats, trigger_type),                     0,   INT32_MIN,         UINT32_MAX, trap_trigger_type_commands,value_default, assign_default},
     {"ACTIVATIONTYPE",         0, field_t(struct TrapConfigStats, activation_type),                  0,   INT32_MIN,         UINT32_MAX, trap_activation_type_commands,value_default, assign_default},
+    {"ACTIVATIONLUAFUNC",      0, field_t(struct TrapConfigStats, activation_lua_func_idx),          0,   INT32_MIN,         UINT32_MAX, NULL,                     value_function, assign_default},
     {"EFFECTTYPE",             0, field_t(struct TrapConfigStats, created_itm_model),                0,   INT32_MIN,         UINT32_MAX, NULL,            value_activationeffect, assign_default},
     {"ACTIVATIONLEVEL",        0, field_t(struct TrapConfigStats, activation_level),                 0,          0,                 9, NULL,                        value_min1, assign_default},
     {"ANIMATIONID",            0, field_t(struct TrapConfigStats, sprite_anim_idx),                  0,   INT32_MIN,         UINT32_MAX, NULL,                      value_animid, assign_refresh_trap_anim_anim_id},
@@ -337,6 +339,7 @@ const struct NamedField trapdoor_trap_named_fields[] = {
     {"SHOTVECTOR",             2, field_t(struct TrapConfigStats, shotvector.z),                     0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"DESTRUCTIBLE",           0, field_t(struct TrapConfigStats, destructible),                     0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"UNSTABLE",               0, field_t(struct TrapConfigStats, unstable),                         0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
+    {"COLLISION",             -1, field_t(struct TrapConfigStats, collision_flags),                  0,   INT32_MIN,         UINT32_MAX, collision_flags_commands, value_flagsfield, assign_default},
     {"UNSELLABLE",             0, field_t(struct TrapConfigStats, unsellable),                       0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"PLACEONBRIDGE",          0, field_t(struct TrapConfigStats, place_on_bridge),                  0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},
     {"SHOTORIGIN",             0, field_t(struct TrapConfigStats, shot_shift_x),                     0,   INT32_MIN,         UINT32_MAX, NULL,                     value_default, assign_default},

@@ -225,7 +225,7 @@ const struct NamedField magic_shot_named_fields[] = {
   {"MAXRANGE",              0, field_t(struct ShotConfigStats, max_range),                   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"ANIMATION",             0, field_t(struct ShotConfigStats, sprite_anim_idx),             0,  INT32_MIN,  UINT32_MAX, NULL,                         value_animid,    assign_animid},
   {"ANIMATIONSIZE",         0, field_t(struct ShotConfigStats, sprite_size_max),             0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
-  {"SPELLEFFECT",           0, field_t(struct ShotConfigStats, cast_spell_kind),            0,  INT32_MIN,  UINT32_MAX, spell_desc,                   value_default,   assign_default},
+  {"SPELLEFFECT",           0, field_t(struct ShotConfigStats, cast_spell_kind),             0,  INT32_MIN,  UINT32_MAX, spell_desc,                   value_default,   assign_default},
   {"BOUNCEANGLE",           0, field_t(struct ShotConfigStats, bounce_angle),                0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"SIZE_XY",               0, field_t(struct ShotConfigStats, size_xy),                     0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"SIZE_YZ",               0, field_t(struct ShotConfigStats, size_z),                      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
@@ -237,27 +237,27 @@ const struct NamedField magic_shot_named_fields[] = {
   {"VISUALEFFECTHEALTH",    0, field_t(struct ShotConfigStats, visual.shot_health),          0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"HITWALLEFFECT",         0, field_t(struct ShotConfigStats, hit_generic.effect_model),    0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"HITWALLSOUND",          0, field_t(struct ShotConfigStats, hit_generic.sndsample_idx),   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"HITWALLSOUND",          1, field_t(struct ShotConfigStats, hit_generic.sndsample_range),   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"HITWALLSOUND",          1, field_t(struct ShotConfigStats, hit_generic.sndsample_range), 0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"HITCREATUREEFFECT",     0, field_t(struct ShotConfigStats, hit_creature.effect_model),   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"HITCREATURESOUND",      0, field_t(struct ShotConfigStats, hit_creature.sndsample_idx),  0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"HITCREATURESOUND",      1, field_t(struct ShotConfigStats, hit_creature.sndsample_range),  0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"HITCREATURESOUND",      1, field_t(struct ShotConfigStats, hit_creature.sndsample_range),0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"HITDOOREFFECT",         0, field_t(struct ShotConfigStats, hit_door.effect_model),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"HITDOORSOUND",          0, field_t(struct ShotConfigStats, hit_door.sndsample_idx),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"HITDOORSOUND",          1, field_t(struct ShotConfigStats, hit_door.sndsample_range),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"HITDOORSOUND",          1, field_t(struct ShotConfigStats, hit_door.sndsample_range),    0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"HITWATEREFFECT",        0, field_t(struct ShotConfigStats, hit_water.effect_model),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"HITWATERSOUND",         0, field_t(struct ShotConfigStats, hit_water.sndsample_idx),     0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"HITWATERSOUND",         1, field_t(struct ShotConfigStats, hit_water.sndsample_range),     0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"HITWATERSOUND",         1, field_t(struct ShotConfigStats, hit_water.sndsample_range),   0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"HITLAVAEFFECT",         0, field_t(struct ShotConfigStats, hit_lava.effect_model),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"HITLAVASOUND",          0, field_t(struct ShotConfigStats, hit_lava.sndsample_idx),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"HITLAVASOUND",          1, field_t(struct ShotConfigStats, hit_lava.sndsample_range),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"HITLAVASOUND",          1, field_t(struct ShotConfigStats, hit_lava.sndsample_range),    0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"DIGHITEFFECT",          0, field_t(struct ShotConfigStats, dig.effect_model),            0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"DIGHITSOUND",           0, field_t(struct ShotConfigStats, dig.sndsample_idx),           0,  INT32_MIN,  UINT32_MAX, NULL,                         value_sound_id,   assign_default},
-  {"DIGHITSOUND",           1, field_t(struct ShotConfigStats, dig.sndsample_range),           0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
+  {"DIGHITSOUND",           1, field_t(struct ShotConfigStats, dig.sndsample_range),         0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"EXPLOSIONEFFECTS",      0, field_t(struct ShotConfigStats, explode.effect1_model),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"EXPLOSIONEFFECTS",      1, field_t(struct ShotConfigStats, explode.effect2_model),       0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"EXPLOSIONEFFECTS",      2, field_t(struct ShotConfigStats, explode.around_effect1_model),0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
   {"EXPLOSIONEFFECTS",      3, field_t(struct ShotConfigStats, explode.around_effect2_model),0,  INT32_MIN,  UINT32_MAX, NULL,                         value_effOrEffEl,   assign_default},
-  {"WITHSTANDHITAGAINST",  -1, NULL,0,                                                                   0,  INT32_MIN,  INT32_MAX,  shotmodel_withstand_types,    value_flagsfield,   assign_withstand},
+  {"WITHSTANDHITAGAINST",  -1, NULL,                        0,                               0,  INT32_MIN,  INT32_MAX,  shotmodel_withstand_types,    value_flagsfield,   assign_withstand},
   {"ANIMATIONTRANSPARENCY", 0, field_t(struct ShotConfigStats, animation_transparency),      0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"DESTROYONHIT",          0, field_t(struct ShotConfigStats, destroy_on_first_hit),        0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
   {"BASEEXPERIENCEGAIN",    0, field_t(struct ShotConfigStats, experience_given_to_shooter), 0,  INT32_MIN,  UINT32_MAX, NULL,                         value_default,   assign_default},
@@ -448,7 +448,7 @@ const struct NamedCommand magic_use_func_commands[] = {
 };
 
 
-const Expand_Check_Func powermodel_expand_check_func_list[] = {
+unsigned char (*const powermodel_expand_check_func_list[])(PlayerNumber plyr_idx, const struct UserState *ustate) = {
   NULL,
   general_expand_check,
   sight_of_evil_expand_check,
@@ -503,8 +503,8 @@ static const struct NamedField magic_powers_named_fields[] = {
     {"DURATION",       0, field_t(struct PowerConfigStats, duration),               0, INT32_MIN,UINT32_MAX, NULL,                                value_default,   assign_default},
     {"CASTABILITY",   -1, field_t(struct PowerConfigStats, can_cast_flags),         0,         0,UINT64_MAX, (struct NamedCommand*)powermodel_castability_commands, value_longflagsfield,   assign_default},
     {"ARTIFACT",       0, field_t(struct PowerConfigStats, artifact_model),         0, INT32_MIN,UINT32_MAX, object_desc,                         value_default,   assign_artifact},
-    {"NAMETEXTID",     0, field_t(struct PowerConfigStats, name_stridx),            0, INT32_MIN,UINT32_MAX, NULL,                                value_default,   assign_default},
-    {"TOOLTIPTEXTID",  0, field_t(struct PowerConfigStats, tooltip_stridx),         0, INT32_MIN,UINT32_MAX, NULL,                                value_default,   assign_default},
+    {"NAMETEXTID",     0, field_t(struct PowerConfigStats, name_stridx),            0, INT32_MIN,UINT32_MAX, NULL,                                value_stringId,   assign_default},
+    {"TOOLTIPTEXTID",  0, field_t(struct PowerConfigStats, tooltip_stridx),         0, INT32_MIN,UINT32_MAX, NULL,                                value_stringId,   assign_default},
     {"SYMBOLSPRITES",  0, field_t(struct PowerConfigStats, bigsym_sprite_idx),      0, INT32_MIN,UINT32_MAX, NULL,                                value_icon,      assign_icon},
     {"SYMBOLSPRITES",  1, field_t(struct PowerConfigStats, medsym_sprite_idx),      0, INT32_MIN,UINT32_MAX, NULL,                                value_icon,      assign_icon},
     {"POINTERSPRITES", 0, field_t(struct PowerConfigStats, pointer_sprite_idx),     0, INT32_MIN,UINT32_MAX, NULL,                                value_icon,      assign_icon},
@@ -758,7 +758,7 @@ TbBool parse_magic_spell_blocks(char *buf, long len, const char *config_textname
           {
               k = atoi(word_buf);
               if (k == 0 && word_buf[0] != '0')
-                  k = (int)get_sound_id(word_buf);
+                  k = sound_id_from_text(word_buf);
               spconf->caster_affect_sound = k;
               n++;
           }
@@ -1402,22 +1402,32 @@ TbBool add_power_to_player(PowerKind pwkind, PlayerNumber plyr_idx)
 
 void remove_power_from_player(PowerKind pwkind, PlayerNumber plyr_idx)
 {
+    if (decrease_power_level_of_player(pwkind, plyr_idx) && (get_dungeon(plyr_idx)->magic_level[pwkind] == 0))
+        power_lost_side_effects(pwkind, plyr_idx);
+}
+
+TbBool decrease_power_level_of_player(PowerKind pwkind, PlayerNumber plyr_idx)
+{
     struct Dungeon* dungeon = get_dungeon(plyr_idx);
-    struct PlayerInfo* player;
-    struct Thing* thing;
     if (dungeon_invalid(dungeon))
     {
         ERRORLOG("Cannot remove spell %s from invalid dungeon %d!",power_code_name(pwkind),(int)plyr_idx);
-        return;
+        return false;
     }
     long i = dungeon->magic_level[pwkind];
     if (i < 1)
     {
         ERRORLOG("Cannot remove spell %s (%d) from player %d as he doesn't have it!",power_code_name(pwkind),(int)pwkind,(int)plyr_idx);
-        return;
+        return false;
     }
     SYNCDBG(4,"Decreasing spell %s of player %d to level %d",power_code_name(pwkind),(int)plyr_idx,(int)i-1);
     dungeon->magic_level[pwkind] = i-1;
+    return true;
+}
+
+void power_lost_side_effects(PowerKind pwkind, PlayerNumber plyr_idx)
+{
+    struct Thing* thing;
     switch (pwkind)
     {
     case PwrK_OBEY:
@@ -1433,11 +1443,13 @@ void remove_power_from_player(PowerKind pwkind, PlayerNumber plyr_idx)
             turn_off_power_call_to_arms(plyr_idx);
         break;
     case PwrK_POSSESS:
-        player = get_player(plyr_idx);
-        if (player->view_type == PVT_CreatureContrl)
+        for (NetUserId user = 0; user < MAX_NET_USERS; user++)
         {
-            thing = thing_get(player->controlled_thing_idx);
-            prepare_to_controlled_creature_death(thing);
+            if (get_net_user_player_number(user) == plyr_idx && get_user_view_type(user) == PVT_CreatureContrl)
+            {
+                thing = thing_get(get_user_state(user)->controlled_thing_idx);
+                prepare_to_controlled_creature_death(thing);
+            }
         }
         break;
     }

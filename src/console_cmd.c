@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "observer.h"
 #include "console_cmd.h"
 #include "globals.h"
 
@@ -39,6 +40,7 @@
 #include "creature_states_hero.h"
 #include "dungeon_data.h"
 #include "frontend.h"
+#include "game_saves.h"
 #include "frontmenu_ingame_evnt.h"
 #include "frontmenu_ingame_tabs.h"
 #include "game_legacy.h"
@@ -46,6 +48,7 @@
 #include "gui_boxmenu.h"
 #include "gui_msgs.h"
 #include "gui_soundmsgs.h"
+#include "gui_topmsg.h"
 #include "gui_tooltips.h"
 #include "keeperfx.hpp"
 #include "lvl_script_lib.h"
@@ -71,6 +74,12 @@
 #include <string.h>
 #include <math.h>
 #include "lua_base.h"
+#include "net_resync.h"
+#include "net_game.h"
+#include "local_camera.h"
+#include "kjm_input.h"
+#include "timer.h"
+#include "kfx/save/SaveManager.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -120,13 +129,100 @@ enum AutoCompletionFlags {
 #define AUTO_COMP_RET_COMPLETE_UNIQUE -2
 #define AUTO_COMP_RET_NOT_FOUND -3 // zero possibility
 #define AUTO_COMP_RET_AMBIGUOUS -4 // multiple possibilities
+#define COMMAND_FAILURE_SECONDS 2
 int do_complete_from_candidates(const char *key_list[], int key_cnt, char *completion_str, size_t completion_len, size_t completion_size, enum AutoCompletionFlags check_flag, char **poss_str_ret);
 int do_complete_from_prioritized_candidates(const char *key_list[], int primary_cnt, int secondary_cnt, int prio_threshold_len, char *completion_str, size_t completion_len, size_t completion_size, char **poss_str_ret);
 void do_param1_completion_for_name_command(PlayerNumber plyr_idx, char *args_str, size_t args_size, const char *desc_str, struct NamedCommand *primary_name_desc, struct NamedCommand *secondary_name_desc, int prio_threshold_len, TbBool add_random);
 
 
 extern void render_set_sprite_debug(int level);
-extern TbBool process_players_global_packet_action(PlayerNumber plyr_idx);
+
+static struct PlayerInfo *console_cmd_player(PlayerNumber plyr_idx)
+{
+    if ((plyr_idx == PLAYER_NEUTRAL) && observer_is_active()) {
+        return &local_observer_player;
+    }
+    return get_player(plyr_idx);
+}
+
+// player's user, or if that's invalid then the local user
+static NetUserId console_cmd_user(PlayerNumber plyr_idx)
+{
+    NetUserId user = get_player_primary_user(console_cmd_player(plyr_idx));
+    if (user < 0) {
+        user = get_local_user();
+    }
+    return user;
+}
+
+static TbBool console_cmd_cheats_allowed(PlayerNumber plyr_idx)
+{
+    if (console_cmd_player(plyr_idx) == &local_observer_player) {
+        return !network_is_active() || user_cheats_allowed(SERVER_ID);
+    }
+    return user_cheats_allowed(console_cmd_user(plyr_idx));
+}
+
+static struct Thing *console_cmd_selected_thing(PlayerNumber plyr_idx)
+{
+    const struct UserState *ustate = get_player_primary_user_state(console_cmd_player(plyr_idx));
+    if (user_state_invalid(ustate))
+        return INVALID_THING;
+    struct Thing *thing = thing_get(ustate->cheatselection.chosen_thing_idx);
+    if (!thing_exists(thing) || thing->creation_turn != ustate->cheatselection.chosen_thing_creation)
+        return INVALID_THING;
+    return thing;
+}
+
+static struct Room *console_cmd_selected_room(PlayerNumber plyr_idx)
+{
+    const struct UserState *ustate = get_player_primary_user_state(console_cmd_player(plyr_idx));
+    if (user_state_invalid(ustate))
+        return INVALID_ROOM;
+    struct Room *room = room_get(ustate->cheatselection.chosen_room_idx);
+    if (!room_exists(room) || room->creation_turn != ustate->cheatselection.chosen_room_creation)
+        return INVALID_ROOM;
+    return room;
+}
+
+static MapCoord console_cmd_cursor_x;
+static MapCoord console_cmd_cursor_y;
+static TbBool console_cmd_issued_here;
+
+static void show_command_failure(const char *fmt_str, ...)
+{
+    if (!console_cmd_issued_here) {
+        return;
+    }
+    va_list val;
+    va_start(val, fmt_str);
+    show_onscreen_msg_va(COMMAND_FAILURE_SECONDS * turns_per_second, fmt_str, val);
+    va_end(val);
+}
+
+static void console_cmd_cursor(MapCoord *x, MapCoord *y)
+{
+    *x = console_cmd_cursor_x;
+    *y = console_cmd_cursor_y;
+}
+
+void console_cmd_default_cursor(const struct PlayerInfo *player, MapCoord *x, MapCoord *y)
+{
+    if (player == &local_observer_player) {
+        const struct Camera *cam = get_local_active_camera();
+        *x = cam->mappos.x.val;
+        *y = cam->mappos.y.val;
+        return;
+    }
+    const struct UserState *ustate = get_player_primary_user_state(player);
+    if (user_state_invalid(ustate)) {
+        *x = 0;
+        *y = 0;
+        return;
+    }
+    *x = ustate->dungeon_camera.x;
+    *y = ustate->dungeon_camera.y;
+}
 
 static struct GuiBoxOption cmd_comp_procs_data[COMPUTER_PROCESSES_COUNT + 3] = {
   {"!", 1, NULL, NULL, 0, 0, 0, 0, 0, 0, 0, 0 }
@@ -184,7 +280,7 @@ static TbBool script_set_pool(PlayerNumber player_idx, const char *creature, con
 
 static char cmd_comp_events_label[COMPUTER_EVENTS_COUNT][COMMAND_WORD_LEN + 8];
 
-static PlayerNumber get_player_number_for_command(char *msg);
+static PlayerNumber get_player_number_for_command(PlayerNumber default_plyr_idx, char *msg);
 static char get_door_number_for_command(char* msg);
 static char get_trap_number_for_command(char* msg);
 static long get_creature_model_for_command(char *msg);
@@ -215,7 +311,7 @@ static long cmd_comp_procs_update(struct GuiBox *gbox, struct GuiBoxOption *gopt
         if (cproc != NULL)
         {
             char *label = (char*)goptn[i].label;
-            sprintf(label, "%02lx", cproc->flags);
+            sprintf(label, "%02" PRIx32, cproc->flags);
             label[2] = ' ';
         }
     }
@@ -310,35 +406,31 @@ static void str_replace(char *str, int from, int to)
 
 static TbBool cmd_magic_instance(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * creature_str = strsep_param_with_space(&args);
     if (creature_str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as creature");
+        show_command_failure("require parameter 1 as creature");
         return false;
     }
     char * slot_str = strsep_param_with_space(&args);
     if (slot_str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as slot");
+        show_command_failure("require parameter 2 as slot");
         return false;
     }
     char * instance_str = strsep_param_with_space(&args);
     if (instance_str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 3 as instance");
+        show_command_failure("require parameter 3 as instance");
         return false;
     }
     str_replace(creature_str, '.', '_');
     str_replace(instance_str, '.', '_');
     int creature = get_id(creature_desc, creature_str);
     if (creature == -1) {
-        targeted_message_add(MsgType_Player, 10, plyr_idx, GUI_MESSAGES_DELAY, "Invalid creature");
+        show_command_failure("Invalid creature");
         return false;
     }
     int slot = atoi(slot_str);
     if (slot < 0 || slot > 9) {
-        targeted_message_add(MsgType_Player, 10, plyr_idx, GUI_MESSAGES_DELAY, "Invalid slot");
+        show_command_failure("Invalid slot");
         return false;
     }
     int instance = get_id(instance_desc, instance_str);
@@ -346,7 +438,7 @@ static TbBool cmd_magic_instance(PlayerNumber plyr_idx, char * args)
         instance = atoi(instance_str);
     }
     if (instance <= 0) {
-        targeted_message_add(MsgType_Player, 10, plyr_idx, GUI_MESSAGES_DELAY, "Invalid instance");
+        show_command_failure("Invalid instance");
         return false;
     }
     struct CreatureModelConfig* crconf = creature_stats_get(creature);
@@ -398,7 +490,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         pr4_str += strspn(pr4_str, " ");
     }
 
-    const int suggested_key_max = 2048;
+    enum { suggested_key_max = 2048 };
     const char *suggested_key_list[suggested_key_max];
     memset(suggested_key_list, 0, sizeof(suggested_key_list));
     int suggested_key_cnt = 0;
@@ -415,7 +507,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         int ret = do_complete_from_candidates(suggested_key_list, suggested_key_cnt, pr1_str, pr1_len, args_size-(pr1_str-args_str), check_flag, &poss_str);
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
-                targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible creature model: %s", poss_str);
+                targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible creature model: %s", poss_str);
             free(poss_str);
             return;
         }
@@ -423,7 +515,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE)
             return;
         if (ret == AUTO_COMP_RET_NOT_FOUND) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported creature model");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported creature model");
             return;
         }
         if (ret < 0)
@@ -436,7 +528,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
     (void)pr2_len;
 
     if (pr3_str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Auto completion for magic shot is not supported");
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Auto completion for magic shot is not supported");
         return;
     }
 
@@ -455,7 +547,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         int ret = do_complete_from_candidates(suggested_key_list, suggested_key_cnt, pr3_str, pr3_len, args_size-(pr3_str-args_str), check_flag, &poss_str);
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
-                targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 3: Possible magic instance: %s", poss_str);
+                targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 3: Possible magic instance: %s", poss_str);
             free(poss_str);
             return;
         }
@@ -463,7 +555,7 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
         if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
             return;
         if (ret == AUTO_COMP_RET_NOT_FOUND) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 3: Unsupported magic instance");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 3: Unsupported magic instance");
             return;
         }
         if (ret < 0)
@@ -474,13 +566,13 @@ void param_completion_for_magic_instance(PlayerNumber plyr_idx, char *args_str, 
     if (pr4_str == NULL)
         return;
 
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for the first 3 parameters now");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for the first 3 parameters now");
 }
 
 
 TbBool cmd_stats(PlayerNumber plyr_idx, char * args)
 {
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "turn fps is %d, draw fps is %d", turns_per_second, fps_limit_current);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "turn fps is %d, draw fps is %d", turns_per_second, fps_limit_current);
     return true;
 }
 
@@ -489,7 +581,7 @@ TbBool cmd_fps_turn(PlayerNumber plyr_idx, char * args)
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
         turns_per_second = start_params.num_fps;
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Framerate/Turn is %d fps", turns_per_second);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Framerate/Turn is %d fps", turns_per_second);
     } else {
         turns_per_second = atoi(pr1str);
     }
@@ -533,6 +625,16 @@ TbBool cmd_network_stats(PlayerNumber plyr_idx, char * args)
     return true;
 }
 
+TbBool cmd_disconnect(PlayerNumber plyr_idx, char * args)
+{
+    NETLOG("Simulating a lost connection");
+    netstate.simulating_disconnect = true;
+    turn_off_all_menus();
+    free_swipe_graphic();
+    process_user_leave_game_packet(get_local_user());
+    return true;
+}
+
 TbBool cmd_quit(PlayerNumber plyr_idx, char * args)
 {
     quit_game = 1;
@@ -553,7 +655,7 @@ TbBool cmd_time(PlayerNumber plyr_idx, char * args)
 TbBool cmd_timer_toggle(PlayerNumber plyr_idx, char * args)
 {
     game_flags2 ^= GF2_Timer;
-    struct PlayerInfo * player = get_player(plyr_idx);
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     if ( (player->victory_state == VicS_WonLevel) && (timer_enabled()) && (TimerGame) ) {
         struct Dungeon * dungeon = get_my_dungeon();
         TimerTurns = dungeon->lvstats.hopes_dashed;
@@ -564,7 +666,7 @@ TbBool cmd_timer_toggle(PlayerNumber plyr_idx, char * args)
 TbBool cmd_timer_switch(PlayerNumber plyr_idx, char * args)
 {
     TimerGame ^= 1;
-    struct PlayerInfo * player = get_player(plyr_idx);
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     if ( (player->victory_state == VicS_WonLevel) && (timer_enabled()) && (TimerGame) ) {
         struct Dungeon * dungeon = get_my_dungeon();
         TimerTurns = dungeon->lvstats.hopes_dashed;
@@ -574,7 +676,7 @@ TbBool cmd_timer_switch(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_turn(PlayerNumber plyr_idx, char * args)
 {
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "turn %ld", get_gameturn());
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "turn %ld", get_gameturn());
     return true;
 }
 
@@ -595,21 +697,20 @@ TbBool cmd_game_save(PlayerNumber plyr_idx, char * args)
 {
     char * pr1str = strsep_param_with_space(&args);
     long slot_num = (pr1str != NULL) ? atoi(pr1str) : 0;
-    if (slot_num < 0 || slot_num >= TOTAL_SAVE_SLOTS_COUNT)
+    if (slot_num < 0 || slot_num >= SAVE_SLOTS_LIMIT)
     {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slot_num [%d] exceeds [%d,%d)", slot_num, 0, TOTAL_SAVE_SLOTS_COUNT);
+        show_command_failure("slot_num [%d] exceeds [%d,%d)", slot_num, 0, SAVE_SLOTS_LIMIT);
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str != NULL) {
-        fill_game_catalogue_slot(slot_num, pr2str);
+        SaveManager_FillSlot((int)slot_num, pr2str);
     }
     set_flag(game.operation_flags, GOF_Paused); // games are saved in a paused state
-    TbBool result = save_game(slot_num);
+    TbBool result = SaveManager_Save((int)slot_num);
     if (result) {
         output_message(SMsg_GameSaved, 0);
     } else {
-        ERRORLOG("Error in save!");
         create_error_box(GUIStr_ErrorSaving);
     }
     clear_flag(game.operation_flags, GOF_Paused); // unpause after save attempt
@@ -620,24 +721,74 @@ TbBool cmd_game_load(PlayerNumber plyr_idx, char * args)
 {
     char * pr1str = strsep_param_with_space(&args);
     long slot_num = (pr1str != NULL) ? atoi(pr1str) : 0;
-    if (slot_num < 0 || slot_num >= TOTAL_SAVE_SLOTS_COUNT)
+    if (slot_num < 0 || slot_num >= SAVE_SLOTS_LIMIT)
     {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slot_num [%d] exceeds [%d,%d)", slot_num, 0, TOTAL_SAVE_SLOTS_COUNT);
+        show_command_failure("slot_num [%d] exceeds [%d,%d)", slot_num, 0, SAVE_SLOTS_LIMIT);
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     TbBool Pause = (pr2str != NULL) ? atoi(pr2str) : false;
-    if (is_save_game_loadable(slot_num)) {
-        if (load_game(slot_num)) {
-            set_flag_value(game.operation_flags, GOF_Paused, Pause); // unpause, because games are saved whilst paused
-            return true;
-        } else {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unable to load game %d", slot_num);
-        }
-    } else {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unable to load game %d", slot_num);
+    enum SaveCheckResult why;
+    enum SaveLoadOutcome outcome = SaveManager_Load((int)slot_num, &why);
+    if (outcome == SvLoad_Done) {
+        set_flag_value(game.operation_flags, GOF_Paused, Pause); // unpause, because games are saved whilst paused
+        return true;
     }
+    if (outcome == SvLoad_Refused) {
+        // Nothing has been changed, so the current game carries on
+        show_command_failure("%s", get_string(SaveManager_CheckMessage(why)));
+        return false;
+    }
+    // Part of the save was already applied, so the current game can't carry on.
+    // frontend_queue_message, not frontend_load_game_failed: this command runs
+    // in-game, so the usual post-game menu logic should still pick the
+    // destination (e.g. the landview mid-campaign).
+    frontend_queue_message(GUIStr_SaveLoadFailed);
+    quit_game = 1;
     return false;
+}
+
+/** game.check [slot]: with a slot, reads and decodes that save in full; without, lists the saves that can't be loaded. */
+TbBool cmd_game_check(PlayerNumber plyr_idx, char * args)
+{
+    char detail[256];
+    char * pr1str = strsep_param_with_space(&args);
+    if (pr1str != NULL)
+    {
+        long slot_num = atoi(pr1str);
+        if (slot_num < 0 || slot_num >= SAVE_SLOTS_LIMIT)
+        {
+            show_command_failure("slot_num [%d] exceeds [%d,%d)", slot_num, 0, SAVE_SLOTS_LIMIT);
+            return false;
+        }
+        enum SaveCheckResult chk = SaveManager_Verify((int)slot_num, detail, sizeof(detail));
+        if (chk == SvChk_Loadable)
+        {
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slot %d is fine", (int)slot_num);
+            return true;
+        }
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slot %d: %s (%s)", (int)slot_num,
+            get_string(SaveManager_CheckMessage(chk)), detail);
+        return false;
+    }
+    SaveManager_LoadCatalogue();
+    int checked = 0;
+    int problems = 0;
+    for (long slot_num = 0; slot_num < SaveManager_SlotCount(); slot_num++)
+    {
+        if ((SaveManager_Entry((int)slot_num)->flags & CEF_InUse) == 0)
+            continue;
+        checked++;
+        enum SaveCheckResult chk = SaveManager_Check((int)slot_num, detail, sizeof(detail));
+        if (chk == SvChk_Loadable)
+            continue;
+        problems++;
+        if (problems <= 5) // the rest is in the log
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slot %d: %s (%s)", (int)slot_num,
+                get_string(SaveManager_CheckMessage(chk)), detail);
+    }
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%d saves, %d can't be loaded", checked, problems);
+    return (problems == 0);
 }
 
 TbBool cmd_cls(PlayerNumber plyr_idx, char * args)
@@ -648,13 +799,13 @@ TbBool cmd_cls(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_ver(PlayerNumber plyr_idx, char * args)
 {
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, PRODUCT_VERSION);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, PRODUCT_VERSION);
     return true;
 }
 
 TbBool cmd_volume(PlayerNumber plyr_idx, char * args)
 {
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s: %d %s: %d", get_string(340), settings.sound_volume, get_string(341), settings.music_volume);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s: %d %s: %d", get_string(340), settings.sound_volume, get_string(341), settings.music_volume);
     return true;
 }
 
@@ -663,9 +814,9 @@ TbBool cmd_volume_sound(PlayerNumber plyr_idx, char * args)
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL || !parameter_is_number(pr1str)) {
         if (pr1str == NULL)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+            show_command_failure("require parameter 1");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "parameter 1 requires a number");
+            show_command_failure("parameter 1 requires a number");
         return false;
     }
     settings.sound_volume = atoi(pr1str);
@@ -682,9 +833,9 @@ TbBool cmd_volume_music(PlayerNumber plyr_idx, char * args)
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL || !parameter_is_number(pr1str)) {
         if (pr1str == NULL)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+            show_command_failure("require parameter 1");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "parameter 1 requires a number");
+            show_command_failure("parameter 1 requires a number");
         return false;
     }
     settings.music_volume = atoi(pr1str);
@@ -698,13 +849,9 @@ TbBool cmd_volume_music(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_compuchat(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     } else if ((strcasecmp(pr1str, "scarce") == 0) || (strcasecmp(pr1str, "1") == 0)) {
         for (int i = 0; i < PLAYERS_COUNT; i++) {
@@ -718,10 +865,10 @@ TbBool cmd_compuchat(PlayerNumber plyr_idx, char * args)
         }
         game.computer_chat_flags = CChat_TasksScarce;
     } else if ((strcasecmp(pr1str, "frequent") == 0) || (strcasecmp(pr1str, "2") == 0)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s", pr1str);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s", pr1str);
         game.computer_chat_flags = CChat_TasksScarce | CChat_TasksFrequent;
     } else {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "none");
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "none");
         game.computer_chat_flags = CChat_None;
     }
     return true;
@@ -729,18 +876,14 @@ TbBool cmd_compuchat(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_comp_procs(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player idx");
+        show_command_failure("require parameter 1 as player idx");
         return false;
     }
     int id = atoi(pr1str);
     if (id < 0 || id >= PLAYERS_COUNT) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
+        show_command_failure("player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
         return false;
     }
     int i = cmd_comp_list(id, COMPUTER_PROCESSES_COUNT,
@@ -756,65 +899,52 @@ TbBool cmd_comp_procs(PlayerNumber plyr_idx, char * args)
     i++;
     cmd_comp_procs_data[i].label = "!";
     cmd_comp_procs_data[i].is_enabled = 0;
-    gui_cheat_box_2 = gui_create_box(my_mouse_x, 20, cmd_comp_procs_data);
+    gui_cheat_box_2 = gui_create_box(GetMouseX(), 20, cmd_comp_procs_data);
     return true;
 }
 
 TbBool cmd_comp_events(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player idx");
+        show_command_failure("require parameter 1 as player idx");
         return false;
     }
     int id = atoi(pr1str);
     if (id < 0 || id >= PLAYERS_COUNT) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
+        show_command_failure("player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
         return false;
     }
     cmd_comp_list(id, COMPUTER_EVENTS_COUNT,
         cmd_comp_events_data, cmd_comp_events_label,
         &get_event_name, &get_event_flags, NULL);
     cmd_comp_events_data[0].active_cb = NULL;
-    gui_cheat_box_2 = gui_create_box(my_mouse_x, 20, cmd_comp_events_data);
+    gui_cheat_box_2 = gui_create_box(GetMouseX(), 20, cmd_comp_events_data);
     return true;
 }
 
 TbBool cmd_comp_checks(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player idx");
+        show_command_failure("require parameter 1 as player idx");
         return false;
     }
     int id = atoi(pr1str);
     if (id < 0 || id >= PLAYERS_COUNT) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
+        show_command_failure("player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT-1);
         return false;
     }
     cmd_comp_list(id, COMPUTER_CHECKS_COUNT,
         cmd_comp_checks_data, cmd_comp_checks_label,
         &get_check_name, &get_check_flags, &cmd_comp_checks_click);
     cmd_comp_checks_data[0].active_cb = NULL;
-    gui_cheat_box_2 = gui_create_box(my_mouse_x, 20, cmd_comp_checks_data);
+    gui_cheat_box_2 = gui_create_box(GetMouseX(), 20, cmd_comp_checks_data);
     return true;
 }
 
 TbBool cmd_reveal(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
     int r = 0;
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str != NULL) {
@@ -822,30 +952,27 @@ TbBool cmd_reveal(PlayerNumber plyr_idx, char * args)
     }
     if (r > 0) {
         int radius_offset = r / 2;
-        struct Packet * pckt = get_packet_direct(player->packet_num);
-        MapSubtlCoord stl_x = coord_subtile(pckt->pos_x);
-        MapSubtlCoord stl_y = coord_subtile(pckt->pos_y);
-        clear_dig_for_map_rect(player->id_number,
+        MapCoord cursor_x;
+        MapCoord cursor_y;
+        console_cmd_cursor(&cursor_x, &cursor_y);
+        MapSubtlCoord stl_x = coord_subtile(cursor_x);
+        MapSubtlCoord stl_y = coord_subtile(cursor_y);
+        clear_dig_for_map_rect(plyr_idx,
                                 subtile_slab(stl_x - radius_offset),
                                 subtile_slab(stl_x + r - radius_offset),
                                 subtile_slab(stl_y - radius_offset),
                                 subtile_slab(stl_y + r - radius_offset)
         );
-        reveal_map_rect(player->id_number, stl_x - radius_offset, stl_x + r - radius_offset, stl_y - radius_offset, stl_y + r - radius_offset);
-        panel_map_update(stl_x - radius_offset, stl_x + r - radius_offset, stl_y - radius_offset, stl_y + r - radius_offset);
+        reveal_map_rect(plyr_idx, stl_x - radius_offset, stl_x + r - radius_offset, stl_y - radius_offset, stl_y + r - radius_offset);
+        panel_map_update(stl_x - radius_offset, stl_y - radius_offset, r, r);
     } else {
-        reveal_whole_map(player);
+        reveal_whole_map(get_player(plyr_idx));
     }
     return true;
 }
 
 TbBool cmd_conceal(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
     int r = 0;
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str != NULL) {
@@ -853,30 +980,28 @@ TbBool cmd_conceal(PlayerNumber plyr_idx, char * args)
     }
     if (r > 0) {
         int radius_offset = r / 2;
-        struct Packet * pckt = get_packet_direct(player->packet_num);
-        MapSubtlCoord stl_x = coord_subtile((pckt->pos_x));
-        MapSubtlCoord stl_y = coord_subtile((pckt->pos_y));
-        conceal_map_area(player->id_number, stl_x - radius_offset, stl_x + r - radius_offset, stl_y - radius_offset, stl_y + r - radius_offset, false);
+        MapCoord cursor_x;
+        MapCoord cursor_y;
+        console_cmd_cursor(&cursor_x, &cursor_y);
+        MapSubtlCoord stl_x = coord_subtile((cursor_x));
+        MapSubtlCoord stl_y = coord_subtile((cursor_y));
+        conceal_map_area(plyr_idx, stl_x - radius_offset, stl_x + r - radius_offset, stl_y - radius_offset, stl_y + r - radius_offset, false);
     } else {
-        conceal_map_area(player->id_number, 0, game.map_subtiles_x - 1, 0, game.map_subtiles_y - 1, false);
+        conceal_map_area(plyr_idx, 0, game.map_subtiles_x - 1, 0, game.map_subtiles_y - 1, false);
     }
     return true;
 }
 
 TbBool cmd_comp_kill(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player idx");
+        show_command_failure("require parameter 1 as player idx");
         return false;
     }
     int id = atoi(pr1str);
     if (id < 0 || id > PLAYERS_COUNT) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT);
+        show_command_failure("player idx [%d] exceeds [%d,%d]", id, 0, PLAYERS_COUNT);
         return false;
     }
     struct Thing * thing = get_player_soul_container(id);
@@ -884,46 +1009,47 @@ TbBool cmd_comp_kill(PlayerNumber plyr_idx, char * args)
     return true;
 }
 
+TbBool cmd_gg(PlayerNumber plyr_idx, char* args)
+{
+    struct Thing* thing = get_player_soul_container(plyr_idx);
+    if (thing_is_invalid(thing))
+        return false;
+    thing->health = 0;
+    return true;
+}
+
 TbBool cmd_player_score(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     struct Dungeon * dungeon = get_dungeon(id);
     if (dungeon_invalid(dungeon)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "dungeon is invalid");
+        show_command_failure("dungeon is invalid");
         return false;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Player %d score: %ld", id,
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Player %d score: %ld", id,
                             dungeon->total_score);
     return true;
 }
 
 TbBool cmd_player_flag(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     struct Dungeon * dungeon = get_dungeon(id);
     if (dungeon_invalid(dungeon)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "dungeon is invalid");
+        show_command_failure("dungeon is invalid");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     unsigned char flg_id = (pr2str != NULL) ? atoi(pr2str) : 0;
     if (flg_id >= SCRIPT_FLAGS_COUNT) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "script flag [%d] exceeds");
+        show_command_failure("script flag [%d] exceeds [%d,%d)", flg_id, 0, SCRIPT_FLAGS_COUNT);
         return false;
     }
     char * pr3str = strsep_param_with_space(&args);
     if (pr3str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Player %d flag %d value: %d", id,
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Player %d flag %d value: %d", id,
                                 flg_id, dungeon->script_flags[flg_id]);
     } else {
         dungeon->script_flags[flg_id] = atoi(pr3str);
@@ -933,41 +1059,33 @@ TbBool cmd_player_flag(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_comp_me(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     if (!setup_a_computer_player(plyr_idx, atoi(pr1str))) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "unable to set assistant");
+        show_command_failure("unable to set assistant");
         return false;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "computer assistant is %d", atoi(pr1str));
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "computer assistant is %d", atoi(pr1str));
     return true;
 }
 
 
 TbBool cmd_give_trap(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     long id = get_trap_number_for_command(pr1str);
     if (id <= 0 || id > game.conf.trapdoor_conf.trap_types_count) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "trap number [%d] exceeds (%d,%d]", id, 0, game.conf.trapdoor_conf.trap_types_count);
+        show_command_failure("trap number [%d] exceeds (%d,%d]", id, 0, game.conf.trapdoor_conf.trap_types_count);
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     unsigned char num = (pr2str != NULL) ? atoi(pr2str) : 1;
     set_trap_buildable_and_add_to_amount(plyr_idx, id, 1, num);
     update_trap_tab_to_config();
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "done!");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "done!");
     return true;
 }
 
@@ -979,21 +1097,17 @@ void param_completion_for_give_trap(PlayerNumber plyr_idx, char *args_str, size_
 
 TbBool cmd_give_door(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     long id = get_door_number_for_command(pr1str);
     if (id <= 0 || id > game.conf.trapdoor_conf.door_types_count) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "door number [%d] exceeds (%d, %d])", id, 0, game.conf.trapdoor_conf.door_types_count);
+        show_command_failure("door number [%d] exceeds (%d, %d])", id, 0, game.conf.trapdoor_conf.door_types_count);
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     unsigned char num = (pr2str != NULL) ? atoi(pr2str) : 1;
     set_door_buildable_and_add_to_amount(plyr_idx, id, 1, num);
     update_trap_tab_to_config();
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "done!");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "done!");
     return true;
 }
 
@@ -1005,48 +1119,41 @@ void param_completion_for_give_door(PlayerNumber plyr_idx, char *args_str, size_
 
 TbBool cmd_map_pool(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as creature model");
-        return true;
+        show_command_failure("require parameter 1 as creature model");
+        return false;
     }
     long kind = get_id(creature_desc, pr1str);
     if (kind == -1) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Invalid creature: %s", pr1str);
+        show_command_failure("Invalid creature: %s", pr1str);
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Pool count %s: %d", pr1str, game.pool.crtr_kind[kind]);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Pool count %s: %d", pr1str, game.pool.crtr_kind[kind]);
         return true;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Set %s pool count: %d", pr1str, atoi(pr2str));
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Set %s pool count: %d", pr1str, atoi(pr2str));
     return script_set_pool(plyr_idx, pr1str, pr2str);
 }
 
 TbBool cmd_create_gold(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL || !parameter_is_number(pr1str)) {
         if (pr1str == NULL)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+            show_command_failure("require parameter 1");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "parameter 1 requires a number");
+            show_command_failure("parameter 1 requires a number");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    struct Thing * thing = create_gold_pot_at(pckt->pos_x, pckt->pos_y, plyr_idx);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    struct Thing * thing = create_gold_pot_at(cursor_x, cursor_y, plyr_idx);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "coordinate thing is invalid");
+        show_command_failure("coordinate thing is invalid");
         return false;
     }
     if (thing_in_wall_at(thing, &thing->mappos))
@@ -1055,8 +1162,8 @@ TbBool cmd_create_gold(PlayerNumber plyr_idx, char * args)
     }
     thing->valuable.gold_stored = atoi(pr1str);
     add_gold_to_pile(thing, 0);
-    MapSubtlCoord stl_x = coord_subtile(pckt->pos_x);
-    MapSubtlCoord stl_y = coord_subtile(pckt->pos_y);
+    MapSubtlCoord stl_x = coord_subtile(cursor_x);
+    MapSubtlCoord stl_y = coord_subtile(cursor_y);
     struct Room * room = subtile_room_get(stl_x, stl_y);
     if (room_exists(room)) {
         if (room_role_matches(room->kind, RoRoF_GoldStorage)) {
@@ -1068,66 +1175,52 @@ TbBool cmd_create_gold(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_look(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    if (pr1str == NULL || plyr_idx != my_player_number) {
-        if (plyr_idx != my_player_number)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "unknown error");
-        else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+    if (pr1str == NULL) {
+        show_command_failure("require parameter 1");
         return false;
     }
     make_uppercase(pr1str);
-    long room_id = get_id(room_desc, pr1str);
+    int32_t room_id = get_id(room_desc, pr1str);
     if (room_id != -1) {
         go_to_my_next_room_of_type(room_id);
-        process_players_global_packet_action(plyr_idx); // Dirty hack
         return true;
     }
-    long crmodel = get_id(creature_desc, pr1str);
-    if(crmodel != -1) {
+    int32_t crmodel = get_id(creature_desc, pr1str);
+    if (crmodel != -1) {
         go_to_next_creature_of_model_and_gui_job(crmodel, CrGUIJob_Any, TPF_OrderedPick);
-        process_players_global_packet_action(plyr_idx); // Dirty hack
         return true;
     }
     TbMapLocation loc = {0};
     if (!get_map_location_id(pr1str, &loc)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "failed to get map location");
+        show_command_failure("failed to get map location");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
     MapSubtlCoord stl_x, stl_y;
     find_map_location_coords(loc, &stl_x, &stl_y, plyr_idx, __func__);
     if (stl_x == 0 && stl_y == 0) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "subtile coord is invalid");
+        show_command_failure("subtile coord is invalid");
         return false;
     }
-    set_players_packet_action(player, PckA_ZoomToPosition, subtile_coord_center(stl_x), subtile_coord_center(stl_y), 0, 0);
-    process_players_global_packet_action(plyr_idx); // Dirty hack
+    move_local_camera_to_position(subtile_coord_center(stl_x), subtile_coord_center(stl_y));
     return true;
 }
 
 TbBool cmd_create_object(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as object model");
+        show_command_failure("require parameter 1 as object model");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
     struct Coord3d pos = {0};
-    pos.x.stl.num = coord_subtile(pckt->pos_x);
-    pos.y.stl.num = coord_subtile(pckt->pos_y);
+    pos.x.stl.num = coord_subtile(cursor_x);
+    pos.y.stl.num = coord_subtile(cursor_y);
     if (subtile_coords_invalid(pos.x.stl.num, pos.y.stl.num)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "subtile coord is invalid");
+        show_command_failure("subtile coord is invalid");
         return false;
     }
     long ObjModel = get_rid(object_desc, pr1str);
@@ -1137,14 +1230,14 @@ TbBool cmd_create_object(PlayerNumber plyr_idx, char * args)
         }
     }
     if (ObjModel < 0) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "object model is invalid");
+        show_command_failure("object model is invalid");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr2str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr2str);
     struct Thing * thing = create_object(&pos, ObjModel, id, -1);
     if (!thing_is_object(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is not object");
+        show_command_failure("thing is not object");
         return false;
     }
     if (thing_in_wall_at(thing, &thing->mappos))
@@ -1157,13 +1250,9 @@ TbBool cmd_create_object(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_create_creature(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as creature model");
+        show_command_failure("require parameter 1 as creature model");
         return false;
     }
     long crmodel = get_creature_model_for_command(pr1str);
@@ -1201,15 +1290,16 @@ TbBool cmd_create_creature(PlayerNumber plyr_idx, char * args)
         }
     }
     if (crmodel <= 0 || crmodel >= game.conf.crtr_conf.model_count) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "creature model [%d] exceeds (%d, %d)", crmodel, 0, game.conf.crtr_conf.model_count);
+        show_command_failure("creature model [%d] exceeds (%d, %d)", crmodel, 0, game.conf.crtr_conf.model_count);
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    MapSubtlCoord stl_x = coord_subtile(pckt->pos_x);
-    MapSubtlCoord stl_y = coord_subtile(pckt->pos_y);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    MapSubtlCoord stl_x = coord_subtile(cursor_x);
+    MapSubtlCoord stl_y = coord_subtile(cursor_y);
     if (subtile_coords_invalid(stl_x, stl_y)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "subtile coord is invalid");
+        show_command_failure("subtile coord is invalid");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
@@ -1217,7 +1307,7 @@ TbBool cmd_create_creature(PlayerNumber plyr_idx, char * args)
     char * pr3str = strsep_param_with_space(&args);
     unsigned int count = (pr3str != NULL) ? atoi(pr3str) : 1;
     char * pr4str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr4str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr4str);
     struct Coord3d pos = {0};
     pos.x.stl.num = stl_x;
     pos.y.stl.num = stl_y;
@@ -1242,18 +1332,14 @@ void param_completion_for_create_creature(PlayerNumber plyr_idx, char *args_str,
 
 TbBool cmd_create_thing(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as class");
+        show_command_failure("require parameter 1 as class");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as model");
+        show_command_failure("require parameter 2 as model");
         return false;
     }
     short tngclass = -1;
@@ -1292,26 +1378,27 @@ TbBool cmd_create_thing(PlayerNumber plyr_idx, char * args)
     }
     if ((tngclass < 0) || (tngmodel < 0)) {
         if (tngclass < 0)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "class is invalid");
+            show_command_failure("class is invalid");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "model is invalid");
+            show_command_failure("model is invalid");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
     struct Coord3d pos = {0};
-    pos.x.stl.num = coord_subtile(pckt->pos_x);
-    pos.y.stl.num = coord_subtile(pckt->pos_y);
+    pos.x.stl.num = coord_subtile(cursor_x);
+    pos.y.stl.num = coord_subtile(cursor_y);
     if (subtile_coords_invalid(pos.x.stl.num, pos.y.stl.num)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "subtile coord is invalid");
+        show_command_failure("subtile coord is invalid");
         return false;
     }
     pos.z.val = get_floor_height(pos.x.stl.num, pos.y.stl.num);
     char * pr3str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr3str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr3str);
     struct Thing * thing = create_thing(&pos, tngclass, tngmodel, id, -1);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is invalid");
+        show_command_failure("thing is invalid");
         return false;
     }
     if (thing_in_wall_at(thing, &thing->mappos))
@@ -1350,7 +1437,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
 
 
 
-    const int suggested_key_max = 2048;
+    enum { suggested_key_max = 2048 };
     const char *suggested_key_list[suggested_key_max];
     memset(suggested_key_list, 0, sizeof(suggested_key_list));
     int suggested_key_cnt = 0;
@@ -1379,7 +1466,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
     TbBool is_pr1_num = parameter_is_number(str_buf);
     if (pr2_str == NULL) {
         if (is_pr1_num) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Auto completion for numeric thing class is not supported");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Auto completion for numeric thing class is not supported");
             return;
         }
     }
@@ -1393,7 +1480,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         int ret = do_complete_from_candidates(suggested_key_list, suggested_key_cnt, pr1_str, pr1_len, args_size-(pr1_str-args_str), check_flag, &poss_str);
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
-                targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible thing class: %s", poss_str);
+                targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible thing class: %s", poss_str);
             free(poss_str);
             return;
         }
@@ -1401,7 +1488,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
             return;
         if (ret == AUTO_COMP_RET_NOT_FOUND) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported thing class");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported thing class");
             return;
         }
         if (ret < 0)
@@ -1479,7 +1566,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         model_command = shot_desc;
         break;
     default:
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unknown thing class");
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unknown thing class");
         return;
     }
 
@@ -1497,7 +1584,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
     TbBool is_pr2_num = parameter_is_number(str_buf);
     if (pr3_str == NULL) {
         if (is_pr2_num) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Auto completion for numeric thing model is not supported");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Auto completion for numeric thing model is not supported");
             return;
         }
     }
@@ -1512,7 +1599,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         }
         if (poss_str != NULL) {
             if (ret == AUTO_COMP_RET_AMBIGUOUS)
-                targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Possible thing model: %s", poss_str);
+                targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Possible thing model: %s", poss_str);
             free(poss_str);
             return;
         }
@@ -1520,7 +1607,7 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
             return;
         if (ret == AUTO_COMP_RET_NOT_FOUND) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Unsupported thing model");
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 2: Unsupported thing model");
             return;
         }
         if (ret < 0)
@@ -1531,34 +1618,31 @@ void param_completion_for_create_thing(PlayerNumber plyr_idx, char *args_str, si
         return;
     }
 
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for the first 2 parameters now");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for the first 2 parameters now");
 }
 
 
 TbBool cmd_place_slab(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as slbkind");
+        show_command_failure("require parameter 1 as slbkind");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    MapSubtlCoord stl_x = coord_subtile(pckt->pos_x);
-    MapSubtlCoord stl_y = coord_subtile(pckt->pos_y);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    MapSubtlCoord stl_x = coord_subtile(cursor_x);
+    MapSubtlCoord stl_y = coord_subtile(cursor_y);
     MapSlabCoord slb_x = subtile_slab(stl_x);
     MapSlabCoord slb_y = subtile_slab(stl_y);
     struct SlabMap *slb = get_slabmap_block(slb_x, slb_y);
     if (slabmap_block_invalid(slb)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "subtile coord is invalid");
+        show_command_failure("subtile coord is invalid");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
-    PlayerNumber id = (pr2str == NULL) ? slabmap_owner(slb) : get_player_number_for_command(pr2str);
+    PlayerNumber id = (pr2str == NULL) ? slabmap_owner(slb) : get_player_number_for_command(plyr_idx, pr2str);
     short slbkind = get_rid(slab_desc, pr1str);
     if (slbkind < 0) {
         long rid = get_rid(room_desc, pr1str);
@@ -1567,9 +1651,9 @@ TbBool cmd_place_slab(PlayerNumber plyr_idx, char * args)
             slbkind = roomst->assigned_slab;
         } else {
             if (strcasecmp(pr1str, "Earth") == 0) {
-                slbkind = rand() % (4 - 2) + 2;
+                slbkind = GAME_RANDOM(4 - 2) + 2;
             } else if ((strcasecmp(pr1str, "Reinforced") == 0) || (strcasecmp(pr1str, "Fortified") == 0)) {
-                slbkind = rand() % (9 - 4) + 4;
+                slbkind = GAME_RANDOM(9 - 4) + 4;
             } else if (strcasecmp(pr1str, "Claimed") == 0) {
                 slbkind = SlbT_CLAIMED;
             } else if ((strcasecmp(pr1str, "Rock") == 0) || (strcasecmp(pr1str, "Impenetrable") == 0)) {
@@ -1580,7 +1664,7 @@ TbBool cmd_place_slab(PlayerNumber plyr_idx, char * args)
         }
     }
     if (slbkind < 0 || slbkind > game.conf.slab_conf.slab_types_count) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slbkind [%d] exceeds [%d,%d]", slbkind, 0, game.conf.slab_conf.slab_types_count);
+        show_command_failure("slbkind [%d] exceeds [%d,%d]", slbkind, 0, game.conf.slab_conf.slab_types_count);
         return false;
     }
     if (subtile_is_room(stl_x, stl_y)) {
@@ -1597,19 +1681,15 @@ TbBool cmd_place_slab(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_room_available(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     TbBool available = (pr2str == NULL) ? 1 : atoi(pr2str);
     char * pr3str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr3str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr3str);
     long roomid;
     if (strcasecmp(pr1str, "all") == 0) {
         for (roomid = RoK_TREASURE; roomid <= RoK_GUARDPOST; roomid++) {
@@ -1637,13 +1717,9 @@ TbBool cmd_room_available(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_give_power(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     if (strcasecmp(pr1str, "all") == 0) {
@@ -1682,22 +1758,18 @@ void param_completion_for_give_power(PlayerNumber plyr_idx, char *args_str, size
 
 TbBool cmd_player_heart_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     struct Thing * thing = get_player_soul_container(id);
     if (!thing_is_dungeon_heart(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is not dungeon heart");
+        show_command_failure("thing is not dungeon heart");
         return false;
     }
     struct ObjectConfigStats* objst = get_object_model_stats(thing->model);
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
         float percent = ((float) thing->health / (float)objst->health) * 100;
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY,
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY,
                                 "Player %d heart health: %ld (%.2f per cent)", id, thing->health, percent);
         return true;
     }
@@ -1706,6 +1778,7 @@ TbBool cmd_player_heart_health(PlayerNumber plyr_idx, char * args)
     if (thing->health <= 0) {
         struct Dungeon * dungeon = get_dungeon(plyr_idx);
         dungeon->lvstats.keeper_destroyed[id]++;
+        dungeon->lvstats.keeper_destroyed[ALL_PLAYERS]++;
         dungeon->lvstats.keepers_destroyed++;
     }
     return true;
@@ -1713,16 +1786,12 @@ TbBool cmd_player_heart_health(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_available(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     long crmodel = get_creature_model_for_command(pr1str);
     char * pr2str = strsep_param_with_space(&args);
     TbBool available = (pr2str == NULL) ? 1 : atoi(pr2str);
     char * pr3str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr3str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr3str);
     if (!set_creature_available(id, crmodel, available, available)) {
         WARNLOG("Setting creature %s availability for player %d failed.", creature_code_name(crmodel),
                 (int) id);
@@ -1733,22 +1802,17 @@ TbBool cmd_creature_available(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_add_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL || !parameter_is_number(pr1str)) {
         if (pr1str == NULL)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+            show_command_failure("require parameter 1");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "parameter 1 requires a number");
+            show_command_failure("parameter 1 requires a number");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     thing->health += atoi(pr1str);
@@ -1757,22 +1821,17 @@ TbBool cmd_creature_add_health(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_sub_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL || !parameter_is_number(pr1str)) {
         if (pr1str == NULL)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+            show_command_failure("require parameter 1");
         else
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "parameter 1 requires a number");
+            show_command_failure("parameter 1 requires a number");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     thing->health -= atoi(pr1str);
@@ -1781,36 +1840,32 @@ TbBool cmd_creature_sub_health(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_send_digger_to(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx); // requesting player
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct PlayerInfo * player = console_cmd_player(plyr_idx); // requesting player
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     ThingModel model = get_players_special_digger_model(thing->owner);
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     player = get_player(id); // target player
     if (!player_exists(player)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player no exist");
+        show_command_failure("player no exist");
         return false;
     }
     struct Coord3d pos = {0};
     if (thing_is_creature(thing)) {
         if (thing->model == model) {
             if (get_random_position_in_dungeon_for_creature(id, CrWaS_WithinDungeon, thing, &pos)) {
-                targeted_message_add(MsgType_Player,plyr_idx, plyr_idx, GUI_MESSAGES_DELAY,"%s %d will dig to %s", thing_model_name(thing), thing->index, player_code_name(id));
+                targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY,"%s %d will dig to %s", thing_model_name(thing), thing->index, player_code_name(id));
                 return send_tunneller_to_point_in_dungeon(thing, id, &pos);
             }
         }
     }
     thing = find_players_next_creature_of_breed_and_gui_job(get_players_special_digger_model(thing->owner), -1, plyr_idx, TPF_None);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is invalid");
+        show_command_failure("thing is invalid");
         return false;
     }
     if (get_random_position_in_dungeon_for_creature(id, CrWaS_WithinDungeon, thing, &pos)) {
-        targeted_message_add(MsgType_Player,plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s %d will dig to %s", thing_model_name(thing),thing->index, player_code_name(id));
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s %d will dig to %s", thing_model_name(thing),thing->index, player_code_name(id));
         return send_tunneller_to_point_in_dungeon(thing, id, &pos);
     }
     return false;
@@ -1818,19 +1873,14 @@ TbBool cmd_send_digger_to(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_set_creature_instance(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as instance");
+        show_command_failure("require parameter 1 as instance");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     unsigned char inst = atoi(pr1str);
@@ -1840,19 +1890,14 @@ TbBool cmd_set_creature_instance(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_set_creature_state(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as state");
+        show_command_failure("require parameter 1 as state");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     unsigned char state = atoi(pr1str);
@@ -1860,31 +1905,26 @@ TbBool cmd_set_creature_state(PlayerNumber plyr_idx, char * args)
     {
         return internal_set_thing_state(thing, state);
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "unable to set state");
+    show_command_failure("unable to set state");
     return false;
 }
 
 TbBool cmd_set_creature_job(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as job");
+        show_command_failure("require parameter 1 as job");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     unsigned char new_job = atoi(pr1str);
     if (!creature_can_do_job_for_player(thing, thing->owner, 1LL << new_job, JobChk_None))
     {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Cannot do job %d.", new_job);
+        show_command_failure("Cannot do job %d.", new_job);
         return false;
     }
     return send_creature_to_job_for_player(thing, thing->owner, 1LL << new_job);
@@ -1892,87 +1932,74 @@ TbBool cmd_set_creature_job(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_mapwho_info(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     struct Coord3d pos = {0};
     if (pr1str == NULL) {
-        struct PlayerInfo * player = get_player(plyr_idx);
-        struct Packet * pckt = get_packet_direct(player->packet_num);
-        pos.x.val = pckt->pos_x;
-        pos.y.val = pckt->pos_y;
+        MapCoord cursor_x;
+        MapCoord cursor_y;
+        console_cmd_cursor(&cursor_x, &cursor_y);
+        pos.x.val = cursor_x;
+        pos.y.val = cursor_y;
     } else {
         char * pr2str = strsep_param_with_space(&args);
         if (pr2str == NULL) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as stl_y");
+            show_command_failure("require parameter 2 as stl_y");
             return false;
         }
         pos.x.stl.num = atoi(pr1str);
         pos.y.stl.num = atoi(pr2str);
     }
     if ((pos.x.stl.num >= game.map_subtiles_x) || (pos.y.stl.num >= game.map_subtiles_y)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "invalid location");
+        show_command_failure("invalid location");
         return false;
     }
     struct Map * block = get_map_block_at(pos.x.stl.num, pos.y.stl.num);
     short thing_id = (short) get_mapwho_thing_index(block);
     struct Thing * thing = thing_get(thing_id);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "first_thing:%d %s", thing_id,
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "first_thing:%d %s", thing_id,
                             thing_class_and_model_name(thing->class_id, thing->model));
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "flags: %02x,filled: %d, wib: %d, col: %04ld", block->flags,
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "flags: %02x,filled: %d, wib: %d, col: %04ld", block->flags,
                             block->filled_subtiles, block->wibble_value, block->col_idx);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "mapwho: %04ld, rev: %d", block->mapwho, block->revealed);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "stl_x: %d, stl_y:%d", pos.x.stl.num,
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "mapwho: %04ld, rev: %d", block->mapwho, block->revealed);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "stl_x: %d, stl_y:%d", pos.x.stl.num,
                             pos.y.stl.num);
     return true;
 }
 
 TbBool cmd_thing_info(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or thing is invalid");
+        show_command_failure("no thing selected or thing is invalid");
         return false;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "next_on_map: %d, next_of_class: %d",
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "next_on_map: %d, next_of_class: %d",
                             thing->next_on_mapblk, thing->next_of_class);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "health: %d", thing->health);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "pos: %d %d %d", thing->mappos.x.stl.num,
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "health: %d", thing->health);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "pos: %d %d %d", thing->mappos.x.stl.num,
                             thing->mappos.y.stl.num,
                             thing->mappos.z.stl.num);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s",
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s",
                             thing_class_and_model_name(thing->class_id, thing->model));
     return true;
 }
 
 TbBool cmd_creature_attack_heart(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player number");
+        show_command_failure("require parameter 1 as player number");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     struct Thing * heartng = get_player_soul_container(id);
     if (!thing_is_dungeon_heart(heartng)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is not dungeon heart");
+        show_command_failure("thing is not dungeon heart");
         return false;
     }
     TRACE_THING(heartng);
@@ -1982,20 +2009,16 @@ TbBool cmd_creature_attack_heart(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_player_gold_add(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    PlayerNumber id = get_player_number_for_command(pr1str);
+    PlayerNumber id = get_player_number_for_command(plyr_idx, pr1str);
     struct PlayerInfo * player = get_player(id);
     if (!player_exists(player)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player no exist");
+        show_command_failure("player no exist");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as gold amount");
+        show_command_failure("require parameter 2 as gold amount");
         return false;
     }
     player_add_offmap_gold(id, atoi(pr2str));
@@ -2004,51 +2027,45 @@ TbBool cmd_player_gold_add(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_cursor_pos(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
     struct Coord3d pos = {0};
-    pos.x.val = pckt->pos_x;
-    pos.y.val = pckt->pos_y;
+    pos.x.val = cursor_x;
+    pos.y.val = cursor_y;
     pos.z.val = get_floor_height_at(&pos);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Cursor at %d, %d, %d",
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Cursor at %d, %d, %d",
                             (int) pos.x.stl.num, (int) pos.y.stl.num, (int) pos.z.stl.num);
     return true;
 }
 
 TbBool cmd_get_thing(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    MapSubtlCoord stl_x = coord_subtile(pckt->pos_x);
-    MapSubtlCoord stl_y = coord_subtile(pckt->pos_y);
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    MapSubtlCoord stl_x = coord_subtile(cursor_x);
+    MapSubtlCoord stl_y = coord_subtile(cursor_y);
     struct Thing * thing = (pr1str != NULL) ? thing_get(atoi(pr1str)) : get_nearest_thing_at_position(stl_x, stl_y);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is invalid");
+        show_command_failure("thing is invalid");
         return false;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Got thing ID %d %s",
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Got thing ID %d %s",
                             thing->index,
                             thing_class_and_model_name(thing->class_id, thing->model));
-    player->influenced_thing_idx = thing->index;
-    player->influenced_thing_creation = thing->creation_turn;
+    struct UserState *ustate = get_player_primary_user_state(player);
+    if (user_state_invalid(ustate))
+        return false;
+    ustate->cheatselection.chosen_thing_idx = thing->index;
+    ustate->cheatselection.chosen_thing_creation = thing->creation_turn;
     return true;
 }
 
 TbBool cmd_thing_show_id(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     render_set_sprite_debug((pr1str != NULL) ? atoi(pr1str) : 1);
     return true;
@@ -2056,36 +2073,26 @@ TbBool cmd_thing_show_id(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_thing_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or thing is invalid");
+        show_command_failure("no thing selected or thing is invalid");
         return false;
     }
     if (pr1str != NULL) {
         thing->health = atoi(pr1str);
     } else {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Thing ID: %d health: %d", thing->index, thing->health);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Thing ID: %d health: %d", thing->index, thing->health);
     }
     return true;
 }
 
 TbBool cmd_move_thing(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or thing is invalid");
+        show_command_failure("no thing selected or thing is invalid");
         return false;
     }
     struct Coord3d pos = {0};
@@ -2094,7 +2101,7 @@ TbBool cmd_move_thing(PlayerNumber plyr_idx, char * args)
         pos.x.stl.num = atoi(pr1str);
         pos.y.stl.num = atoi(pr2str);
         if ((pos.x.stl.num >= game.map_subtiles_x) || (pos.y.stl.num >= game.map_subtiles_y)) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "invalid location");
+            show_command_failure("invalid location");
             return false;
         }
         char * pr3str = strsep_param_with_space(&args);
@@ -2104,9 +2111,11 @@ TbBool cmd_move_thing(PlayerNumber plyr_idx, char * args)
             pos.z.val = get_floor_height_at(&pos);
         }
     } else {
-        struct Packet * pckt = get_packet_direct(player->packet_num);
-        pos.x.val = pckt->pos_x;
-        pos.y.val = pckt->pos_y;
+        MapCoord cursor_x;
+        MapCoord cursor_y;
+        console_cmd_cursor(&cursor_x, &cursor_y);
+        pos.x.val = cursor_x;
+        pos.y.val = cursor_y;
         pos.z.val = get_floor_height_at(&pos);
     }
     move_thing_in_map(thing, &pos);
@@ -2115,14 +2124,9 @@ TbBool cmd_move_thing(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_destroy_thing(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (thing_is_invalid(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or thing is invalid");
+        show_command_failure("no thing selected or thing is invalid");
         return false;
     }
     destroy_object(thing);
@@ -2131,40 +2135,36 @@ TbBool cmd_destroy_thing(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_get_room(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    MapSubtlCoord stl_x = coord_subtile((pckt->pos_x));
-    MapSubtlCoord stl_y = coord_subtile((pckt->pos_y));
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    MapSubtlCoord stl_x = coord_subtile((cursor_x));
+    MapSubtlCoord stl_y = coord_subtile((cursor_y));
     struct Room * room = (pr1str != NULL) ? room_get(atoi(pr1str)) : subtile_room_get(stl_x, stl_y);
     if (!room_exists(room)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "room no exist");
+        show_command_failure("room no exist");
         return false;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Got room ID %d", room->index);
-    player->influenced_thing_idx = room->index;
-    player->influenced_thing_creation = room->creation_turn;
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Got room ID %d", room->index);
+    struct UserState *ustate = get_player_primary_user_state(player);
+    if (user_state_invalid(ustate))
+        return false;
+    ustate->cheatselection.chosen_room_idx = room->index;
+    ustate->cheatselection.chosen_room_creation = room->creation_turn;
     return true;
 }
 
 TbBool cmd_room_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Room * room = room_get(player->influenced_thing_idx);
+    struct Room * room = console_cmd_selected_room(plyr_idx);
     if (room_is_invalid(room)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not room");
+        show_command_failure("no thing selected or not room");
         return false;
     } else if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Room ID %d health: %d", room->index, room->health);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Room ID %d health: %d", room->index, room->health);
         return true;
     }
     room-> health = atoi(pr1str);
@@ -2173,21 +2173,18 @@ TbBool cmd_room_health(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_slab_health(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Packet * pckt = get_packet_direct(player->packet_num);
-    MapSubtlCoord stl_x = coord_subtile((pckt->pos_x));
-    MapSubtlCoord stl_y = coord_subtile((pckt->pos_y));
+    MapCoord cursor_x;
+    MapCoord cursor_y;
+    console_cmd_cursor(&cursor_x, &cursor_y);
+    MapSubtlCoord stl_x = coord_subtile((cursor_x));
+    MapSubtlCoord stl_y = coord_subtile((cursor_y));
     struct SlabMap * slb = get_slabmap_for_subtile(stl_x, stl_y);
     if (slabmap_block_invalid(slb)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "slabmap block is invalid");
+        show_command_failure("slabmap block is invalid");
         return false;
     } else if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Slab health: %d", slb->health);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Slab health: %d", slb->health);
         return true;
     }
     slb->health = atoi(pr1str);
@@ -2196,22 +2193,18 @@ TbBool cmd_slab_health(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_pool_add(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as creature amount");
+        show_command_failure("require parameter 2 as creature amount");
         return false;
     }
     long crmodel = get_creature_model_for_command(pr1str);
     if (crmodel == -1) {
         crmodel = atoi(pr1str);
     }
-    if (crmodel == 0) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "invalid creature model");
+    if ((crmodel <= 0) || (crmodel >= game.conf.crtr_conf.model_count)) {
+        show_command_failure("invalid creature model");
         return false;
     }
     game.pool.crtr_kind[crmodel] += atoi(pr2str);
@@ -2220,22 +2213,18 @@ TbBool cmd_creature_pool_add(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_pool_sub(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as creature amount");
+        show_command_failure("require parameter 2 as creature amount");
         return false;
     }
     long crmodel = get_creature_model_for_command(pr1str);
     if (crmodel == -1) {
         crmodel = atoi(pr1str);
     }
-    if (crmodel == 0) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "invalid creature model");
+    if ((crmodel <= 0) || (crmodel >= game.conf.crtr_conf.model_count)) {
+        show_command_failure("invalid creature model");
         return false;
     }
     game.pool.crtr_kind[crmodel] -= atoi(pr2str);
@@ -2244,19 +2233,14 @@ TbBool cmd_creature_pool_sub(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_creature_level(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as creature level");
+        show_command_failure("require parameter 1 as creature level");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     set_creature_level(thing, (atoi(pr1str)-1));
@@ -2265,14 +2249,9 @@ TbBool cmd_creature_level(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_freeze_creature(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     thing_play_sample(thing, snd_spell_frozen, NORMAL_PITCH, 0, 3, 0, 4, FULL_LOUDNESS);
@@ -2283,14 +2262,9 @@ TbBool cmd_freeze_creature(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_slow_creature(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     thing_play_sample(thing, snd_spell_frozen, NORMAL_PITCH, 0, 3, 0, 4, FULL_LOUDNESS);
@@ -2301,13 +2275,9 @@ TbBool cmd_slow_creature(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_set_music(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     int track = atoi(pr1str);
@@ -2320,18 +2290,14 @@ TbBool cmd_set_music(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_zoom_to_slabcoord(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as slb_x");
+        show_command_failure("require parameter 1 as slb_x");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as slb_y");
+        show_command_failure("require parameter 2 as slb_y");
         return false;
     }
     MapSlabCoord slb_x = atoi(pr1str);
@@ -2339,54 +2305,40 @@ TbBool cmd_zoom_to_slabcoord(PlayerNumber plyr_idx, char * args)
     MapSubtlCoord stl_x = slab_subtile(slb_x, 0);
     MapSubtlCoord stl_y = slab_subtile(slb_y, 0);
     if (subtile_coords_invalid(stl_x, stl_y)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Slab coordinates specified are invalid");
+        show_command_failure("Slab coordinates specified are invalid");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    player->zoom_to_pos_x = subtile_coord_center(stl_x);
-    player->zoom_to_pos_y = subtile_coord_center(stl_y);
-    set_player_instance(player, PI_ZoomToPos, 0);
+    move_local_camera_to_position(subtile_coord_center(stl_x), subtile_coord_center(stl_y));
     return true;
 }
 
 TbBool cmd_zoom_to_subtilecoord(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as stl_x");
+        show_command_failure("require parameter 1 as stl_x");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as stl_y");
+        show_command_failure("require parameter 2 as stl_y");
         return false;
     }
     MapSubtlCoord stl_x = atoi(pr1str);
     MapSubtlCoord stl_y = atoi(pr2str);
     if (subtile_coords_invalid(stl_x, stl_y)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Subtile coordinates specified are invalid");
+        show_command_failure("Subtile coordinates specified are invalid");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    player->zoom_to_pos_x = subtile_coord_center(stl_x);
-    player->zoom_to_pos_y = subtile_coord_center(stl_y);
-    set_player_instance(player, PI_ZoomToPos, 0);
+    move_local_camera_to_position(subtile_coord_center(stl_x), subtile_coord_center(stl_y));
     return true;
 }
 
 TbBool cmd_toggle_classic_bug(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as bug name");
+        show_command_failure("require parameter 1 as bug name");
         return false;
     }
     char bug = get_rid(rules_game_classicbugs_commands, pr1str);
@@ -2395,72 +2347,57 @@ TbBool cmd_toggle_classic_bug(PlayerNumber plyr_idx, char * args)
     }
     unsigned long flg = (bug > 2) ? (1 << (bug - 1)) : bug;
     toggle_flag(game.conf.rules[plyr_idx].gameplay.classic_bugs_flags, flg);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s %s", get_conf_parameter_text(rules_game_classicbugs_commands, bug), ((game.conf.rules[plyr_idx].gameplay.classic_bugs_flags & flg) != 0) ? "enabled" : "disabled");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "%s %s", get_conf_parameter_text(rules_game_classicbugs_commands, bug), ((game.conf.rules[plyr_idx].gameplay.classic_bugs_flags & flg) != 0) ? "enabled" : "disabled");
     return true;
 }
 
 TbBool cmd_get_action_point_pos(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as actionpoint number");
+        show_command_failure("require parameter 1 as actionpoint number");
         return false;
     }
     long num = atoi(pr1str);
     ActionPointId idx = action_point_number_to_index(num);
     if (!action_point_exists_idx(idx)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "actionpoint no exist");
+        show_command_failure("actionpoint no exist");
         return false;
     }
     struct ActionPoint * actionpt = action_point_get(idx);
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Action Point idx: %ld num: %ld X: %d Y: %d", idx, num, actionpt->mappos.x.stl.num, actionpt->mappos.y.stl.num);
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Action Point idx: %ld num: %ld X: %d Y: %d", idx, num, actionpt->mappos.x.stl.num, actionpt->mappos.y.stl.num);
     return true;
 }
 
 TbBool cmd_zoom_to_action_point(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as actionpoint number");
+        show_command_failure("require parameter 1 as actionpoint number");
         return false;
     }
     long num = atoi(pr1str);
     ActionPointId idx = action_point_number_to_index(num);
     if (!action_point_exists_idx(idx)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "actionpoint no exist");
+        show_command_failure("actionpoint no exist");
         return false;
     }
     struct ActionPoint * actionpt = action_point_get(idx);
-    struct PlayerInfo * player = get_player(plyr_idx);
-    player->zoom_to_pos_x = subtile_coord_center(actionpt->mappos.x.stl.num);
-    player->zoom_to_pos_y = subtile_coord_center(actionpt->mappos.y.stl.num);
-    set_player_instance(player, PI_ZoomToPos, 0);
+    move_local_camera_to_position(subtile_coord_center(actionpt->mappos.x.stl.num), subtile_coord_center(actionpt->mappos.y.stl.num));
     return true;
 }
 
 TbBool cmd_reset_action_point(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as actionpoint number");
+        show_command_failure("require parameter 1 as actionpoint number");
         return false;
     }
     long num = atoi(pr1str);
     ActionPointId idx = action_point_number_to_index(num);
     if (!action_point_exists_idx(idx)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "actionpoint no exist");
+        show_command_failure("actionpoint no exist");
         return false;
     }
     char * pr2str = strsep_param_with_space(&args);
@@ -2470,40 +2407,29 @@ TbBool cmd_reset_action_point(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_zoom_to_hero_gate(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as hero gate number");
+        show_command_failure("require parameter 1 as hero gate number");
         return false;
     }
     unsigned char hg = atoi(pr1str);
     struct Thing * thing = find_hero_gate_of_number(hg);
     if (!thing_is_object(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is not object");
+        show_command_failure("thing is not object");
         return false;
     } else if (!object_is_hero_gate(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "thing is not hero gate");
+        show_command_failure("thing is not hero gate");
         return false;
     }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    player->zoom_to_pos_x = subtile_coord_center(thing->mappos.x.stl.num);
-    player->zoom_to_pos_y = subtile_coord_center(thing->mappos.y.stl.num);
-    set_player_instance(player, PI_ZoomToPos, 0);
+    move_local_camera_to_position(subtile_coord_center(thing->mappos.x.stl.num), subtile_coord_center(thing->mappos.y.stl.num));
     return true;
 }
 
 TbBool cmd_sound_test(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     play_non_3d_sample(atoi(pr1str));
@@ -2512,13 +2438,9 @@ TbBool cmd_sound_test(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_speech_test(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1");
+        show_command_failure("require parameter 1");
         return false;
     }
     play_speech_sample(atoi(pr1str));
@@ -2529,17 +2451,17 @@ TbBool cmd_player_colour(PlayerNumber plyr_idx, char * args)
 {
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as player");
+        show_command_failure("require parameter 1 as player");
         return false;
     }
     int plr_start;
     int plr_end;
-    PlayerNumber plr_range_id = get_player_number_for_command(pr1str);
+    PlayerNumber plr_range_id = get_player_number_for_command(plyr_idx, pr1str);
     get_players_range(plr_range_id, &plr_start, &plr_end);
 
     char * pr2str = strsep_param_with_space(&args);
     if (pr2str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 2 as color");
+        show_command_failure("require parameter 2 as color");
         return false;
     }
     char colour_idx = get_rid(cmpgn_human_player_options, pr2str);
@@ -2555,20 +2477,20 @@ TbBool cmd_player_colour(PlayerNumber plyr_idx, char * args)
             }
             return true;
     }
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "player number is invalid");
+    show_command_failure("player number is invalid");
     return false;
 }
 
 TbBool cmd_possession_lock(PlayerNumber plyr_idx, char * args)
 {
-    struct PlayerInfo * player = get_player(plyr_idx);
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     player->possession_lock = true;
     return true;
 }
 
 TbBool cmd_possession_unlock(PlayerNumber plyr_idx, char * args)
 {
-    struct PlayerInfo * player = get_player(plyr_idx);
+    struct PlayerInfo * player = console_cmd_player(plyr_idx);
     player->possession_lock = false;
     return true;
 }
@@ -2598,7 +2520,7 @@ TbBool cmd_quick_show(PlayerNumber plyr_idx, char * args)
 TbBool cmd_toggle_tooltip_land_coord(PlayerNumber plyr_idx, char * args)
 {
     tool_tip_dbg.land_coord = !tool_tip_dbg.land_coord;
-    targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "tooltip_land_coord is turned %s", tool_tip_dbg.land_coord ? "on" : "off");
+    targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "tooltip_land_coord is turned %s", tool_tip_dbg.land_coord ? "on" : "off");
     return true;
 }
 
@@ -2610,33 +2532,21 @@ TbBool cmd_toggle_lights(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_lua(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     execute_lua_code_from_console(args);
     return true;
 }
 
 TbBool cmd_luatypedump(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     generate_lua_types_file();
     return true;
 }
 
 TbBool cmd_cheat_menu(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     char * pr1str = strsep_param_with_space(&args);
     if (pr1str == NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require parameter 1 as menu type");
+        show_command_failure("require parameter 1 as menu type");
         return false;
     }
 
@@ -2653,7 +2563,7 @@ TbBool cmd_cheat_menu(PlayerNumber plyr_idx, char * args)
         menu_type = 4;
 
     if (menu_type < 0) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "menu type is invalid. possible values: 0/1/2/3/4, none/main/creature/instance/secondary");
+        show_command_failure("menu type is invalid. possible values: 0/1/2/3/4, none/main/creature/instance/secondary");
         return false;
     }
 
@@ -2696,14 +2606,9 @@ TbBool cmd_cheat_menu(PlayerNumber plyr_idx, char * args)
 
 TbBool cmd_chicken_creature(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
-    struct PlayerInfo * player = get_player(plyr_idx);
-    struct Thing * thing = thing_get(player->influenced_thing_idx);
+    struct Thing * thing = console_cmd_selected_thing(plyr_idx);
     if (!thing_is_creature(thing)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "no thing selected or not creature");
+        show_command_failure("no thing selected or not creature");
         return false;
     }
     struct PowerConfigStats *powerst = get_power_model_stats(PwrK_CHICKEN);
@@ -2718,134 +2623,191 @@ TbBool cmd_chicken_creature(PlayerNumber plyr_idx, char * args)
 extern TbBool dbc_initialized;
 TbBool cmd_dbc(PlayerNumber plyr_idx, char * args)
 {
-    if (game.easter_eggs_enabled == false) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "require 'cheat mode'");
-        return false;
-    }
     dbc_initialized = !dbc_initialized;
     return true;
 }
 
+TbBool cmd_resync(PlayerNumber plyr_idx, char * args)
+{
+    SYNCMSG("player %d forced a resync", (int)plyr_idx);
+    intentional_desync();
+
+    return true;
+}
+
+enum ConsoleCommandScope {
+    CmdS_Synced = 0,
+    CmdS_SyncedOwnPlayer,
+    CmdS_Personal,
+};
+
+enum ConsoleCommandMode {
+    CmdM_SingleplayerOnly = 0,
+    CmdM_MultiplayerOnly,
+    CmdM_SingleplayerAndMultiplayer,
+};
+
+enum ConsoleCommandCheats {
+    CmdC_Unrestricted = 0,
+    CmdC_CheatsRequired = 1,
+};
 
 struct ConsoleCommand {
     const char * name;
     TbBool (* function)(PlayerNumber, char *);
     void (* param_auto_completion)(PlayerNumber, char *, size_t);
+    enum ConsoleCommandScope scope;
+    enum ConsoleCommandMode mode;
+    enum ConsoleCommandCheats cheats;
 };
 
 static const struct ConsoleCommand console_commands[] = {
-    { "stats", cmd_stats, NULL },
-    { "fps", cmd_fps_turn, NULL },
-    { "fps.draw", cmd_fps_draw, NULL },
-    { "frametime", cmd_frametime, NULL },
-    { "ft", cmd_frametime, NULL },
-    { "frametime.max", cmd_frametime_max, NULL },
-    { "ft.max", cmd_frametime_max, NULL },
-    { "netstats", cmd_network_stats, NULL },
-    { "quit", cmd_quit, NULL },
-    { "time", cmd_time, NULL },
-    { "timer.toggle", cmd_timer_toggle, NULL },
-    { "timer.switch", cmd_timer_switch, NULL },
-    { "turn", cmd_turn, NULL },
-    { "pause", cmd_pause, NULL },
-    { "step", cmd_step, NULL },
-    { "game.save", cmd_game_save, NULL },
-    { "game.load", cmd_game_load, NULL },
-    { "cls", cmd_cls, NULL },
-    { "ver", cmd_ver, NULL },
-    { "volume", cmd_volume, NULL },
-    { "volume.sound", cmd_volume_sound, NULL },
-    { "volume.sfx", cmd_volume_sound, NULL },
-    { "volume.music", cmd_volume_music, NULL },
-    { "volume.soundtrack", cmd_volume_music, NULL },
-    { "compuchat", cmd_compuchat, NULL },
-    { "comp.procs", cmd_comp_procs, NULL },
-    { "comp.events", cmd_comp_events, NULL },
-    { "comp.checks", cmd_comp_checks, NULL },
-    { "reveal", cmd_reveal, NULL },
-    { "conceal", cmd_conceal, NULL },
-    { "comp.kill", cmd_comp_kill, NULL },
-    { "player.score", cmd_player_score, NULL },
-    { "player.flag", cmd_player_flag, NULL },
-    { "comp.me", cmd_comp_me, NULL },
-    { "magic.instance", cmd_magic_instance, param_completion_for_magic_instance },
-    { "give.trap", cmd_give_trap, param_completion_for_give_trap },
-    { "trap.give", cmd_give_trap, param_completion_for_give_trap },
-    { "give.door", cmd_give_door, param_completion_for_give_door },
-    { "door.give", cmd_give_door, param_completion_for_give_door },
-    { "map.pool", cmd_map_pool, NULL },
-    { "creature.pool", cmd_map_pool, NULL },
-    { "gold.create", cmd_create_gold, NULL },
-    { "create.gold", cmd_create_gold, NULL },
-    { "look", cmd_look, NULL },
-    { "object.create", cmd_create_object, NULL },
-    { "create.object", cmd_create_object, NULL },
-    { "creature.create", cmd_create_creature, param_completion_for_create_creature },
-    { "create.creature", cmd_create_creature, param_completion_for_create_creature },
-    { "thing.create", cmd_create_thing, param_completion_for_create_thing },
-    { "create.thing", cmd_create_thing, param_completion_for_create_thing },
-    { "slab.place", cmd_place_slab, NULL },
-    { "place.slab", cmd_place_slab, NULL },
-    { "room.available", cmd_room_available, NULL },
-    { "power.give", cmd_give_power, param_completion_for_give_power },
-    { "spell.give", cmd_give_power, param_completion_for_give_power },
-    { "player.heart.health", cmd_player_heart_health, NULL },
-    { "creature.available", cmd_creature_available, NULL },
-    { "creature.addhealth", cmd_creature_add_health, NULL },
-    { "creature.health.add", cmd_creature_add_health, NULL },
-    { "creature.subhealth", cmd_creature_sub_health, NULL },
-    { "creature.health.sub", cmd_creature_sub_health, NULL },
-    { "digger.sendto", cmd_send_digger_to, NULL },
-    { "creature.instance.set", cmd_set_creature_instance, NULL },
-    { "creature.state.set", cmd_set_creature_state, NULL },
-    { "creature.job.set", cmd_set_creature_job, NULL },
-    { "mapwho.info", cmd_mapwho_info, NULL },
-    { "thing.info", cmd_thing_info, NULL },
-    { "creature.attackheart", cmd_creature_attack_heart, NULL },
-    { "player.addgold", cmd_player_gold_add, NULL },
-    { "player.gold.add", cmd_player_gold_add, NULL },
-    { "cursor.pos", cmd_cursor_pos, NULL },
-    { "thing.get", cmd_get_thing, NULL },
-    { "thing.show_id", cmd_thing_show_id, NULL },
-    { "thing.health", cmd_thing_health, NULL },
-    { "thing.move", cmd_move_thing, NULL },
-    { "thing.destroy", cmd_destroy_thing, NULL },
-    { "room.get", cmd_get_room, NULL },
-    { "room.health", cmd_room_health, NULL },
-    { "slab.health", cmd_slab_health, NULL },
-    { "creature.pool.add", cmd_creature_pool_add, NULL },
-    { "creature.pool.sub", cmd_creature_pool_sub, NULL },
-    { "creature.pool.remove", cmd_creature_pool_sub, NULL },
-    { "creature.level", cmd_creature_level, NULL },
-    { "creature.freeze", cmd_freeze_creature, NULL },
-    { "creature.slow", cmd_slow_creature, NULL },
-    { "music.set", cmd_set_music, NULL },
-    { "zoomto.slabcoord", cmd_zoom_to_slabcoord, NULL },
-    { "zoomto.subtilecoord", cmd_zoom_to_subtilecoord, NULL },
-    { "bug.toggle", cmd_toggle_classic_bug, NULL },
-    { "actionpoint.pos", cmd_get_action_point_pos, NULL },
-    { "actionpoint.zoomto", cmd_zoom_to_action_point, NULL },
-    { "zoomto.actionpoint", cmd_zoom_to_action_point, NULL },
-    { "actionpoint.reset", cmd_reset_action_point, NULL },
-    { "herogate.zoomto", cmd_zoom_to_hero_gate, NULL },
-    { "zoomto.herogate", cmd_zoom_to_hero_gate, NULL },
-    { "sound.test", cmd_sound_test, NULL },
-    { "speech.test", cmd_speech_test, NULL },
-    { "player.color", cmd_player_colour, NULL },
-    { "player.colour", cmd_player_colour, NULL },
-    { "possession.lock", cmd_possession_lock, NULL },
-    { "possession.unlock", cmd_possession_unlock, NULL },
-    { "string.show", cmd_string_show, NULL },
-    { "quick.show", cmd_quick_show, NULL },
-    { "toggle.tooltip.land.coord", cmd_toggle_tooltip_land_coord, NULL },
-    { "toggle.lights", cmd_toggle_lights, NULL },
-    { "lua", cmd_lua, NULL },
-    { "luatypedump", cmd_luatypedump, NULL },
-    { "cheat.menu", cmd_cheat_menu, NULL },
-    { "creature.chicken", cmd_chicken_creature, NULL },
-    { "dbc", cmd_dbc, NULL }
+   { "actionpoint.pos", cmd_get_action_point_pos, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "actionpoint.reset", cmd_reset_action_point, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "actionpoint.zoomto", cmd_zoom_to_action_point, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "bug.toggle", cmd_toggle_classic_bug, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "cheat.menu", cmd_cheat_menu, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "cls", cmd_cls, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "comp.checks", cmd_comp_checks, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_CheatsRequired },
+   { "comp.events", cmd_comp_events, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "comp.kill", cmd_comp_kill, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "comp.me", cmd_comp_me, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "comp.procs", cmd_comp_procs, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_CheatsRequired },
+   { "compuchat", cmd_compuchat, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "conceal", cmd_conceal, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "create.creature", cmd_create_creature, param_completion_for_create_creature, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "create.gold", cmd_create_gold, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "create.object", cmd_create_object, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "create.thing", cmd_create_thing, param_completion_for_create_thing, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.addhealth", cmd_creature_add_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.attackheart", cmd_creature_attack_heart, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.available", cmd_creature_available, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.chicken", cmd_chicken_creature, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.create", cmd_create_creature, param_completion_for_create_creature, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.freeze", cmd_freeze_creature, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.health.add", cmd_creature_add_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.health.sub", cmd_creature_sub_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.instance.set", cmd_set_creature_instance, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.job.set", cmd_set_creature_job, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.level", cmd_creature_level, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.pool", cmd_map_pool, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.pool.add", cmd_creature_pool_add, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.pool.remove", cmd_creature_pool_sub, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.pool.sub", cmd_creature_pool_sub, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.slow", cmd_slow_creature, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.state.set", cmd_set_creature_state, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "creature.subhealth", cmd_creature_sub_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "cursor.pos", cmd_cursor_pos, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "dbc", cmd_dbc, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "digger.sendto", cmd_send_digger_to, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "disconnect", cmd_disconnect, NULL, CmdS_Personal, CmdM_MultiplayerOnly, CmdC_Unrestricted },
+   { "door.give", cmd_give_door, param_completion_for_give_door, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "fps", cmd_fps_turn, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "fps.draw", cmd_fps_draw, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "frametime", cmd_frametime, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "frametime.max", cmd_frametime_max, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "ft", cmd_frametime, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "ft.max", cmd_frametime_max, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "game.check", cmd_game_check, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "game.load", cmd_game_load, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "game.save", cmd_game_save, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "gg", cmd_gg, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "give.door", cmd_give_door, param_completion_for_give_door, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "give.trap", cmd_give_trap, param_completion_for_give_trap, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "gold.create", cmd_create_gold, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "herogate.zoomto", cmd_zoom_to_hero_gate, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "look", cmd_look, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "lua", cmd_lua, NULL, CmdS_Synced, CmdM_SingleplayerOnly, CmdC_CheatsRequired },
+   { "luatypedump", cmd_luatypedump, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "magic.instance", cmd_magic_instance, param_completion_for_magic_instance, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "map.pool", cmd_map_pool, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "mapwho.info", cmd_mapwho_info, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "music.set", cmd_set_music, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "netstats", cmd_network_stats, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "object.create", cmd_create_object, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "pause", cmd_pause, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "place.slab", cmd_place_slab, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.addgold", cmd_player_gold_add, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.color", cmd_player_colour, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.colour", cmd_player_colour, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.flag", cmd_player_flag, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.gold.add", cmd_player_gold_add, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.heart.health", cmd_player_heart_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "player.score", cmd_player_score, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "possession.lock", cmd_possession_lock, NULL, CmdS_SyncedOwnPlayer, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "possession.unlock", cmd_possession_unlock, NULL, CmdS_SyncedOwnPlayer, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "power.give", cmd_give_power, param_completion_for_give_power, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "quick.show", cmd_quick_show, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "quit", cmd_quit, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "resync", cmd_resync, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "reveal", cmd_reveal, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "room.available", cmd_room_available, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "room.get", cmd_get_room, NULL, CmdS_SyncedOwnPlayer, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "room.health", cmd_room_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "slab.health", cmd_slab_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "slab.place", cmd_place_slab, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "sound.test", cmd_sound_test, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "speech.test", cmd_speech_test, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "spell.give", cmd_give_power, param_completion_for_give_power, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "stats", cmd_stats, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "step", cmd_step, NULL, CmdS_Personal, CmdM_SingleplayerOnly, CmdC_Unrestricted },
+   { "string.show", cmd_string_show, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.create", cmd_create_thing, param_completion_for_create_thing, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.destroy", cmd_destroy_thing, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.get", cmd_get_thing, NULL, CmdS_SyncedOwnPlayer, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.health", cmd_thing_health, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.info", cmd_thing_info, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.move", cmd_move_thing, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "thing.show_id", cmd_thing_show_id, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "time", cmd_time, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "timer.switch", cmd_timer_switch, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "timer.toggle", cmd_timer_toggle, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "toggle.lights", cmd_toggle_lights, NULL, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "toggle.tooltip.land.coord", cmd_toggle_tooltip_land_coord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "trap.give", cmd_give_trap, param_completion_for_give_trap, CmdS_Synced, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "turn", cmd_turn, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "ver", cmd_ver, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "volume", cmd_volume, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "volume.music", cmd_volume_music, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "volume.sfx", cmd_volume_sound, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "volume.sound", cmd_volume_sound, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "volume.soundtrack", cmd_volume_music, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_Unrestricted },
+   { "zoomto.actionpoint", cmd_zoom_to_action_point, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "zoomto.herogate", cmd_zoom_to_hero_gate, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "zoomto.slabcoord", cmd_zoom_to_slabcoord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired },
+   { "zoomto.subtilecoord", cmd_zoom_to_subtilecoord, NULL, CmdS_Personal, CmdM_SingleplayerAndMultiplayer, CmdC_CheatsRequired }
 };
 static const int console_command_count = sizeof(console_commands) / sizeof(*console_commands);
+
+TbBool cmd_is_synced(const char *msg)
+{
+    msg += strspn(msg, " ");
+    size_t name_length = strcspn(msg, " ");
+    for (int i = 0; i < console_command_count; ++i) {
+        if ((strncasecmp(msg, console_commands[i].name, name_length) == 0) && (console_commands[i].name[name_length] == '\0')) {
+            return console_commands[i].scope != CmdS_Personal;
+        }
+    }
+    return false;
+}
+
+static const char *console_command_refusal(PlayerNumber plyr_idx, const struct ConsoleCommand *entry)
+{
+    TbBool is_multiplayer = network_is_active() || (game.game_kind == GKind_MultiGame);
+    if ((entry->mode == CmdM_SingleplayerOnly) && is_multiplayer) {
+        return "not available in multiplayer";
+    }
+    if ((entry->mode == CmdM_MultiplayerOnly) && !is_multiplayer) {
+        return "not available in singleplayer";
+    }
+    if ((entry->scope == CmdS_Synced) && (console_cmd_player(plyr_idx) == &local_observer_player)) {
+        return "not available to observers";
+    }
+    if ((entry->cheats == CmdC_CheatsRequired) && !console_cmd_cheats_allowed(plyr_idx)) {
+        return "require 'cheat mode'";
+    }
+    return NULL;
+}
 
 
 
@@ -3030,17 +2992,17 @@ void do_param1_completion_for_name_command(PlayerNumber plyr_idx, char *args_str
     char *pr1_str = args_str + strspn(args_str, " ");
     char *pr2_str = strchr(pr1_str, ' ');
     if (pr2_str != NULL) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for parameter 1 as %s", desc_str);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Auto completion is only supported for parameter 1 as %s", desc_str);
         return;
     }
 
     size_t pr1_len = strlen(pr1_str);
     if (parameter_is_number(pr1_str)) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Auto completion for numeric %s is not supported", desc_str);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Auto completion for numeric %s is not supported", desc_str);
         return;
     }
 
-    const int suggested_key_max = 2048;
+    enum { suggested_key_max = 2048 };
     const char *suggested_key_list[suggested_key_max];
     memset(suggested_key_list, 0, sizeof(suggested_key_list));
     int suggested_key_cnt = 0;
@@ -3070,13 +3032,13 @@ void do_param1_completion_for_name_command(PlayerNumber plyr_idx, char *args_str
 
     if (poss_str != NULL) {
         if (ret == AUTO_COMP_RET_AMBIGUOUS)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible %s: %s", desc_str, poss_str);
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Possible %s: %s", desc_str, poss_str);
         free(poss_str);
     }
     if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
         return;
     if (ret == AUTO_COMP_RET_NOT_FOUND) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported %s", desc_str);
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Parameter 1: Unsupported %s", desc_str);
         return;
     }
 }
@@ -3092,14 +3054,17 @@ void cmd_auto_completion(PlayerNumber plyr_idx, char *cmd_str, size_t cmd_size)
     else
         cmd_len = space - cmd_str;
 
-    const int suggested_key_max = 2048;
+    enum { suggested_key_max = 2048 }; 
     int suggested_key_cnt = 0;
     const char *suggested_key_list[suggested_key_max];
+    const struct ConsoleCommand *suggested_commands[suggested_key_max];
     memset(suggested_key_list, 0, sizeof(suggested_key_list));
 
-    long i;
-    for (i = 0; i < console_command_count && suggested_key_cnt < suggested_key_max; i++)
-    {
+    for (int i = 0; i < console_command_count && suggested_key_cnt < suggested_key_max; i++) {
+        if (console_command_refusal(plyr_idx, &console_commands[i]) != NULL) {
+            continue;
+        }
+        suggested_commands[suggested_key_cnt] = &console_commands[i];
         suggested_key_list[suggested_key_cnt++] = console_commands[i].name;
     }
 
@@ -3109,47 +3074,66 @@ void cmd_auto_completion(PlayerNumber plyr_idx, char *cmd_str, size_t cmd_size)
 
     if (poss_str != NULL) {
         if (ret == AUTO_COMP_RET_AMBIGUOUS)
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Possible commands: %s", poss_str);
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Possible commands: %s", poss_str);
         free(poss_str);
     }
     if (ret == AUTO_COMP_RET_COMPLETE_PARTIAL || ret == AUTO_COMP_RET_COMPLETE_UNIQUE )
         return;
     if (ret == AUTO_COMP_RET_NOT_FOUND) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unsupported command");
+        targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Unsupported command");
         return;
     }
     if (ret >= 0) {
         // do parameter auto completion
-        if (console_commands[ret].param_auto_completion != NULL) {
-            console_commands[ret].param_auto_completion(plyr_idx, space+1, cmd_size-(space+1-cmd_str));
+        if (suggested_commands[ret]->param_auto_completion != NULL) {
+            suggested_commands[ret]->param_auto_completion(plyr_idx, space+1, cmd_size-(space+1-cmd_str));
         } else {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Command '%s' does not support parameter auto completion", console_commands[ret].name);
+            targeted_message_add(MsgType_Local, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "Command '%s' does not support parameter auto completion", suggested_commands[ret]->name);
         }
     }
 }
 
 
 
-TbBool cmd_exec(PlayerNumber plyr_idx, char * args)
+enum ConsoleCommandResult cmd_exec(PlayerNumber plyr_idx, char * args, MapCoord cursor_x, MapCoord cursor_y, TbBool issued_here)
 {
-    SYNCDBG(2, "Command %d: %s",(int)plyr_idx, args);
+    SYNCDBG(2, "Command (player %d): %s",(int)plyr_idx, args);
+    console_cmd_cursor_x = cursor_x;
+    console_cmd_cursor_y = cursor_y;
+    if (!player_exists(console_cmd_player(plyr_idx))) {
+        WARNLOG("Command for non-existent player %d ignored: %s", (int)plyr_idx, args);
+        return CmdR_Failed;
+    }
+    console_cmd_issued_here = issued_here;
     const char * command = strsep_param_with_space(&args);
     if (command == NULL) {
-        if (game.easter_eggs_enabled == true) {
-            targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "command is empty");
-        }
-        return false;
+        show_command_failure("command is empty");
+        return CmdR_Unrecognised;
     }
     // NOTE: execution can be optimized by pre-sorting commands by name and performing binary search
     for (int i = 0; i < console_command_count; ++i) {
-        if (strcasecmp(command, console_commands[i].name) == 0) {
-            return console_commands[i].function(plyr_idx, args);
+        const struct ConsoleCommand *entry = &console_commands[i];
+        if (strcasecmp(command, entry->name) != 0) {
+            continue;
         }
+        if ((entry->scope == CmdS_Personal) && !console_cmd_issued_here) {
+            return CmdR_Failed;
+        }
+        const char *refusal = console_command_refusal(plyr_idx, entry);
+        if (refusal != NULL) {
+            show_command_failure("%s", refusal);
+            return CmdR_Failed;
+        }
+        if (!entry->function(plyr_idx, args)) {
+            return CmdR_Failed;
+        }
+        if (entry->scope == CmdS_Personal) {
+            return CmdR_SucceededLocally;
+        }
+        return CmdR_Succeeded;
     }
-    if (game.easter_eggs_enabled == true) {
-        targeted_message_add(MsgType_Player, plyr_idx, plyr_idx, GUI_MESSAGES_DELAY, "unsupported command");
-    }
-    return false;
+    show_command_failure("unsupported command");
+    return CmdR_Unrecognised;
 }
 
 static TbBool script_set_pool(PlayerNumber plyr_idx, const char *creature, const char *str_num)
@@ -3164,7 +3148,7 @@ static TbBool script_set_pool(PlayerNumber plyr_idx, const char *creature, const
             clear_creature_pool();
             return true;
         }
-        targeted_message_add(MsgType_Player, 10, plyr_idx, GUI_MESSAGES_DELAY, "Invalid creature");
+        show_command_failure("Invalid creature");
         return false;
     }
     int num = atoi(str_num);
@@ -3197,9 +3181,9 @@ static long get_creature_model_for_command(char *msg)
     }
 }
 
-static PlayerNumber get_player_number_for_command(char *msg)
+static PlayerNumber get_player_number_for_command(PlayerNumber default_plyr_idx, char *msg)
 {
-    PlayerNumber id = (msg == NULL || *msg == 0) ? my_player_number : get_rid(cmpgn_human_player_options, msg);
+    PlayerNumber id = (msg == NULL || *msg == 0) ? default_plyr_idx : get_rid(cmpgn_human_player_options, msg);
     if (id == -1)
     {
         id = get_rid(player_desc, msg);

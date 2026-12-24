@@ -31,6 +31,7 @@
 #include "config_effects.h"
 #include "thing_stats.h"
 #include "thing_effects.h"
+#include "thing_physics.h"
 #include "creature_graphics.h"
 #include "game_legacy.h"
 #include "engine_arrays.h"
@@ -201,6 +202,9 @@ void delete_thing_structure_f(struct Thing *thing, TbBool deleting_everything, c
     }
     remove_thing_from_its_class_list(thing);
     remove_thing_from_mapwho(thing);
+    if (!deleting_everything) {
+        update_navigation_around_barrier(thing);
+    }
     remove_thing_as_dungeon_heart(thing);
     if (thing->index > 0) {
         if (thing->index <= SYNCED_THINGS_COUNT) {
@@ -303,6 +307,27 @@ void set_thing_animation(struct Thing *thing, long animation_index, long speed)
     if (speed != -1) {
         thing->anim_speed = speed;
     }
+}
+
+void advance_thing_animation(struct Thing *thing)
+{
+    if ((thing->anim_speed == 0) || (thing->max_frames == 0)) {
+        return;
+    }
+    const int32_t anim_length = (thing->max_frames << 8);
+    thing->anim_time += thing->anim_speed;
+    while (thing->anim_time < 0) {
+        thing->anim_time += anim_length;
+    }
+    if (thing->anim_time >= anim_length) {
+        if (flag_is_set(thing->rendering_flags, TRF_AnimateOnce)) {
+            thing->anim_speed = 0;
+            thing->anim_time = anim_length - 1;
+        } else {
+            thing->anim_time %= anim_length;
+        }
+    }
+    thing->current_frame = thing->anim_time >> 8;
 }
 
 void set_thing_draw(struct Thing *thing, long anim, long speed, long scale, char animate_once, char start_frame, unsigned char draw_class)

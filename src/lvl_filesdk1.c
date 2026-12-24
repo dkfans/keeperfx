@@ -25,6 +25,7 @@
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
 #include "bflib_text.h"
+#include "bflib_endian.h"
 
 #include "front_simple.h"
 #include "config.h"
@@ -42,6 +43,8 @@
 #include "game_legacy.h"
 #include "keeperfx.hpp"
 #include "player_instances.h"
+#include "custom_sprites.h"
+#include "net_filecheck.h"
 
 #include <toml.h>
 #include "post_inc.h"
@@ -128,6 +131,7 @@ unsigned char *load_single_map_file_to_buffer(LevelNumber lvnum,const char *fext
 {
   short fgroup = get_level_fgroup(lvnum);
   char* fname = prepare_file_fmtpath(fgroup, "map%05u.%s", lvnum, fext);
+  add_loaded_file_checksum(fname);
   long fsize = LbFileLengthRnc(fname);
   if (fsize < *ldsize)
   {
@@ -364,6 +368,8 @@ TbBool level_lof_file_parse(const char *fname, char *buf, long len)
         return 0;
     }
     lvinfo->location = LvLc_Custom;
+
+    load_sprites_for_multi_front(lvinfo->lvnum);
     pos = 0;
 #define COMMAND_TEXT(cmd_num) get_conf_parameter_text(cmpgn_map_commands,cmd_num)
     while (pos<len)
@@ -475,8 +481,15 @@ TbBool level_lof_file_parse(const char *fname, char *buf, long len)
                 }
                 else
                 {
-                    WARNMSG("Invalid value '%s' for \"%s\" in '%s' file.", word_buf,
-                        COMMAND_TEXT(cmd_num), fname);
+                    k = get_ensign_id(word_buf);
+
+                    if (k >= 0)
+                    {
+                        lvinfo->ensign_type = CUSTOM_ENSIGN_BASE + k;
+                    } else {
+                        WARNMSG("Invalid value '%s' for \"%s\" in '%s' file.", word_buf,
+                            COMMAND_TEXT(cmd_num), fname);
+                    }
                 }
             }
             break;
@@ -651,6 +664,18 @@ TbBool find_and_load_lof_files(void)
     return result;
 }
 
+static void read_column(struct Column *col, const uint8_t *p)
+{
+    col->use           = read_le16s(p + 0);
+    col->bitfields     = p[2];
+    col->solidmask     = read_le16(p + 3);
+    col->floor_texture = read_le16(p + 5);
+    col->orient        = p[7];
+
+    for (int n = 0; n < COLUMN_STACK_HEIGHT; n++)
+        col->cubes[n] = read_le16(p + 8 + n * 2);
+}
+
 TbBool load_column_file(LevelNumber lv_num)
 {
     int32_t fsize = 8;
@@ -659,7 +684,7 @@ TbBool load_column_file(LevelNumber lv_num)
       return false;
     clear_columns();
     unsigned long i = 0;
-    long total = llong(&buf[i]);
+    long total = read_le32(&buf[i]);
     i += 4;
     // Validate total amount of columns
     if ((total < 0) || (total > (fsize-8)/sizeof(struct Column)))
@@ -678,8 +703,8 @@ TbBool load_column_file(LevelNumber lv_num)
     for (long k = 0; k < total; k++)
     {
         struct Column* colmn = &game.columns_data[k];
-        memcpy(colmn, &buf[i], sizeof(struct Column));
-        //Update top cube in the column
+		read_column(colmn, &buf[i]);      
+		//Update top cube in the column
         unsigned short n = find_column_height(colmn);
         set_column_floor_filled_subtiles(colmn, n);
         i += sizeof(struct Column);
@@ -704,8 +729,8 @@ TbBool load_map_data_file(LevelNumber lv_num)
         for (x=0; x < (game.map_subtiles_x+1); x++)
         {
             mapblk = get_map_block_at(x,y);
-            mapblk->col_idx = -lword(&buf[i]);
-            i += 2;
+			mapblk->col_idx = -read_le16s(&buf[i]);   
+			i += 2;
         }
     }
     free(buf);
@@ -733,7 +758,7 @@ static TbBool load_thing_file(LevelNumber lv_num)
     if (buf == NULL)
       return false;
     unsigned long i = 0;
-    long total = lword(&buf[i]);
+    long total = read_le16(&buf[i]);
     i += 2;
     // Validate total amount of things
     if ((total < 0) || (total > (fsize-2)/sizeof(struct LegacyInitThing)))
@@ -752,14 +777,14 @@ static TbBool load_thing_file(LevelNumber lv_num)
         struct LegacyInitThing litng;
         struct InitThing itng;
         memcpy(&litng, &buf[i], sizeof(struct LegacyInitThing));
-        itng.mappos.x.val = litng.mappos.x.val;
-        itng.mappos.y.val = litng.mappos.y.val;
-        itng.mappos.z.val = litng.mappos.z.val;
+        itng.mappos.x.val = u16le(litng.mappos.x.val);
+        itng.mappos.y.val = u16le(litng.mappos.y.val);
+        itng.mappos.z.val = u16le(litng.mappos.z.val);
         itng.oclass = litng.oclass;
         itng.model  = litng.model;
         itng.owner  = litng.owner;
-        itng.range  = litng.range;
-        itng.index  = litng.index;
+        itng.range  = u16le(litng.range);
+        itng.index  = u16le(litng.index);
         memcpy(&itng.params, &litng.params, 8);
 
         thing_create_thing(&itng);
@@ -769,7 +794,7 @@ static TbBool load_thing_file(LevelNumber lv_num)
     return true;
 }
 
-static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *msg_name,
+static int load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char *msg_name,
                                  const char *sections, const char *count_field, const char *section_fmt,
                                  int max_count, TbBool (*section_loader)(VALUE *arg))
 {
@@ -777,7 +802,7 @@ static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char
     int32_t fsize = 0;
     unsigned char* buf = load_single_map_file_to_buffer(lv_num, ext, &fsize, LMFF_None);
     if (buf == NULL)
-        return false;
+        return -1;
     VALUE file_root, *root_ptr = &file_root;
     char err[255] = "";
     char key[64] = "";
@@ -786,7 +811,7 @@ static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char
     {
         WARNMSG("Unable to load %s file\n %s", msg_name, err);
         free(buf);
-        return false;
+        return -1;
     }
     VALUE *common_section = value_dict_get(root_ptr, "common");
     if (!common_section)
@@ -794,7 +819,7 @@ static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char
         WARNMSG("No [common] in %s for level %d", msg_name, lv_num);
         value_fini(root_ptr);
         free(buf);
-        return false;
+        return -1;
     }
     int32_t total;
 
@@ -814,13 +839,14 @@ static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char
         WARNMSG("Bad amount of secions in %s file", msg_name);
         value_fini(root_ptr);
         free(buf);
-        return false;
+        return -1;
     }
     if (total >= max_count)
     {
         WARNMSG("Only %d things supported, file has %d.", max_count,total);
 
     }
+    int status = 0;
     // Create sections
     for (int k = 0; k < total; k++)
     {
@@ -835,28 +861,23 @@ static TbBool load_kfx_toml_file(LevelNumber lv_num, const char *ext, const char
             snprintf(key, sizeof(key), section_fmt, k);
             section = value_dict_get(root_ptr, key);
         }
-        if (value_type(section) != VALUE_DICT)
-        {
+        if (value_type(section) != VALUE_DICT) {
             WARNMSG("Invalid %s section %d", msg_name, k);
+            status = 1;
         }
-        else
-        {
-            if (!section_loader(section))
-            {
-                WARNMSG("Failed to load section %d from %s", k, msg_name);
-            }
+        else if (!section_loader(section)) {
+            WARNMSG("Failed to load section %d from %s", k, msg_name);
+            status = 1;
         }
     }
     value_fini(root_ptr);
     free(buf);
-    return true;
+    return status;
 }
 
 static TbBool load_tngfx_file(LevelNumber lv_num)
 {
-    return load_kfx_toml_file(lv_num, "tngfx", "TNGFX",
-                              "thing", "ThingsCount", "thing%d", THINGS_COUNT - 2,
-                              &thing_create_thing_adv);
+    return load_kfx_toml_file(lv_num, "tngfx", "TNGFX", "thing", "ThingsCount", "thing%d", THINGS_COUNT - 2, &thing_create_thing_adv) == 0;
 }
 
 TbBool load_action_point_file(LevelNumber lv_num)
@@ -867,7 +888,7 @@ TbBool load_action_point_file(LevelNumber lv_num)
   if (buf == NULL)
     return false;
   unsigned long i = 0;
-  long total = llong(&buf[i]);
+  long total = read_le32(&buf[i]);
   i += 4;
   // Validate total amount of action points
   if ((total < 0) || (total > (fsize-4)/sizeof(struct LegacyInitActionPoint)))
@@ -886,10 +907,10 @@ TbBool load_action_point_file(LevelNumber lv_num)
       struct LegacyInitActionPoint legiapt;
       struct InitActionPoint iapt;
       memcpy(&legiapt, &buf[i], sizeof(struct LegacyInitActionPoint));
-      iapt.mappos.x.val = legiapt.mappos.x.val;
-      iapt.mappos.y.val = legiapt.mappos.y.val;
-      iapt.num          = legiapt.num;
-      iapt.range        = legiapt.range;
+      iapt.mappos.x.val = u16le(legiapt.mappos.x.val);
+      iapt.mappos.y.val = u16le(legiapt.mappos.y.val);
+      iapt.num          = u16le(legiapt.num);
+      iapt.range        = u16le(legiapt.range);
       if (actnpoint_create_actnpoint(&iapt) == INVALID_ACTION_POINT)
           ERRORLOG("Cannot allocate action point %ld during APT load", k);
     i += sizeof(struct LegacyInitActionPoint);
@@ -902,7 +923,7 @@ TbBool load_aptfx_file(LevelNumber lv_num)
 {
     return load_kfx_toml_file(lv_num, "aptfx", "APTFX",
                               "actionpoint", "ActionPointsCount", "actionpoint%d", ACTN_POINTS_COUNT - 1,
-                              &actnpoint_create_actnpoint_adv);
+                              &actnpoint_create_actnpoint_adv) >= 0;
 }
 
 /**
@@ -1093,7 +1114,7 @@ TbBool initialise_map_wlb_auto(void)
     struct SlabConfigStats *slabst;
     unsigned long x;
     unsigned long y;
-    unsigned long n;
+    int n;
     unsigned long nbridge;
     nbridge = 0;
     for (y = 0; y < game.map_tiles_y; y++)
@@ -1101,12 +1122,21 @@ TbBool initialise_map_wlb_auto(void)
         for (x = 0; x < game.map_tiles_x; x++)
         {
             slb = get_slabmap_block(x, y);
-            if (slb->kind == SlbT_BRIDGE)
+            slabst = get_slab_stats(slb);
+            if (slabst->wlb_type == WlbT_Bridge)
             {
-                if (slabs_count_near(x, y, 1, SlbT_LAVA) > slabs_count_near(x, y, 1, SlbT_WATER))
-                    n = SlbT_LAVA;
-                else
-                    n = SlbT_WATER;
+                n = slab_kind_from_wlb_type(WlbT_Water);
+                long best = 0;
+                if (n >= 0)
+                    best = slabs_count_near(x, y, 1, n);
+                for (int slbkind = 0; slbkind < game.conf.slab_conf.slab_types_count; slbkind++) {
+                    if (slab_kind_is_bridgeable(slbkind) && (slabs_count_near(x, y, 1, slbkind) > best)) {
+                        n = slbkind;
+                        best = slabs_count_near(x, y, 1, slbkind);
+                    }
+                }
+                if (n < 0)
+                    n = SlbT_PATH;
                 nbridge++;
             }
             else
@@ -1144,13 +1174,12 @@ TbBool load_map_wlb_file(unsigned long lv_num)
         slb = get_slabmap_block(x,y);
         n = buf[i];
         slb->wlb_type = buf[i];
-        if ((n != WlbT_Water) || (slb->kind != SlbT_WATER))
-          if ((n != WlbT_Lava) || (slb->kind != SlbT_LAVA))
-            if (((n == WlbT_Water) || (n == WlbT_Lava)) && (slb->kind != SlbT_BRIDGE))
-            {
-                nfixes++;
-                slb->wlb_type = WlbT_None;
-            }
+        int slbkind = slab_kind_from_wlb_type(n);
+        struct SlabConfigStats* slabst = get_slab_stats(slb);
+        if ((n != WlbT_None) && ((slbkind < 0) || ((slabst->wlb_type != WlbT_Bridge) && (slb->kind != slbkind)))) {
+            nfixes++;
+            slb->wlb_type = WlbT_None;
+        }
         i++;
       }
     free(buf);
@@ -1190,7 +1219,7 @@ short load_map_slab_file(unsigned long lv_num)
         for (x = 0; x < game.map_tiles_x; x++)
         {
             slb = get_slabmap_block(x, y);
-            n = lword(&buf[i]);
+            n = read_le16(&buf[i]);
             if (n > game.conf.slab_conf.slab_types_count)
             {
                 WARNMSG("Found invalid Slab Type %d at Tile %ld,%ld, exceeds limit of %d", (int)n, x, y, game.conf.slab_conf.slab_types_count);
@@ -1236,7 +1265,7 @@ static TbBool load_static_light_file(unsigned long lv_num)
         return false;
     light_initialise();
     unsigned long i = 0;
-    long total = llong(&buf[i]);
+    long total = read_le32(&buf[i]);
     i += 4;
     // Validate total amount of lights
     if ((total < 0) || (total > (fsize-4)/sizeof(struct LegacyInitLight)))
@@ -1259,14 +1288,16 @@ static TbBool load_static_light_file(unsigned long lv_num)
         struct LegacyInitLight legilght;
         struct InitLight ilght;
         memcpy(&legilght, &buf[i], sizeof(struct LegacyInitLight));
-        ilght.attached_slb = legilght.attached_slb;
-        ilght.flags      = legilght.flags;
+
+
+        ilght.attached_slb = u16le(legilght.attached_slb);
+        ilght.flags        = legilght.flags;
         ilght.intensity    = legilght.intensity;
         ilght.is_dynamic   = legilght.is_dynamic;
-        ilght.radius       = legilght.radius;
-        ilght.mappos.x.val = legilght.mappos.x.val;
-        ilght.mappos.y.val = legilght.mappos.y.val;
-        ilght.mappos.z.val = legilght.mappos.z.val;
+        ilght.radius       = u16le(legilght.radius);
+        ilght.mappos.x.val = u16le(legilght.mappos.x.val);
+        ilght.mappos.y.val = u16le(legilght.mappos.y.val);
+        ilght.mappos.z.val = u16le(legilght.mappos.z.val);
 
         if (light_create_light(&ilght) == 0)
         {
@@ -1282,7 +1313,7 @@ static TbBool load_lgtfx_file(unsigned long lv_num)
 {
     TbBool ret = load_kfx_toml_file(lv_num, "lgtfx", "LGTFX",
                              "light", "LightsCount", "light%d", LIGHTS_COUNT - 1,
-                             &light_create_light_adv);
+                             &light_create_light_adv) >= 0;
     if (light_count_lights() > LIGHTS_COUNT / 2)
     {
         WARNMSG("More than %d%% of light slots used by static lights.", 100*light_count_lights()/LIGHTS_COUNT);
@@ -1308,6 +1339,7 @@ static void load_ext_slabs(LevelNumber lvnum)
 {
     short fgroup = get_level_fgroup(lvnum);
     char* fname = prepare_file_fmtpath(fgroup, "map%05lu.slx", (unsigned long)lvnum);
+    add_loaded_file_checksum(fname);
     if (LbFileExists(fname))
     {
         if (game.map_tiles_x * game.map_tiles_y != LbFileLoadAt(fname, game.slab_ext_data))
@@ -1429,7 +1461,6 @@ static TbBool load_level_file(LevelNumber lvnum)
           result = false;
         load_map_wibble_file(lvnum);
         load_and_setup_map_info(lvnum);
-        load_texture_map_file(game.texture_id, lvnum, fgroup);
         if (new_format)
         {
             load_aptfx_file(lvnum);
@@ -1462,12 +1493,11 @@ static TbBool load_level_file(LevelNumber lvnum)
         load_slab_file();
         init_columns();
         game.texture_id = 0;
-        load_texture_map_file(game.texture_id, lvnum, fgroup);
         init_top_texture_to_cube_table();
         result = false;
     }
-    // Apply per-level sound overrides if levels/mapNNNNN.sounds.cfg exists.
-    // (Snapshot was already restored before load_stats_files in main_game.c.)
+    // Filesystem sounds were loaded before tileset.toml. This pass picks up samples
+    // that are only inside the map zip.
     load_level_sounds_config(fgroup, lvnum);
     return result;
 }

@@ -19,6 +19,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "front_torture.h"
 #include "net_lobby.h"
 #include "globals.h"
@@ -66,6 +67,7 @@ static TbClockMSec torture_idle_start;
 static TbClockMSec torture_screen_start;
 static unsigned char *torture_background;
 static unsigned char *torture_palette;
+static unsigned char *torture_buf;
 extern struct DoorDesc doors[TORTURE_DOORS_COUNT];
 extern struct TbSpriteSheet *fronttor_sprites;
 long torture_doors_available = TORTURE_DOORS_COUNT;
@@ -100,8 +102,8 @@ long torture_door_over_point(long x,long y)
     int w = img_width * units_per_px / 16;
     int h = img_height * units_per_px / 16;
     // Starting point coords
-    int spx = (LbScreenWidth() - w) >> 1;
-    int spy = (LbScreenHeight() - h) >> 1;
+    int spx = (RendererPhysicalWidth() - w) >> 1;
+    int spy = (RendererPhysicalHeight() - h) >> 1;
     for (long i = 0; i < torture_doors_available; i++)
     {
         struct DoorDesc* door = &doors[i];
@@ -128,22 +130,40 @@ void fronttorture_unload(void)
   clear_slabs();
   clear_rooms();
   clear_dungeons();
+  if (torture_buf != NULL)
+  {
+      RendererWaitIdle();
+      free(torture_buf);
+      torture_buf = NULL;
+  }
+  torture_background = NULL;
+  torture_palette = NULL;
 }
 
 void fronttorture_load(void)
 {
     frontend_load_data_from_cd();
     memcpy(frontend_backup_palette, &frontend_palette, PALETTE_SIZE);
-    // Texture blocks memory isn't used here, so reuse it instead of allocating
-    unsigned char* ptr = block_mem;
     // Load RAW/PAL background
-    char* fname = prepare_file_path(FGrp_LoData, "torture.raw");
-    torture_background = ptr;
-    long i = LbFileLoadAt(fname, ptr);
-    ptr += i;
-    fname = prepare_file_path(FGrp_LoData,"torture.pal");
-    torture_palette = ptr;
-    i = LbFileLoadAt(fname, ptr);
+    char raw_path[2048];
+    snprintf(raw_path, sizeof(raw_path), "%s", prepare_file_path(FGrp_LoData, "torture.raw"));
+    char* pal_name = prepare_file_path(FGrp_LoData, "torture.pal");
+    // The draw code always reads a full 640x480 image, whatever the file holds.
+    const int32_t image_bytes = 640 * 480;
+    int32_t raw_len = (int32_t)LbFileLengthRnc(raw_path);
+    int32_t pal_len = (int32_t)LbFileLengthRnc(pal_name);
+    int32_t image_space = (raw_len > image_bytes) ? raw_len : image_bytes;
+    int32_t pal_space = (pal_len > PALETTE_SIZE) ? pal_len : PALETTE_SIZE;
+    torture_buf = (unsigned char *)calloc((size_t)image_space + (size_t)pal_space, 1);
+    if (torture_buf == NULL)
+    {
+        ERRORLOG("Not enough memory for the torture screen");
+        return;
+    }
+    torture_background = torture_buf;
+    LbFileLoadAt(raw_path, torture_background);
+    torture_palette = torture_buf + image_space;
+    LbFileLoadAt(pal_name, torture_palette);
     // Load DAT/TAB sprites for doors
     for (int idx = 0; idx < TORTURE_DOORS_COUNT; ++idx) {
         char tab_name[2048];
@@ -187,10 +207,14 @@ TbBool fronttorture_draw(void)
   int w = img_width * units_per_px / 16;
   int h = img_height * units_per_px / 16;
   // Starting point coords
-  int spx = (LbScreenWidth() - w) >> 1;
-  int spy = (LbScreenHeight() - h) >> 1;
-  copy_raw8_image_buffer(lbDisplay.WScreen,LbGraphicsScreenWidth(),LbGraphicsScreenHeight(),
-      w,h,spx,spy,torture_background,img_width,img_height);
+  int spx = (RendererPhysicalWidth() - w) >> 1;
+  int spy = (RendererPhysicalHeight() - h) >> 1;
+  struct RendererPresentImageDesc desc = {0};
+  desc.dst_x = spx;  desc.dst_y = spy;
+  desc.dst_w = w;    desc.dst_h = h;
+  desc.src = torture_background;  desc.src_pitch = img_width;
+  desc.src_w = img_width;         desc.src_h = img_height;
+  RendererPresentImage(&desc);
 
   for (int i = 0; i < torture_doors_available; i++)
   {
@@ -217,10 +241,10 @@ void fronttorture_input(void)
 {
     long x;
     long y;
-    PlayerNumber plyr_idx;
+    NetUserId user;
     clear_packets();
     struct PlayerInfo* player = get_my_player();
-    struct Packet* pckt = get_packet(my_player_number);
+    struct Packet* pckt = get_local_packet();
     // Get inputs and create packet
     if (player->victory_state == VicS_WonLevel)
     {
@@ -261,32 +285,27 @@ void fronttorture_input(void)
         if (LbNetwork_ExchangeFrontend(pckt, game.packets, sizeof(struct Packet)))
             ERRORLOG("LbNetwork_Exchange failed");
     }
-    // Determine the controlling player and get his mouse coords
-    for (plyr_idx=0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
+    // Determine the controlling user's mouse coords
+    for (user = 0; user < MAX_NET_USERS; user++)
     {
-        player = get_player(plyr_idx);
-        pckt = get_packet(plyr_idx);
+        pckt = get_packet(user);
         if (pckt->action != 0)
             break;
     }
-    if (plyr_idx < PLAYERS_COUNT)
+    if (user < MAX_NET_USERS)
     {
         x = pckt->actn_par1;
         y = pckt->actn_par2;
         torture_idle_start = LbTimerClock();
     } else
     {
-        plyr_idx = my_player_number;
-        player = get_player(plyr_idx);
-        pckt = get_packet(plyr_idx);
+        pckt = get_local_packet();
         x = 0;
         y = 0;
     }
     if ((pckt->action & 0x01) != 0)
     {
         frontend_set_state(FeSt_LEVEL_STATS);
-        if (network_is_active())
-            LbNetwork_Stop();
         return;
     }
     // Get active door

@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 
 #include "thing_effects.h"
 
@@ -30,6 +31,7 @@
 #include "creature_graphics.h"
 #include "creature_senses.h"
 #include "engine_redraw.h"
+#include "engine_render.h"
 #include "front_simple.h"
 #include "game_legacy.h"
 #include "globals.h"
@@ -77,6 +79,23 @@ struct EffectElementConfigStats *get_effect_element_model_stats(ThingModel tngmo
     return &game.conf.effects_conf.effectelement_cfgstats[tngmodel];
 }
 
+static TbBool any_player_close_enough_to_see(const struct Coord3d *pos)
+{
+    for (NetUserId user = 0; user < MAX_NET_USERS; user++)
+    {
+        if (user_controls_player(user)) {
+            MapCoord x = 0;
+            MapCoord y = 0;
+            const int32_t radius = user_get_visibility_bounds(user, &x, &y);
+            if (chessboard_distance(x, y, (MapCoord)pos->x.val, (MapCoord)pos->y.val) <= radius)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmodel, PlayerNumber owner)
 {
     long i;
@@ -107,11 +126,11 @@ struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmod
     thing->solid_size_xy = 1;
     thing->solid_size_z = 1;
 
-    if (eestat->sprite_idx != -1)
+    if (eestat->sprite_idx != ANIMATION_NONE)
     {
         i = UNSYNC_RANDOM(eestat->sprite_size_max  - (int)eestat->sprite_size_min  + 1);
         long n = UNSYNC_RANDOM(eestat->sprite_speed_max - (int)eestat->sprite_speed_min + 1);
-        set_thing_draw(thing, eestat->sprite_idx, eestat->sprite_speed_min + n, eestat->sprite_size_min + i, 0, 0, eestat->draw_class);
+        set_thing_draw(thing, eestat->sprite_idx, eestat->sprite_speed_min + n, eestat->sprite_size_min + i, 0, eestat->start_frame, eestat->draw_class);
         set_flag_value(thing->rendering_flags, TRF_Unshaded, eestat->unshaded);
         thing->rendering_flags ^= (thing->rendering_flags ^ (TRF_Transpar_8 * eestat->transparent)) & (TRF_Transpar_Flags);
         set_flag_value(thing->rendering_flags, TRF_AnimateOnce, eestat->animate_once);
@@ -139,7 +158,7 @@ struct Thing *create_effect_element(const struct Coord3d *pos, ThingModel eelmod
         }
         else
         {
-            thing->health = keepersprite_frames(thing->anim_sprite);
+            thing->health = keepersprite_frames(thing->anim_sprite) - max(eestat->start_frame, 0);
         }
     }
 
@@ -275,6 +294,7 @@ void process_spells_affected_by_effect_elements(struct Thing *thing)
             effeltng->tint_colour = thing->tint_colour;
             effeltng->anim_speed = 0;
             effeltng->move_angle_xy = thing->move_angle_xy;
+            effeltng->movement_flags = thing->movement_flags;
         }
     }
     // Effect elements related to Teleport.
@@ -390,9 +410,10 @@ TngUpdateRet move_effect_element(struct Thing *thing)
         {
             move_effect_blocked(thing, &thing->mappos, &pos);
         } else
-        if (thing_in_wall_at(thing, &pos) && thing_in_wall_at(thing,&thing->mappos))
+        if (thing_in_wall_at(thing, &pos) || thing_in_wall_at(thing,&thing->mappos))
         {
             move_effect_blocked(thing, &thing->mappos, &pos);
+            return TUFRet_Modified;
         }
     }
     thing->move_angle_xy = get_angle_xy_to(&thing->mappos, &pos);
@@ -753,7 +774,6 @@ void effect_generate_effect_elements(const struct Thing *thing)
     case 4:
     {
         HitPoints i = effcst->start_health / 2;
-        struct PlayerInfo* player;
         if (thing->health == effcst->start_health)
         {
             memset(temp_pal, 63, PALETTE_SIZE);
@@ -765,15 +785,14 @@ void effect_generate_effect_elements(const struct Thing *thing)
         if (thing->health == i)
         {
           LbPaletteStopOpenFade();
-          LbPaletteSet(temp_pal);
+          RendererPaletteSet(temp_pal);
         } else
         if (thing->health > 0)
         {
             LbPaletteFade(engine_palette, 8, Lb_PALETTE_FADE_OPEN);
         } else
         {
-            player = get_my_player();
-            PaletteSetPlayerPalette(player, engine_palette);
+            PaletteSetUserPalette(get_local_user(), engine_palette);
             LbPaletteStopOpenFade();
         }
         break;
@@ -861,7 +880,7 @@ TngUpdateRet process_effect_generator(struct Thing *thing)
             }
         }
     }
-    thing->effect_generator.generation_delay = egenstat->generation_delay_min + UNSYNC_RANDOM(egenstat->generation_delay_max - egenstat->generation_delay_min + 1);
+    thing->effect_generator.generation_delay = egenstat->generation_delay_min + THING_RANDOM(thing, egenstat->generation_delay_max - egenstat->generation_delay_min + 1);
     return TUFRet_Modified;
 }
 
@@ -994,7 +1013,7 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
     }
     TbBool affected = false;
     SYNCDBG(17,"Starting for %s, max damage %d, max blow %d, owner %d",thing_model_name(tngdst),(int)max_damage,(int)blow_strength,(int)owner);
-    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos))
+    if (nowibble_line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Friendly fire usually causes less damage and at smaller distance
         if ((tngdst->class_id == TCls_Creature) && (tngdst->owner == owner)) {
@@ -1068,8 +1087,7 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
                 apply_damage_to_thing(tngdst, damage, -1);
                 affected = true;
                 event_create_event_or_update_nearby_existing_event(tngdst->mappos.x.val, tngdst->mappos.y.val,EvKind_HeartAttacked, tngdst->owner, 0);
-                if (is_my_player_number(tngdst->owner))
-                {
+                if (is_my_player_number(tngdst->owner)) {
                     output_message(SMsg_HeartUnderAttack, 400);
                     controller_rumble(50);
                 }
@@ -1100,6 +1118,8 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
                     tngdst->veloc_push_add.y.val += distance_with_angle_to_coord_y(move_dist, move_angle);
                     tngdst->state_flags |= TF1_PushAdd;
                     affected = true;
+                    tngdst->pushed_by_player = owner;
+                    tngdst->last_turn_pushed = get_gameturn();
                 }
             }
         }
@@ -1117,14 +1137,18 @@ TbBool explosion_affecting_door(struct Thing *tngsrc, struct Thing *tngdst, cons
         ERRORLOG("%s is trying to damage %s which is not a door",thing_model_name(tngsrc),thing_model_name(tngdst));
         return false;
     }
-    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst))
+    struct DoorConfigStats* doorst = get_door_model_stats(tngdst->model);
+    if (flag_is_set(doorst->model_flags, DoMF_Indestructible)) {
+        return false;
+    }
+
+    if (line_of_sight_3d_ignoring_specific_door(&tngsrc->mappos, &tngdst->mappos,tngdst) && !barrier_blocks_line_to_thing(&tngsrc->mappos, tngdst, TCF_BlockShots))
     {
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);
         if (distance < max_dist)
         {
             HitPoints damage = get_radially_decaying_value(max_damage, max_dist / 4, 3 * max_dist / 4, distance) + 1;
 
-            const struct DoorConfigStats* doorst = get_door_model_stats(tngdst->model);
             if (flag_is_set(doorst->model_flags, DoMF_Midas))
             {
                 HitPoints absorbed = reduce_damage_for_midas(tngdst->owner, damage, doorst->health);
@@ -1427,7 +1451,7 @@ TbBool poison_cloud_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, 
     } else {
         return affected;
     }
-    if (line_of_sight_3d(pos, &tngdst->mappos))
+    if (line_of_sight_3d(pos, &tngdst->mappos) && !barrier_blocks_line_to_thing(pos, tngdst, TCF_BlockShots))
     {
         // Note that gas has no distinction over friendly and enemy fire
         MapCoordDelta distance = get_2d_distance(pos, &tngdst->mappos);
@@ -1752,6 +1776,227 @@ void create_effects_line(TbMapLocation from, TbMapLocation to, char curvature, u
       fx_line->total_steps = 1;
     }
     fx_line->partial_steps = FX_LINE_TIME_PARTS;
+}
+
+void draw_flame_breath(struct Coord3d *pos1, struct Coord3d *pos2, long delta_step, long num_per_step, short ef_or_efel_model, ThingIndex parent_idx)
+{
+  MapCoordDelta dist_x;
+  MapCoordDelta dist_y;
+  MapCoordDelta dist_z;
+  dist_x = pos2->x.val - (MapCoordDelta)pos1->x.val;
+  dist_y = pos2->y.val - (MapCoordDelta)pos1->y.val;
+  dist_z = pos2->z.val - (MapCoordDelta)pos1->z.val;
+  int delta_x;
+  int delta_y;
+  int delta_z;
+  if (delta_step <= 0)
+      delta_step = 1;
+  if (dist_x >= 0)
+  {
+      delta_x = delta_step;
+    } else {
+        dist_x = -dist_x;
+        delta_x = -delta_step;
+    }
+    if (dist_y >= 0) {
+        delta_y = delta_step;
+    } else {
+        dist_y = -dist_y;
+        delta_y = -delta_step;
+    }
+    if (dist_z >= 0) {
+        delta_z = delta_step;
+    } else {
+        dist_z = -dist_z;
+        delta_z = -delta_step;
+    }
+    // Now our dist_x,dist_y,dist_z is always non-negative,
+    // and sign is stored in delta_x,delta_y,delta_z.
+    if ((dist_x != 0) || (dist_y != 0) || (dist_z != 0))
+    {
+        int nsteps;
+        // Find max dimension, and scale deltas to it
+        if ((dist_z > dist_x) && (dist_z > dist_y))
+        {
+            nsteps = dist_z / delta_step;
+            delta_y = dist_y * delta_y / dist_z;
+            delta_x = dist_x * delta_x / dist_z;
+        } else
+        if ((dist_x > dist_y) && (dist_x > dist_z))
+        {
+            nsteps = dist_x / delta_step;
+            delta_y = dist_y * delta_y / dist_x;
+            delta_z = dist_z * delta_z / dist_x;
+        } else
+        if ((dist_y > dist_x) && (dist_y > dist_z))
+        {
+            nsteps = dist_y / delta_step;
+            delta_x = dist_x * delta_x / dist_y;
+            delta_z = dist_z * delta_z / dist_y;
+        } else
+        { // No dominate direction
+            nsteps = (dist_x + dist_y + dist_z) / delta_step;
+            delta_x = dist_x * delta_x / (dist_x + dist_y + dist_z);
+            delta_y = dist_y * delta_y / (dist_x + dist_y + dist_z);
+            delta_z = dist_z * delta_z / (dist_x + dist_y + dist_z);
+        }
+
+        int sprsize = 0;
+        int delta_size = 0;
+
+        struct EffectElementConfigStats *eestat;
+        if (ef_or_efel_model < 0)
+        {
+            eestat = get_effect_element_model_stats(ef_or_efel_model * -1);
+            delta_size = ((eestat->sprite_size_max - eestat->sprite_size_min) << 8) / (nsteps+1);
+            sprsize = (eestat->sprite_size_min << 8);
+        }
+
+        int deviat;
+        deviat = 1;
+        struct Coord3d curpos;
+        curpos.x.val = pos1->x.val;
+        curpos.y.val = pos1->y.val;
+        curpos.z.val = pos1->z.val;
+        int i;
+        for (i=nsteps+1; i > 0; i--)
+        {
+            int devrange;
+            devrange = 2 * deviat;
+            int k;
+            for (k = num_per_step; k > 0; k--)
+            {
+                struct Coord3d tngpos;
+                tngpos.x.val = curpos.x.val + deviat - UNSYNC_RANDOM(devrange);
+                tngpos.y.val = curpos.y.val + deviat - UNSYNC_RANDOM(devrange);
+                tngpos.z.val = curpos.z.val + deviat - UNSYNC_RANDOM(devrange);
+                if ((tngpos.x.val < subtile_coord(game.map_subtiles_x,0)) && (tngpos.y.val < subtile_coord(game.map_subtiles_y,0)))
+                {
+                    struct Thing *eelemtng;
+
+                    eelemtng = create_used_effect_or_element(&tngpos, ef_or_efel_model, game.neutral_player_num, parent_idx);
+                    if (!thing_is_invalid(eelemtng)) {
+                        eelemtng->sprite_size = sprsize >> 8;
+                    }
+                }
+            }
+            curpos.x.val += delta_x;
+            curpos.y.val += delta_y;
+            curpos.z.val += delta_z;
+            deviat += 16;
+            sprsize += delta_size;
+        }
+    }
+}
+
+void draw_lightning(const struct Coord3d *pos1, const struct Coord3d *pos2, long eeinterspace, EffectOrEffElModel ef_or_efel_model)
+{
+    MapCoordDelta dist_x = pos2->x.val - pos1->x.val;
+    MapCoordDelta dist_y = pos2->y.val - pos1->y.val;
+    MapCoordDelta dist_z = pos2->z.val - pos1->z.val;
+    int delta_x;
+    int delta_y;
+    int delta_z;
+    if (eeinterspace <= 0)
+        eeinterspace = 1;
+    if (dist_x >= 0) {
+        delta_x = eeinterspace;
+    } else {
+        dist_x = -dist_x;
+        delta_x = -eeinterspace;
+    }
+    if (dist_y >= 0) {
+        delta_y = eeinterspace;
+    } else {
+        dist_y = -dist_y;
+        delta_y = -eeinterspace;
+    }
+    if (dist_z >= 0) {
+        delta_z = eeinterspace;
+    } else {
+        dist_z = -dist_z;
+        delta_z = -eeinterspace;
+    }
+    if ((dist_x != 0) || (dist_y != 0) || (dist_z != 0))
+    {
+        int nsteps;
+        if ((dist_z >= dist_x) && (dist_z >= dist_y))
+        {
+            nsteps = dist_z / eeinterspace;
+            delta_y = delta_y * dist_y / dist_z;
+            delta_x = dist_x * delta_x / dist_z;
+        } else
+        if ((dist_x >= dist_y) && (dist_x >= dist_z))
+        {
+            nsteps = dist_x / eeinterspace;
+            delta_y = delta_y * dist_y / dist_x;
+            delta_z = delta_z * dist_z / dist_x;
+        } else
+        {
+            nsteps = dist_y / eeinterspace;
+            delta_x = dist_x * delta_x / dist_y;
+            delta_z = delta_z * dist_z / dist_y;
+        }
+        int deviat_x = 0;
+        int deviat_y = 0;
+        int deviat_z = 0;
+        struct Coord3d curpos;
+        curpos.x.val = pos1->x.val + UNSYNC_RANDOM(eeinterspace/4);
+        curpos.y.val = pos1->y.val + UNSYNC_RANDOM(eeinterspace/4);
+        curpos.z.val = pos1->z.val + UNSYNC_RANDOM(eeinterspace/4);
+        for (int i=nsteps+1; i > 0; i--)
+        {
+            struct Coord3d tngpos;
+            tngpos.x.val = curpos.x.val + deviat_x;
+            tngpos.y.val = curpos.y.val + deviat_y;
+            tngpos.z.val = curpos.z.val + deviat_z;
+            if ((tngpos.x.val < subtile_coord(game.map_subtiles_x,0)) && (tngpos.y.val < subtile_coord(game.map_subtiles_y,0)))
+            {
+                create_used_effect_or_element(&tngpos, ef_or_efel_model, game.neutral_player_num, 0);
+            }
+            if (UNSYNC_RANDOM(6) >= 3) {
+                deviat_x -= 32;
+            } else {
+                deviat_x += 32;
+            }
+            if (UNSYNC_RANDOM(6) >= 3) {
+                deviat_y -= 32;
+            } else {
+                deviat_y += 32;
+            }
+            if (UNSYNC_RANDOM(6) >= 3) {
+                deviat_z -= 32;
+            } else {
+                deviat_z += 32;
+            }
+            MapCoordDelta dist = get_chessboard_3d_distance(&curpos, pos2);
+            int deviat_limit = 128;
+            if (dist < 1024)
+              deviat_limit = (dist * 128) / 1024;
+            // Limit deviations
+            if (deviat_x < -deviat_limit) {
+                deviat_x = -deviat_limit;
+            } else
+            if (deviat_x > deviat_limit) {
+                deviat_x = deviat_limit;
+            }
+            if (deviat_y < -deviat_limit) {
+                deviat_y = -deviat_limit;
+            } else
+            if (deviat_y > deviat_limit) {
+                deviat_y = deviat_limit;
+            }
+            if (deviat_z < -deviat_limit) {
+                deviat_z = -deviat_limit;
+            } else
+            if (deviat_z > deviat_limit) {
+                deviat_z = deviat_limit;
+            }
+            curpos.x.val += delta_x;
+            curpos.y.val += delta_y;
+            curpos.z.val += delta_z;
+        }
+    }
 }
 
 /******************************************************************************/

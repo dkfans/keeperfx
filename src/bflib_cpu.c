@@ -33,21 +33,19 @@ extern "C" {
  *  are of interest, other registers will be modified by the operation,
  *  so we need to tell the compiler about it.
  */
+#if defined(__i386__) || defined(__x86_64__)
 static inline void cpuid(int code, uint32_t *a, uint32_t *d) {
-  #if defined(__i386__) || defined(__x86_64__)
     asm volatile("cpuid":"=a"(*a),"=d"(*d):"0"(code):"ecx","ebx");
-  #endif
 }
 
 /** Issue a complete request, storing general registers output in an array.
  */
 static inline void cpuid_string(int code, void * destination) {
-  #if defined(__i386__) || defined(__x86_64__)
   uint32_t * where = (uint32_t *) destination;
   asm volatile("cpuid":"=a"(*where),"=b"(*(where+1)),
       "=c"(*(where+2)),"=d"(*(where+3)):"0"(code));
-  #endif
 }
+#endif // x86
 /******************************************************************************/
 
 void cpu_detect(struct CPU_INFO *cpu)
@@ -58,6 +56,28 @@ void cpu_detect(struct CPU_INFO *cpu)
   cpu->timeStampCounter = 0;
   cpu->feature_intl = 0;
   cpu->feature_edx = 0;
+  cpu->BrandString = 0;
+  memset(cpu->brand, 0, sizeof(cpu->brand));
+  const char *arch =
+  #if (defined(__i386__))
+    "x86";
+  #elif defined(__x86_64__)
+    "x86_64";
+  #elif defined(__aarch64__) || defined(_M_ARM64)
+    "ARM64";
+  #elif defined(__arm__) || defined(_M_ARM)
+    "ARM";
+  #elif defined(__wasm__) || defined(__EMSCRIPTEN__)
+    "WebAssembly";
+  #elif defined(__riscv)
+    "RISC-V";
+  #elif defined(__powerpc64__) || defined(__powerpc__)
+    "PowerPC";
+  #else
+    "Unknown";
+  #endif
+  snprintf(cpu->architecture, sizeof(cpu->architecture), "%s", arch);
+  
   #if defined(__i386__) || defined(__x86_64__)
   {
     uint32_t where[4];

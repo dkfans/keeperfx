@@ -35,6 +35,7 @@
 #include "bflib_basics.h"
 #include "bflib_fileio.h"
 #include "globals.h"
+#include "bflib_endian.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -81,6 +82,13 @@ static unsigned long bit_read (bit_stream *bs, unsigned long mask,
 
 static unsigned long mirror(unsigned long x, int n);
 
+
+static TbBool rnc_header_has_signature(const void *buf)
+{
+    const unsigned char *p = (const unsigned char *)buf;
+    return (p[0] == 'R' && p[1] == 'N' && p[2] == 'C' && p[3] == 0x01);
+}
+
 // Decompress a packed data block. Returns the unpacked length if
 // successful, or negative error codes if not.
 
@@ -102,7 +110,7 @@ long rnc_unpack (const void *packed, void *unpacked, unsigned int flags
 
     memcpy(&header, packed, sizeof(header));
 
-    if (header.signature != RNC_SIGNATURE) {
+    if (!rnc_header_has_signature(&header)) {
         if (!(flags & RNC_IGNORE_HEADER_VAL_ERROR)) {
             return RNC_HEADER_VAL_ERROR;
         }
@@ -322,7 +330,7 @@ static long huf_read (huf_table *h, bit_stream *bs,
 static void bitread_init (bit_stream *bs, unsigned char **p, unsigned char *pend)
 {
     if (pend-(*p) >= 0)
-        bs->bitbuf = lword (*p);
+        bs->bitbuf = read_le16(*p);
     else
         bs->bitbuf = 0;
     bs->bitcount = 16;
@@ -336,7 +344,7 @@ static void bitread_fix (bit_stream *bs, unsigned char **p, unsigned char *pend)
     bs->bitcount -= 16;
     bs->bitbuf &= (1<<bs->bitcount)-1; // remove the top 16 bits
     if (pend-(*p) >= 0)
-        bs->bitbuf |= (lword(*p)<<bs->bitcount);// replace with what's at *p
+        bs->bitbuf |= (read_le16(*p)<<bs->bitcount);// replace with what's at *p
     bs->bitcount += 16;
 }
 
@@ -356,7 +364,7 @@ static void bit_advance (bit_stream *bs, int n, unsigned char **p, unsigned char
     {
         (*p) += 2;
         if (pend-(*p) >= 0)
-            bs->bitbuf |= (lword(*p)<<bs->bitcount);
+            bs->bitbuf |= (read_le16(*p)<<bs->bitcount);
         bs->bitcount += 16;
     }
 }
@@ -441,7 +449,7 @@ long LbFileLengthRnc(const char *fname)
         LbFileClose(handle);
         return -1;
     }
-    if (header.signature == RNC_SIGNATURE)
+    if (rnc_header_has_signature(&header))
     {
 #if (BFDEBUG_LEVEL > 19)
         LbSyncLog("%s: file size from RNC header: %u bytes\n", fname, header.packed_size);
@@ -459,11 +467,13 @@ long LbFileLengthRnc(const char *fname)
 
 long UnpackM1(void * buffer, ulong bufsize)
 {
+    if (bufsize < sizeof(rnc_header))
+        return 0;
     long retcode;
     rnc_header header;
     memcpy(&header, buffer, sizeof(header));
     //If file isn't compressed - return with zero
-    if (header.signature != RNC_SIGNATURE)
+    if (!rnc_header_has_signature(&header))
         return 0;
 
     // flip big-endian values
@@ -516,6 +526,35 @@ long LbFileLoadAt(const char *fname, void *buffer)
       result = -1;
   }
   return result;
+}
+
+long LbFileLoadAtMax(const char *fname, void *buffer, unsigned long max_len)
+{
+    long filelength = LbFileLengthRnc(fname);
+    long disklength = LbFileLength(fname);
+    if ((filelength < 0) || (disklength < 0))
+        return LbLoadAtMax_Missing;
+    if (((unsigned long)filelength > max_len) || ((unsigned long)disklength > max_len))
+        return LbLoadAtMax_TooLarge;
+    TbFileHandle handle = LbFileOpen(fname, Lb_FILE_MODE_READ_ONLY);
+    if (!handle)
+        return LbLoadAtMax_Missing;
+    int read_status = LbFileRead(handle, buffer, disklength);
+    LbFileClose(handle);
+    if (read_status == -1)
+        return LbLoadAtMax_ReadError;
+    if (disklength >= (long)sizeof(rnc_header))
+    {
+        rnc_header header;
+        memcpy(&header, buffer, sizeof(header));
+        // The unpacker trusts the header's packed size; it must not reach past what was read.
+        if ((header.signature == RNC_SIGNATURE) && (ntohl(header.packed_size) > (unsigned long)(disklength - RNC_HEADER_LEN)))
+            return LbLoadAtMax_BadPack;
+    }
+    long unp_length = UnpackM1(buffer, filelength);
+    if (unp_length < 0)
+        return LbLoadAtMax_BadPack;
+    return (unp_length != 0) ? unp_length : filelength;
 }
 
 long LbFileSaveAt(const char *fname, const void *buffer,unsigned long len)

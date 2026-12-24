@@ -57,6 +57,7 @@
 #include "thing_physics.h"
 #include "thing_stats.h"
 
+#include "net_game.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -142,8 +143,8 @@ struct Thing *create_object(const struct Coord3d *pos, ThingModel model, unsigne
     thing->solid_size_z = objst->size_z;
     thing->health = saturate_set_signed(objst->health,32);
     thing->fall_acceleration = objst->fall_acceleration;
-    thing->inertia_floor = 204;
-    thing->inertia_air = 51;
+    thing->inertia_floor = objst->inertia_floor;
+    thing->inertia_air = objst->inertia_air;
     thing->bounce_angle = 0;
     thing->movement_flags |= TMvF_ZeroVerticalVelocity;
 
@@ -220,6 +221,7 @@ struct Thing *create_object(const struct Coord3d *pos, ThingModel model, unsigne
 
     add_thing_to_its_class_list(thing);
     place_thing_in_mapwho(thing);
+    update_navigation_around_barrier(thing);
 
     thing->flags = 0;
     thing->flags |= objst->rotation_flag << TAF_ROTATED_SHIFT;
@@ -269,7 +271,7 @@ TbBool object_can_be_damaged (const struct Thing* thing)
     //todo make this an object property. Then include the possibility to kill the other object types.
     if (thing->class_id != TCls_Object)
         return false;
-    if (thing_is_dungeon_heart(thing) || object_is_mature_food(thing) || object_is_growing_food(thing))
+    if (thing_is_dungeon_heart(thing) || object_is_mature_food(thing) || object_is_growing_food(thing) || object_is_destructible(thing))
         return true;
     return false;
 }
@@ -279,7 +281,7 @@ TbBool thing_is_object_with_tooltip(const struct Thing* thing, TbBool is_optiona
     if (!thing_is_object(thing))
         return false;
     struct ObjectConfigStats* objst = get_object_model_stats(thing->model);
-    return ((objst->tooltip_stridx != GUIStr_Empty) && (objst->tooltip_optional == is_optional));
+    return (!string_idx_is_empty(objst->tooltip_stridx) && (objst->tooltip_optional == is_optional));
 }
 TbBool thing_is_object_with_mandatory_tooltip(const struct Thing* thing)
 {
@@ -304,6 +306,7 @@ void change_object_owner(struct Thing *objtng, PlayerNumber nowner)
     //TODO make this function more advanced - switch object types and update dungeon and rooms for spellbook/workshop box/lair
     SYNCDBG(6,"Starting for %s, owner %d to %d",thing_model_name(objtng),(int)objtng->owner,(int)nowner);
     objtng->owner = nowner;
+    update_navigation_around_barrier(objtng);
 }
 
 /**
@@ -456,6 +459,9 @@ TbBool object_is_gold(const struct Thing *thing)
  */
 TbBool object_is_gold_hoard(const struct Thing *thing)
 {
+    if (thing->class_id != TCls_Object) {
+        return false;
+    }
     struct ObjectConfigStats* objst = get_object_model_stats(thing->model);
     return (objst->genre == OCtg_GoldHoard);
 }
@@ -578,6 +584,14 @@ TbBool object_is_room_inventory(const struct Thing *thing, RoomRole rrole)
     return false;
 }
 
+TbBool object_is_destructible(const struct Thing* thing)
+{
+    if (!thing_is_object(thing)) {
+        return false;
+    }
+    return (get_object_model_stats(thing->model)->destructible != 0);
+}
+
 /**
  * Checks if thing is an object with the OMF_IgnoredByImps flag.
  */
@@ -640,6 +654,15 @@ TbBool delete_lair_totem(struct Thing *lairtng)
     return true;
 }
 
+static short possessed_food_peck_pitch(unsigned char timer)
+{
+    if (timer == 0)
+        return 0;
+    if (timer <= 3)
+        return DEGREES_360 - 116 * timer;
+    return (116 * timer + 1352) & ANGLE_MASK;
+}
+
 static long food_moves(struct Thing *objtng)
 {
     struct Coord3d pos;
@@ -652,12 +675,14 @@ static long food_moves(struct Thing *objtng)
         destroy_food(objtng);
         return TUFRet_Deleted;
     }
-    TbBool dirct_ctrl = is_thing_directly_controlled(objtng);
+    TbBool dirct_ctrl = user_controls_thing(ANY_USER, objtng, UCT_Direct | UCT_PossessionEntryZoom);
     if (dirct_ctrl)
     {
+        objtng->move_angle_z = 0;
         if (objtng->food.possession_startup_timer > 0)
         {
             objtng->food.possession_startup_timer--;
+            objtng->move_angle_z = possessed_food_peck_pitch(objtng->food.possession_startup_timer);
             return TUFRet_Modified;
         }
     }
@@ -775,9 +800,8 @@ static long food_moves(struct Thing *objtng)
         if (dangle > 62)
             dangle = 62;
         objtng->move_angle_xy = (objtng->move_angle_xy + dangle * sangle) & ANGLE_MASK;
-        struct PlayerInfo* my_player = get_my_player();
-        if (my_player->controlled_thing_idx == objtng->index && my_player->view_mode == PVM_CreatureView) {
-            set_local_camera_destination(my_player);
+        if (get_local_user_state()->controlled_thing_idx == objtng->index && ((get_user_view_type(get_my_user()) == PVT_CreatureContrl) || (get_user_view_type(get_my_user()) == PVT_CreaturePasngr))) {
+            set_local_camera_destination(get_my_user());
         }
         if (get_angle_difference(objtng->move_angle_xy, objtng->food.angle) < DEGREES_50)
         {
@@ -976,7 +1000,7 @@ long process_temple_special(struct Thing *thing, long sacowner)
     if (object_is_mature_food(thing))
     {
         dungeon->chickens_sacrificed++;
-        if (temple_check_for_arachnid_join_dungeon(dungeon) && (game.easter_eggs_enabled == true))
+        if (user_cheats_allowed(get_player_primary_user(get_player(sacowner))) && temple_check_for_arachnid_join_dungeon(dungeon))
             return true;
     } else
     {
@@ -996,10 +1020,9 @@ void process_object_sacrifice(struct Thing *thing, long sacowner)
     {
         process_temple_special(thing, sacowner);
         kill_all_players_chickens(thing->owner);
-        if (is_my_player_number(sacowner))
-            output_message(SMsg_SacrificePunish, 0);
+        output_player_message(sacowner, SMsg_SacrificePunish, 0);
     } else
-    if (object_is_gold_pile(thing))
+    if (object_is_gold_pile(thing) || (thing->model == ObjMdl_SpinningCoin)) //Spinning coins are what is dropped from hand. Gold piles are not truly dropped.
     {
         if (thing->valuable.gold_stored > 0)
         {
@@ -1025,8 +1048,7 @@ void process_object_sacrifice(struct Thing *thing, long sacowner)
                 }
             } else
             {
-                if (is_my_player_number(sacowner))
-                    output_message(SMsg_SacrificeWishing, 0);
+                output_player_message(sacowner, SMsg_SacrificeWishing, 0);
             }
         }
     }
@@ -1092,7 +1114,7 @@ static long object_being_dropped(struct Thing *thing)
         struct Room* room = get_room_thing_is_on(thing);
         if (!room_is_invalid(room) && room_role_matches(room->kind, RoRoF_GoldStorage))
         {
-            if ((thing->owner == room->owner) || is_neutral_thing(thing))
+            if (players_are_mutual_allies(thing->owner,room->owner) || is_neutral_thing(thing))
             {
                 if (gold_being_dropped_at_treasury(thing, room) == -1) {
                     return TUFRet_Deleted;
@@ -1298,11 +1320,11 @@ static TngUpdateRet object_update_dungeon_heart(struct Thing *heartng)
 void set_call_to_arms_as_birthing(struct Thing *objtng)
 {
     int frame;
-    switch (objtng->call_to_arms_flag.state)
-    {
+    switch (objtng->call_to_arms_flag.state) {
     case CTAOL_Birthing:
         frame = objtng->current_frame;
         break;
+    case CTAOL_Unset:
     case CTAOL_Alive:
         frame = 0;
         break;
@@ -1416,7 +1438,7 @@ static TngUpdateRet object_update_call_to_arms(struct Thing *thing)
             struct Coord3d pos;
             pos.x.val = subtile_coord_center(dungeon->cta_stl_x);
             pos.y.val = subtile_coord_center(dungeon->cta_stl_y);
-            pos.z.val = get_thing_height_at(thing, &pos);
+            pos.z.val = get_thing_height_at_xy(thing, &pos);
             move_thing_in_map(thing, &pos);
             reset_interpolation_of_thing(thing);
             set_thing_draw(thing, ctagfx->birth_anim_idx, 256, objst->sprite_size_max, 0, 0, ODC_Default);
@@ -1678,7 +1700,7 @@ static TbBool find_free_position_on_slab(struct Thing* thing, struct Coord3d* po
             {
                 pos->x.val = subtile_coord_center(x);
                 pos->y.val = subtile_coord_center(y);
-                pos->z.val = get_thing_height_at_with_radius(thing, pos, nav_sizexy);
+                pos->z.val = get_thing_height_at_xy_with_radius(thing, pos, nav_sizexy);
                 if (!thing_in_wall_at_with_radius(thing, pos, nav_sizexy)) {
                     return true;
                 }
@@ -1789,8 +1811,8 @@ TngUpdateRet update_object(struct Thing *thing)
         }
     }
 
-    if (thing->health < 0 && !thing_is_dungeon_heart(thing))
-    {
+    if (thing->health < 0 && !thing_is_dungeon_heart(thing)) {
+        create_used_effect_or_element(&thing->mappos, objst->destroyed_effect, thing->owner, thing->index);
         destroy_object(thing);
         return TUFRet_Deleted;
     }

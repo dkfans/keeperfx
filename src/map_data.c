@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "observer.h"
 #include "map_data.h"
 #include "globals.h"
 #include "map_columns.h"
@@ -28,6 +29,7 @@
 #include "map_blocks.h"
 #include "map_utils.h"
 #include "room_util.h"
+#include "engine_textures.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -40,8 +42,6 @@ struct Map bad_map_block;
  */
 MapSubtlCoord map_subtiles_z = 8;
 
-NavColour *IanMap = NULL;
-long nav_map_initialised = 0;
 /******************************************************************************/
 /**
  * Returns if the subtile coords are in range of subtiles which have slab entry.
@@ -89,29 +89,6 @@ TbBool map_block_invalid(const struct Map *map)
   if (map == INVALID_MAP_BLOCK)
     return true;
   return (map < &game.map[0]);
-}
-
-NavColour get_navigation_map(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
-{
-  if ((stl_x < 0) || (stl_x > game.map_subtiles_x))
-      return 0;
-  if ((stl_y < 0) || (stl_y > game.map_subtiles_y))
-      return 0;
-  return game.navigation_map[navmap_tile_number(stl_x,stl_y)];
-}
-
-void set_navigation_map(MapSubtlCoord stl_x, MapSubtlCoord stl_y, NavColour navcolour)
-{
-  if ((stl_x < 0) || (stl_x > game.map_subtiles_x))
-      return;
-  if ((stl_y < 0) || (stl_y > game.map_subtiles_y))
-      return;
-  game.navigation_map[navmap_tile_number(stl_x,stl_y)] = navcolour;
-}
-
-unsigned long get_navigation_map_floor_height(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
-{
-    return get_navigation_map(stl_x, stl_y) & NAVMAP_FLOORHEIGHT_MASK;
 }
 
 long get_ceiling_height(const struct Coord3d *pos)
@@ -311,44 +288,51 @@ TbBool slabs_change_texture(MapSlabCoord slb_x, MapSlabCoord slb_y, MaxCoordFilt
     if (slabs_iter_will_change(orig_slab_kind, current_kind, fill_type))
     {
         SlabCodedCoords slb_num = get_slab_number(slb_x, slb_y);
-        game.slab_ext_data[slb_num] = target_slab_texture;
-        game.slab_ext_data_initial[slb_num] = target_slab_texture;
+        set_slab_texture_set(slb_num, target_slab_texture, true);
         return true;
     }
     return false;
+}
+
+PlayerBitFlags get_player_vision_mask(PlayerNumber plyr_idx)
+{
+    PlayerBitFlags players = to_flag(plyr_idx);
+    if (game.conf.rules[plyr_idx].gameplay.allies_share_vision) {
+        for (PlayerNumber i = 0; i < PLAYERS_COUNT; i++) {
+            if (players_are_mutual_allies(plyr_idx, i)) {
+                set_flag(players, to_flag(i));
+            }
+        }
+    }
+    return players;
 }
 
 TbBool map_block_revealed(const struct Map *mapblk, PlayerNumber plyr_idx)
 {
-    if (map_block_invalid(mapblk))
+    if (local_observer_rendering) {
+        return map_block_revealed_directly(mapblk, plyr_idx);
+    }
+    if (map_block_invalid(mapblk)) {
         return false;
-    if (game.conf.rules[plyr_idx].gameplay.allies_share_vision)
-    {
-        for (PlayerNumber i = 0; i < PLAYERS_COUNT; i++)
-        {
-            if (players_are_mutual_allies(plyr_idx, i))
-            {
-                if (flag_is_set(mapblk->revealed, to_flag(i)))
-                    return true;
-            }
-        }
     }
-    else
-    {
-        if (flag_is_set(mapblk->revealed, to_flag(plyr_idx)))
-            return true;
-    }
-    return false;
+    return map_block_revealed_to_players(mapblk, get_player_vision_mask(plyr_idx));
 }
 
 
+TbBool map_block_revealed_to_players(const struct Map *mapblk, PlayerBitFlags players)
+{
+    if (map_block_invalid(mapblk)) {
+        return false;
+    }
+    return (mapblk->revealed & players) != 0;
+}
+
 TbBool map_block_revealed_directly(const struct Map* mapblk, PlayerNumber plyr_idx)
 {
-    if (map_block_invalid(mapblk))
-        return false;
-    if (flag_is_set(mapblk->revealed, to_flag(plyr_idx)))
-        return true;
-    return false;
+    if (local_observer_rendering) {
+        return map_block_revealed_to_players(mapblk, local_observer_player.allied_players);
+    }
+    return map_block_revealed_to_players(mapblk, to_flag(plyr_idx));
 }
 
 
@@ -386,7 +370,8 @@ TbBool set_coords_with_range_check(struct Coord3d *pos, MapCoord cor_x, MapCoord
     MapSubtlCoord stl_x = coord_subtile(cor_x);
     MapSubtlCoord stl_y = coord_subtile(cor_y);
     MapCoord height;
-    if (cor_z < -1)
+    TbBool over_abyss = subtile_has_abyss_on_top(stl_x, stl_y);
+    if ((cor_z < -1) && !over_abyss)
     {
         if (flags & MapCoord_ClipZ) cor_z = -1;
         corrected = true;
@@ -410,7 +395,7 @@ TbBool set_coords_with_range_check(struct Coord3d *pos, MapCoord cor_x, MapCoord
     }
     MapSlabCoord slb_x = subtile_slab(stl_x);
     MapSlabCoord slb_y = subtile_slab(stl_y);
-    if ( (!slab_is_liquid(slb_x, slb_y)) && (!slab_is_door(slb_x, slb_y)) && (!slab_is_wall(slb_x, slb_y)) )
+    if ((!over_abyss) && (!slab_is_liquid(slb_x, slb_y)) && (!slab_is_door(slb_x, slb_y)) && (!slab_is_wall(slb_x, slb_y)))
     {
         height = get_floor_height(stl_x, stl_y);
         if (cor_z < height)
@@ -601,7 +586,7 @@ void clear_slab_dig(MapSlabCoord slb_x, MapSlabCoord slb_y, PlayerNumber plyr_id
         else if ( (get_slab_stats(slb)->category == SlbAtCtg_FortifiedWall)
             && (slabmap_owner(slb) != plyr_idx ))
         {
-        untag_blocks_for_digging_in_area(slab_subtile(slb_x, 0), slab_subtile(slb_y, 0), plyr_idx);
+            untag_blocks_for_digging_in_area(slab_subtile(slb_x, 0), slab_subtile(slb_y, 0), plyr_idx);
         }
     }
     else if ( !subtile_revealed(slab_subtile(slb_x, 0) , slab_subtile(slb_y, 0), plyr_idx) )          //    if (map_block_revealed(mapblk, plyr_idx))
@@ -686,7 +671,7 @@ void reveal_map_area(PlayerNumber plyr_idx,MapSubtlCoord start_x,MapSubtlCoord e
   clear_dig_for_map_rect(plyr_idx,subtile_slab(start_x),subtile_slab(end_x),
       subtile_slab(start_y),subtile_slab(end_y));
   reveal_map_rect(plyr_idx,start_x,end_x,start_y,end_y);
-  panel_map_update(start_x,start_y,end_x,end_y);
+  panel_map_update(start_x,start_y,end_x - start_x,end_y - start_y);
 }
 
 void conceal_map_area(PlayerNumber plyr_idx,MapSubtlCoord start_x,MapSubtlCoord end_x,MapSubtlCoord start_y,MapSubtlCoord end_y, TbBool all)
@@ -719,7 +704,7 @@ void conceal_map_area(PlayerNumber plyr_idx,MapSubtlCoord start_x,MapSubtlCoord 
             conceal_map_block(mapblk, plyr_idx);
         }
     }
-    panel_map_update(start_x,start_y,end_x,end_y);
+    panel_map_update(start_x,start_y,end_x - start_x,end_y - start_y);
 }
 
 TbBool map_pos_is_lava(MapSubtlCoord stl_x, MapSubtlCoord stl_y)

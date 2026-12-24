@@ -21,6 +21,7 @@
 
 #include "bflib_basics.h"
 #include "globals.h"
+#include "net_main.h"
 
 #include "bflib_filelst.h"
 #include "bflib_sprite.h"
@@ -46,6 +47,7 @@ extern "C" {
 #pragma pack(1)
 
 struct Thing;
+struct CreatureControl;
 
 enum ThingPickFlags {
     TPF_None             = 0x00,
@@ -78,8 +80,14 @@ extern unsigned long creature_create_errors;
 struct Thing *create_creature(struct Coord3d *pos, ThingModel model, PlayerNumber owner);
 TbBool creature_count_below_map_limit(TbBool temp_creature);
 long move_creature(struct Thing *thing);
+TbBool get_creature_move_position(struct Thing *thing, struct Coord3d *nxpos, TbBool record_collisions);
+void update_creature_move_distance(const struct Thing *thing, struct CreatureControl *cctrl, const struct Coord3d *prevpos);
+int32_t get_foot_creature_has_down(const struct Thing *thing, const struct CreatureControl *cctrl);
+TbBool update_controlled_creature_movement(const struct Thing *thing, struct CreatureControl *cctrl);
+void slow_down_controlled_creature(struct CreatureControl *cctrl);
 struct Thing* kill_creature(struct Thing *creatng, struct Thing *killertng,
     PlayerNumber killer_plyr_idx, CrDeathFlags flags);
+TbBool creature_counts_in_dungeon_stats(const struct Thing *creatng);
 void update_creature_count(struct Thing *thing);
 TngUpdateRet process_creature_state(struct Thing *thing);
 
@@ -91,14 +99,16 @@ void set_creature_level(struct Thing *thing, CrtrExpLevel exp_level);
 void init_creature_level(struct Thing *thing, CrtrExpLevel exp_level);
 long get_creature_speed(const struct Thing *thing);
 
-TbBool control_creature_as_controller(struct PlayerInfo *player, struct Thing *thing);
+TbBool control_creature_as_controller(NetUserId user, struct Thing *thing);
 TbBool thing_can_be_controlled_as_controller(struct Thing* thing);
-TbBool control_creature_as_passenger(struct PlayerInfo *player, struct Thing *thing);
-void leave_creature_as_controller(struct PlayerInfo *player, struct Thing *thing);
+TbBool control_creature_as_passenger(NetUserId user, struct Thing *thing);
+void leave_creature_as_controller(NetUserId user, struct Thing *thing);
 void prepare_to_controlled_creature_death(struct Thing* thing);
-ThingIndex process_player_use_instance(struct Thing *thing, CrInstance inst_id, struct Packet *packet);
-ThingIndex get_human_controlled_creature_target(struct Thing *thing, CrInstance inst_id, struct Packet *packet);
-struct Thing *get_creature_near_for_controlling(PlayerNumber plyr_idx, MapCoord x, MapCoord y);
+ThingIndex process_player_use_instance(struct Thing *thing, CrInstance inst_id, const struct Packet *packet);
+ThingIndex get_human_controlled_creature_target(struct Thing *thing, CrInstance inst_id, const struct Packet *packet);
+ThingIndex find_possession_target(struct Thing *caster, CrInstance inst_id, int32_t yaw);
+TbBool possession_instance_can_start(struct Thing *thing, const struct CreatureControl *cctrl, CrInstance inst_id, GameTurn turn, const struct Packet *pckt, TbBool allow_unavailable);
+struct Thing *get_creature_near_for_controlling(PlayerNumber plyr_idx, NetUserId user, MapCoord x, MapCoord y);
 
 TbBool load_swipe_graphic_for_creature(const struct Thing *thing);
 void free_swipe_graphic(void);
@@ -108,6 +118,7 @@ long creature_available_for_combat_this_turn(struct Thing *thing);
 TbBool set_creature_object_combat(struct Thing *crthing, struct Thing *obthing);
 TbBool set_creature_object_snipe(struct Thing* crthing, struct Thing* obthing);
 TbBool set_creature_door_combat(struct Thing *crthing, struct Thing *obthing);
+void play_shot_firing_sound(struct Thing *firing, ThingModel shot_model);
 void thing_fire_shot(struct Thing *firing,struct  Thing *target, ThingModel shot_model, CrtrExpLevel shot_level, unsigned char hit_type);
 void creature_cast_spell_at_thing(struct Thing *caster, struct Thing *target, SpellKind spl_idx, CrtrExpLevel shot_level);
 void creature_cast_spell(struct Thing *caster, SpellKind spl_idx, CrtrExpLevel shot_level, MapSubtlCoord trg_x, MapSubtlCoord trg_y);
@@ -128,6 +139,8 @@ void anger_apply_anger_to_creature_f(struct Thing *thing, long anger, AnnoyMotiv
 HitPoints apply_damage_to_thing_and_display_health(struct Thing *thing, HitPoints dmg, PlayerNumber inflicting_plyr_idx);
 void process_creature_standing_on_corpses_at(struct Thing *thing, struct Coord3d *pos);
 long creature_instance_has_reset(const struct Thing *thing, long a2);
+TbBool creature_instance_has_reset_at(const struct Thing *thing, const struct CreatureControl *cctrl, CrInstance inst_idx, GameTurn turn);
+void get_creature_instance_times(const struct Thing *thing, long inst_idx, int32_t *ritime, int32_t *raitime);
 void set_creature_instance(struct Thing *thing, CrInstance inst_idx, long targtng_idx, const struct Coord3d *pos);
 unsigned short find_next_annoyed_creature(PlayerNumber plyr_idx, unsigned short current_annoyed_creature_idx);
 void draw_creature_view(struct Thing *thing);
@@ -209,7 +222,7 @@ TbBool free_spell_slot(struct Thing *thing, int slot_idx);
 
 void controlled_creature_pick_thing_up(struct Thing *creatng, struct Thing *picktng, PlayerNumber plyr_idx);
 void controlled_creature_drop_thing(struct Thing *creatng, struct Thing *droptng, PlayerNumber plyr_idx);
-void direct_control_pick_up_or_drop(PlayerNumber plyr_idx, struct Thing *creatng);
+void direct_control_pick_up_or_drop(NetUserId user, struct Thing *creatng);
 void display_controlled_pick_up_thing_name(struct Thing *picktng, unsigned long timeout, PlayerNumber plyr_idx);
 struct Thing *controlled_get_thing_to_pick_up(struct Thing *creatng);
 TbBool thing_is_pickable_by_digger(struct Thing *picktng, struct Thing *creatng);
@@ -218,8 +231,8 @@ void controlled_continue_looking_excluding_diagonal(struct Thing *creatng, MapSu
 
 short get_creature_eye_height(const struct Thing *creatng);
 
-void query_creature(struct PlayerInfo *player, ThingIndex index, TbBool reset, TbBool zoom);
-TbBool creature_can_be_queried(struct PlayerInfo *player, struct Thing *creatng);
+void query_creature(NetUserId user, ThingIndex index, TbBool reset, TbBool zoom);
+TbBool creature_can_be_queried(NetUserId user, struct Thing *creatng);
 /******************************************************************************/
 TbBool thing_is_creature(const struct Thing *thing);
 TbBool thing_is_dead_creature(const struct Thing *thing);
@@ -237,14 +250,15 @@ struct Thing *script_create_creature_at_location(PlayerNumber plyr_idx, ThingMod
 void script_process_new_creatures(PlayerNumber plyr_idx, ThingModel crmodel, TbMapLocation location, long copies_num, long carried_gold, CrtrExpLevel exp_level, char spawn_type);
 PlayerNumber get_appropriate_player_for_creature(struct Thing *creatng);
 struct Thing* script_get_creature_by_criteria(PlayerNumber plyr_idx, ThingModel crmodel, short criteria);
-void script_move_creature_with_criteria(PlayerNumber plyr_idx, ThingModel crmodel, long select_id, TbMapLocation location, ThingModel effect_id, long count);
-void script_move_creature(struct Thing* thing, TbMapLocation location, ThingModel effect_id);
+void script_move_creature_with_criteria(PlayerNumber plyr_idx, ThingModel crmodel, long select_id, TbMapLocation location, EffectOrEffElModel effect_id, long count);
+void script_move_creature(struct Thing* thing, TbMapLocation location, EffectOrEffElModel effect_id);
 TbBool script_change_creatures_annoyance(PlayerNumber plyr_idx, ThingModel crmodel, long operation, long anger);
 /******************************************************************************/
 void throw_out_gold(struct Thing* thing, long amount);
 ThingModel get_random_creature_kind_with_model_flags(unsigned long model_flags);
 ThingModel get_random_appropriate_creature_kind(ThingModel original_model);
-TbBool grow_up_creature(struct Thing *thing, ThingModel grow_up_model, CrtrExpLevel grow_up_level);
+struct Thing *grow_up_creature(struct Thing *thing, ThingModel grow_up_model, CrtrExpLevel grow_up_level);
+unsigned char path_tileset_id(struct Thing *thing);
 /******************************************************************************/
 #ifdef __cplusplus
 }

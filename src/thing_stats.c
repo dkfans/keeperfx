@@ -963,7 +963,7 @@ TbBool apply_health_to_thing(struct Thing *thing, HitPoints amount)
 void apply_health_to_thing_and_display_health(struct Thing *thing, HitPoints amount)
 {
     if (apply_health_to_thing(thing, amount)) {
-        thing->creature.health_bar_turns = 8;
+        thing->creature.health_bar_turns = HEALTH_BAR_FLASH_TURNS;
     }
 }
 
@@ -988,11 +988,11 @@ static HitPoints apply_damage_to_creature(struct Thing *thing, HitPoints dmg)
       cdamage = 1;
     // Apply damage to the thing.
     thing->health -= cdamage;
-    thing->rendering_flags |= TRF_BeingHit;
+    thing->last_turn_damaged = get_gameturn() + 1;
     // Red palette if the possessed creature is hit very strong.
-    if (is_thing_some_way_controlled(thing))
+    const NetUserId possessor = get_user_controlling_thing(thing, UCT_Direct | UCT_Passenger);
+    if (possessor >= 0)
     {
-        struct PlayerInfo* player = get_player(thing->owner);
         HitPoints max_health = cctrl->max_health;
         if (max_health < 1)
             max_health = 1;
@@ -1003,9 +1003,9 @@ static HitPoints apply_damage_to_creature(struct Thing *thing, HitPoints dmg)
         if (i <= 0) {
             i = 1;
         }
-        PaletteApplyPainToPlayer(player, i);
+        PaletteApplyPainToUser(possessor, i);
 
-        if (is_my_player(player))
+        if (is_local_user(possessor))
         {
             controller_rumble(100);
         }
@@ -1017,7 +1017,7 @@ static HitPoints apply_damage_to_object(struct Thing *thing, HitPoints dmg)
 {
     HitPoints cdamage = dmg;
     thing->health -= cdamage;
-    thing->rendering_flags |= TRF_BeingHit;
+    thing->last_turn_damaged = get_gameturn() + 1;
     return cdamage;
 }
 
@@ -1042,7 +1042,11 @@ HitPoints calculate_shot_real_damage_to_door(const struct Thing *doortng, const 
     HitPoints dmg;
     const struct ShotConfigStats* shotst = get_shot_model_stats(shotng->model);
     const struct DoorConfigStats* doorst = get_door_model_stats(doortng->model);
-    if (flag_is_set(doorst->model_flags, DoMF_ResistNonMagic) && (!shotst->is_magical))
+    if (flag_is_set(doorst->model_flags, DoMF_Indestructible))
+    {
+        return 0;
+    }
+    else if (flag_is_set(doorst->model_flags, DoMF_ResistNonMagic) && (!shotst->is_magical))
     {
         dmg = shotng->shot.damage / 8;
         if (dmg < 1)
@@ -1070,6 +1074,10 @@ HitPoints calculate_shot_real_damage_to_door(const struct Thing *doortng, const 
 HitPoints collide_door_and_boulder(struct Thing* doortng, struct Thing* boulder)
 {
     const struct DoorConfigStats* doorst = get_door_model_stats(doortng->model);
+    if (flag_is_set(doorst->model_flags, DoMF_Indestructible)) {
+        return 0;
+    }
+
     TbBool is_magic = flag_is_set(doorst->model_flags, DoMF_ResistNonMagic);
     TbBool is_midas = flag_is_set(doorst->model_flags, DoMF_Midas);
 

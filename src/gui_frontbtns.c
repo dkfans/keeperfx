@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "gui_frontbtns.h"
 
 #include "globals.h"
@@ -35,6 +36,7 @@
 #include "sprites.h"
 #include "game_legacy.h"
 #include "custom_sprites.h"
+#include "config_spritecolors.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -44,37 +46,52 @@ extern "C" {
 void gui_clear_buttons_not_over_mouse(int gmbtn_mouseover_idx)
 {
     struct GuiButton *gbtn;
-    int gidx;
-    for (gidx=0;gidx<ACTIVE_BUTTONS_COUNT;gidx++)
+    for (int gidx=0;gidx<ACTIVE_BUTTONS_COUNT;gidx++)
     {
       gbtn = &active_buttons[gidx];
-      if (gbtn->flags & LbBtnF_Active)
-        if ( ((gmbtn_mouseover_idx == -1) || (gmbtn_mouseover_idx != gidx)) &&
-             (gbtn->gbtype != LbBtnT_RadioBtn) && (gbtn != input_button) )
-        {
-          gbtn->flags &= ~LbBtnF_MouseOver;
-          gbtn->button_state_left_pressed = 0;
-          gbtn->button_state_right_pressed = 0;
-        }
+      if (flag_is_set(gbtn->flags,LbBtnF_Active))
+      {
+          if (flag_is_set(gbtn->flags, LbBtnF_FakePressed))
+          {
+              clear_flag(gbtn->flags, LbBtnF_FakePressed);
+              gbtn->button_state_left_pressed = 0;
+              gbtn->button_state_right_pressed = 0;
+              continue;
+          }
+          if (((gmbtn_mouseover_idx == -1) || (gmbtn_mouseover_idx != gidx)) &&
+              (gbtn->gbtype != LbBtnT_RadioBtn) && (gbtn != input_button))
+          {
+              gbtn->flags &= ~LbBtnF_MouseOver;
+              gbtn->button_state_left_pressed = 0;
+              gbtn->button_state_right_pressed = 0;
+          }
+      }
     }
+}
+
+static TbBool button_accepts_left_click(const struct GuiButton *gbtn)
+{
+    if (gbtn->gbtype == LbBtnT_RadioBtn || gbtn->gbtype == LbBtnT_EditBox) {
+        return true;
+    }
+    return gbtn->click_event != NULL || (gbtn->flags & LbBtnF_Clickable) != 0 || gbtn->parent_menu != NULL;
 }
 
 void fake_button_click(int gmbtn_idx)
 {
-    int i;
-    for (i=0; i < ACTIVE_BUTTONS_COUNT; i++)
+    for (int i=0; i < ACTIVE_BUTTONS_COUNT; i++)
     {
-        struct GuiButton *gbtn;
-        gbtn = &active_buttons[i];
-        struct GuiMenu *gmnu;
-        gmnu = &active_menus[(unsigned)gbtn->gmenu_idx];
+        struct GuiButton *gbtn = &active_buttons[i];
+        struct GuiMenu *gmnu = &active_menus[(unsigned)gbtn->gmenu_idx];
+
         if (((gbtn->flags & LbBtnF_Active) != 0) && (gmnu->is_turned_on != 0) && (gbtn->id_num == gmbtn_idx))
         {
-            if ((gbtn->click_event != NULL) || ((gbtn->flags & LbBtnF_Clickable) != 0) || (gbtn->parent_menu != NULL) || (gbtn->gbtype == LbBtnT_RadioBtn)) {
+            if (button_accepts_left_click(gbtn)) {
+                
                 do_button_press_actions(gbtn, &gbtn->button_state_left_pressed, gbtn->click_event);
-            }
-            if ((gbtn->click_event != NULL) || ((gbtn->flags & LbBtnF_Clickable) != 0) || (gbtn->parent_menu != NULL) || (gbtn->gbtype == LbBtnT_RadioBtn)) {
                 do_button_click_actions(gbtn, &gbtn->button_state_left_pressed, gbtn->click_event);
+                set_flag(gbtn->flags, LbBtnF_FakePressed);
+                
             }
         }
     }
@@ -91,9 +108,7 @@ TbBool gui_button_release_inputs(int gmbtn_idx)
     if ((gbtn->button_state_left_pressed) && (left_button_released))
     {
         callback = gbtn->click_event;
-        if ((callback != NULL) || ((gbtn->flags & LbBtnF_Clickable) != 0) ||
-            (gbtn->parent_menu != NULL) || (gbtn->gbtype == LbBtnT_RadioBtn))
-        {
+        if (button_accepts_left_click(gbtn)) {
             left_button_released = 0;
             do_button_release_actions(gbtn, &gbtn->button_state_left_pressed, callback);
         }
@@ -213,100 +228,54 @@ void update_radio_button_data(struct GuiMenu *gmnu)
 
 TbBool gui_button_click_inputs(int gmbtn_idx)
 {
-    TbBool result;
-    struct GuiButton *gbtn;
-    if (gmbtn_idx < 0)
-      return false;
-    result = false;
-    gbtn = &active_buttons[gmbtn_idx];
+    if (gmbtn_idx < 0) {
+        return false;
+    }
+    TbBool result = false;
+    struct GuiButton *gbtn = &active_buttons[gmbtn_idx];
     Gf_Btn_Callback callback;
-    if (lbDisplay.MLeftButton)
-    {
+    if (lbDisplay.MLeftButton) {
         SYNCDBG(8,"Left down for button %d",(int)gmbtn_idx);
         result = true;
         callback = gbtn->click_event;
-        if ((callback != NULL) || ((gbtn->flags & LbBtnF_Clickable) != 0) ||
-           (gbtn->parent_menu != NULL) || (gbtn->gbtype == LbBtnT_RadioBtn))
-        {
-            if ((gbtn->flags & LbBtnF_Enabled) != 0)
-            {
-                SYNCDBG(18,"Left down action for type %d",(int)gbtn->gbtype);
-                switch (gbtn->gbtype)
-                {
-                case LbBtnT_HoldableBtn:
-                  if ((gbtn->button_state_left_pressed > 5) && (callback != NULL)) {
-                      callback(gbtn);
-                  } else {
-                      gbtn->button_state_left_pressed++;
-                  }
-                  break;
-                case LbBtnT_Hotspot:
-                  if (callback != NULL) {
-                      callback(gbtn);
-                  }
-                  break;
-                }
-            }
+        if (button_accepts_left_click(gbtn)) {
+            do_button_press_actions(gbtn, &gbtn->button_state_left_pressed, callback);
         }
-    } else
-    if (lbDisplay.MRightButton)
-    {
+    } else if (lbDisplay.MRightButton) {
         SYNCDBG(8,"Right down for button %d",(int)gmbtn_idx);
         result = true;
         callback = gbtn->rclick_event;
-        if ((callback != NULL) && ((gbtn->flags & LbBtnF_Enabled) != 0))
-        {
-            SYNCDBG(18,"Right down action for type %d",(int)gbtn->gbtype);
-            switch (gbtn->gbtype)
-            {
-            case LbBtnT_HoldableBtn:
-              if ((gbtn->button_state_right_pressed > 5) && (callback != NULL)) {
-                  callback(gbtn);
-              } else {
-                  gbtn->button_state_right_pressed++;
-              }
-              break;
-            case LbBtnT_Hotspot:
-              if (callback != NULL) {
-                  callback(gbtn);
-              }
-              break;
-            }
+        if (callback != NULL) {
+            do_button_press_actions(gbtn, &gbtn->button_state_right_pressed, callback);
         }
     }
-    if ( left_button_clicked )
-    {
+    if (left_button_clicked) {
         SYNCDBG(8,"Left click for button %d",(int)gmbtn_idx);
         result = true;
-        if (game.flash_button_index != 0)
-        {
-          if (gbtn->id_num == game.flash_button_index)
-            game.flash_button_index = 0;
+        if (game.flash_button_index != 0) {
+            if (gbtn->id_num == game.flash_button_index) {
+                game.flash_button_index = 0;
+            }
         }
         callback = gbtn->click_event;
-        if ((callback != NULL) || ((gbtn->flags & LbBtnF_Clickable) != 0) ||
-           (gbtn->parent_menu != NULL) || (gbtn->gbtype == LbBtnT_RadioBtn))
-        {
-          left_button_clicked = 0;
-          gui_last_left_button_pressed_id = gbtn->id_num;
-          do_button_click_actions(gbtn, &gbtn->button_state_left_pressed, callback);
+        if (button_accepts_left_click(gbtn)) {
+            left_button_clicked = 0;
+            gui_last_left_button_pressed_id = gbtn->id_num;
+            do_button_click_actions(gbtn, &gbtn->button_state_left_pressed, callback);
         }
-    } else
-    if ( right_button_clicked )
-    {
+    } else if (right_button_clicked) {
         SYNCDBG(8,"Right click for button %d",(int)gmbtn_idx);
         result = true;
-        if (game.flash_button_index != 0)
-        {
-          if (gbtn->id_num == game.flash_button_index)
-            game.flash_button_index = 0;
+        if (game.flash_button_index != 0) {
+            if (gbtn->id_num == game.flash_button_index) {
+                game.flash_button_index = 0;
+            }
         }
         callback = gbtn->rclick_event;
-        if ((callback != NULL))
-        {
-          right_button_clicked = 0;
-          gui_last_right_button_pressed_id = gbtn->id_num;
-          do_button_click_actions(gbtn, &gbtn->button_state_right_pressed, callback);
+        if (callback != NULL) {
+            right_button_clicked = 0;
+            gui_last_right_button_pressed_id = gbtn->id_num;
+            do_button_click_actions(gbtn, &gbtn->button_state_right_pressed, callback);
         }
     }
     return result;
@@ -407,7 +376,7 @@ void gui_round_glass_background(struct GuiMenu *gmnu)
     int fade_h;
     int i;
     fade_h = 0;
-    if (game.time_delta < 12)
+    if (local_state.time_delta < 12)
     {
       if (gmnu->visual_state == 1) {
           gmnu->fade_time = 1;
@@ -455,7 +424,7 @@ void gui_pretty_background(struct GuiMenu *gmnu)
     int i;
     fade_w = 0;
     fade_h = 0;
-    if (game.time_delta < 12)
+    if (local_state.time_delta < 12)
     {
       if (gmnu->visual_state == 1) {
           gmnu->fade_time = 1;
@@ -483,19 +452,16 @@ void gui_pretty_background(struct GuiMenu *gmnu)
     switch (gmnu->visual_state)
     {
     case 1:
-        width = fade_w * (gmnu->menu_init->fade_time - gmnu->fade_time) + scale_ui_value_lofi(86);
-        height = fade_h * (gmnu->menu_init->fade_time - gmnu->fade_time) + scale_ui_value_lofi(64);
+    case 3:
+    {
+        float grown = (gmnu->visual_state == 1) ? gmnu->menu_init->fade_time - gmnu->fade_time : gmnu->fade_time;
+        width = fade_w * grown + scale_ui_value_lofi(86);
+        height = fade_h * grown + scale_ui_value_lofi(64);
         px = gmnu->pos_x + gmnu->width/2 - width/2;
         py = gmnu->pos_y + gmnu->height/2 - height/2;
         draw_ornate_slab_outline64k(px, py, units_per_pixel, width, height);
         break;
-    case 3:
-        width = gmnu->width;
-        height = gmnu->height;
-        px = gmnu->pos_x + gmnu->width/2 - width/2;
-        py = gmnu->pos_y + gmnu->height/2 - (gmnu->height - fade_h)/2;
-        draw_ornate_slab_outline64k(px, py, units_per_pixel, width, height);
-        break;
+    }
     default:
         draw_ornate_slab64k(gmnu->pos_x, gmnu->pos_y, units_per_pixel, gmnu->width, gmnu->height);
         break;
@@ -505,14 +471,14 @@ void gui_pretty_background(struct GuiMenu *gmnu)
 void gui_area_new_normal_button(struct GuiButton *gbtn)
 {
     SYNCDBG(10,"Starting");
-    int i;
-    int ps_units_per_px;
-    ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx+1, 100);
-    if ((gbtn->flags & LbBtnF_Enabled) != 0)
+    int i = 0;
+    int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx+1, 100);
+    if (flag_is_set(gbtn->flags,LbBtnF_Enabled))
     {
-        i = 0;
         if ((!gbtn->button_state_left_pressed) && (!gbtn->button_state_right_pressed))
+        {
             i = 1;
+        }
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx+i);
     } else
     {
@@ -793,7 +759,7 @@ void frontend_draw_button(struct GuiButton *gbtn, unsigned short btntype, const 
     LbSpriteDrawResized(x, y, units_per_px, spr);
     if (text != NULL)
     {
-        lbDisplay.DrawFlags = drw_flags;
+        RendererSetDrawFlags(drw_flags);
         LbTextSetFont(frontend_font[fntidx]);
         spr = get_frontend_sprite(spridx);
         h = LbTextHeight(text) * units_per_px / 16;
@@ -846,8 +812,7 @@ void frontend_draw_scroll_box(struct GuiButton *gbtn)
 {
     int height_lines;
     TbBool draw_scrollbar;
-    switch (gbtn->content.lval)
-    {
+    switch (gbtn->content.lval) {
       case 24:
         height_lines = 2;
         draw_scrollbar = true;
@@ -864,14 +829,6 @@ void frontend_draw_scroll_box(struct GuiButton *gbtn)
         height_lines = 3;
         draw_scrollbar = false;
         break;
-      case 90:
-        height_lines = 4;
-        draw_scrollbar = false;
-        break;
-      case 91:
-        height_lines = 4;
-        draw_scrollbar = true;
-        break;
       case 94:
         height_lines = 10;
         draw_scrollbar = true;
@@ -886,37 +843,22 @@ void frontend_draw_scroll_box(struct GuiButton *gbtn)
 
 void frontend_draw_slider_button(struct GuiButton *gbtn)
 {
-    long spr_idx;
-    long btn_id;
-    if ((gbtn->flags & LbBtnF_Enabled) != 0)
-    {
-        btn_id = gbtn->content.lval;
-        if ( (btn_id != 0) && (frontend_mouse_over_button == btn_id) )
-        {
-            if ( (btn_id == 17) || (btn_id == 36) || (btn_id == 38) ) {
-                spr_idx = GFS_scrollbar_toparrow_act;
-            } else {
-                spr_idx = GFS_scrollbar_btmarrow_act;
-            }
-        } else
-        {
-            if ( (btn_id == 17) || (btn_id == 36) || (btn_id == 38) ) {
-                spr_idx = GFS_scrollbar_toparrow_std;
-            } else {
-                spr_idx = GFS_scrollbar_btmarrow_std;
-            }
-        }
-    } else
-    {
-      spr_idx = 0;
+    if ((gbtn->flags & LbBtnF_Enabled) == 0) {
+        return;
     }
-    if (spr_idx > 0)
-    {
-        // Detect scaling factor
-        int units_per_px;
-        units_per_px = simple_frontend_sprite_height_units_per_px(gbtn, spr_idx, 100);
-        draw_frontend_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, units_per_px, spr_idx);
+    int32_t btn_id = gbtn->content.lval;
+    TbBool hovered = (btn_id != 0) && (frontend_mouse_over_button == btn_id);
+    TbBool points_up = (btn_id == 17) || (btn_id == 36) || (btn_id == 38) || (btn_id == 54);
+    int32_t spr_idx = GFS_scrollbar_btmarrow_std;
+    if (points_up && hovered) {
+        spr_idx = GFS_scrollbar_toparrow_act;
+    } else if (points_up) {
+        spr_idx = GFS_scrollbar_toparrow_std;
+    } else if (hovered) {
+        spr_idx = GFS_scrollbar_btmarrow_act;
     }
+    int units_per_px = simple_frontend_sprite_height_units_per_px(gbtn, spr_idx, 100);
+    draw_frontend_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, units_per_px, spr_idx);
 }
 
 void gui_area_null(struct GuiButton *gbtn)
@@ -1010,6 +952,27 @@ struct GuiButton* get_gui_button(int id)
         }
     }
     return NULL;
+}
+
+void update_gui_button_player_colors(void)
+{
+    for (int menu_idx = 0; menu_idx < ACTIVE_MENUS_COUNT; menu_idx++) {
+        const struct GuiMenu *gmnu = get_active_menu(menu_idx);
+        if (gmnu->visual_state == 0) {
+            continue;
+        }
+        const struct GuiButtonInit *gbinit = gmnu->buttons;
+        for (int btn_idx = 0; btn_idx < ACTIVE_BUTTONS_COUNT && gbinit->gbtype != -1; btn_idx++) {
+            struct GuiButton *gbtn = &active_buttons[btn_idx];
+            if ((gbtn->flags & LbBtnF_Active) == 0 || gbtn->gmenu_idx != menu_idx) {
+                continue;
+            }
+            if (gbinit->sprite_idx != 0) {
+                gbtn->sprite_idx = get_player_colored_icon_idx(gbinit->sprite_idx, my_player_number);
+            }
+            gbinit++;
+        }
+    }
 }
 
 struct GuiButtonInit * get_gui_button_init(struct GuiMenu * menu, int id)

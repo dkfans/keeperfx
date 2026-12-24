@@ -17,6 +17,7 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "front_fmvids.h"
 #include "globals.h"
 
@@ -71,43 +72,24 @@ short play_smacker_file(char *filename, FrontendMenuState nstate)
     movie_flags |= SMK_NoSound;
 
   short result = 1;
-  if ((result)&&(nstate>-2))
+  if (nstate > -2)
   {
-    if ( setup_screen_mode_minimal(get_movies_vidmode()) )
-    {
       LbMouseChangeSprite(NULL);
-      LbScreenClear(0);
-      LbScreenSwap();
-    } else
-    {
-      ERRORLOG("Can't enter movies video mode to play a Smacker file");
-      result=0;
-    }
+      RendererClearScreen(0);
+      RendererPresentFrame();
   }
-  if (result)
+  if (!play_smk(filename, movie_flags))
   {
-    if (!play_smk(filename, movie_flags))
-    {
       ERRORLOG("Smacker play error");
-      result=0;
-    }
+      result = 0;
   }
-  if (nstate>-2)
+  if (nstate <= -2)
   {
-    if ( !setup_screen_mode_minimal(get_frontend_vidmode()) )
-    {
-      ERRORLOG("Can't re-enter frontend video mode after playing Smacker file");
-      FatalError = 1;
-      exit_keeper = 1;
-      return 0;
-    }
-  } else
-  {
-    memset(frontend_palette, 0, PALETTE_SIZE);
+      memset(frontend_palette, 0, PALETTE_SIZE);
   }
-  LbScreenClear(0);
-  LbScreenSwap();
-  LbPaletteSet(frontend_palette);
+  RendererClearScreen(0);
+  RendererPresentFrame();
+  RendererPaletteSet(frontend_palette);
   if (nstate >= 0)
     frontend_set_state(nstate);
   lbDisplay.LeftButton = 0;
@@ -188,9 +170,9 @@ void demo(void)
         fname = prepare_file_path(FGrp_FxData,demo_item[index].fname);
         if ( LbFileExists(fname) )
         {
-          strcpy(game.packet_fname, fname);
-          game.packet_load_enable = 1;
-          game.turns_fastforward = 0;
+          strcpy(replay.fname, fname);
+          replay.load_enable = 1;
+          replay.turns_fastforward = 0;
           frontend_set_state(FeSt_PACKET_DEMO);
         }
         break;

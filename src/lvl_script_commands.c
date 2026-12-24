@@ -57,13 +57,13 @@
 #include "thing_navigate.h"
 #include "thing_physics.h"
 
+#include "engine_textures.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-extern long level_file_version;
 
 #define MAX_CONFIG_VALUES 4
 
@@ -220,6 +220,7 @@ const struct NamedCommand creature_select_criteria_desc[] = {
   {"ON_FRIENDLY_GROUND",   CSelCrit_OnFriendlyGround},
   {"ON_NEUTRAL_GROUND",    CSelCrit_OnNeutralGround},
   {"ANYWHERE",             CSelCrit_Any},
+  {"POSSESSED",            CSelCrit_Possessed},
   {NULL,                   0},
 };
 
@@ -436,26 +437,6 @@ const struct NamedCommand orientation_desc[] = {
   {NULL, 0}
 };
 
-const struct NamedCommand texture_pack_desc[] = {
-  {"NONE",         0},
-  {"STANDARD",     1},
-  {"ANCIENT",      2},
-  {"WINTER",       3},
-  {"SNAKE_KEY",    4},
-  {"STONE_FACE",   5},
-  {"VOLUPTUOUS",   6},
-  {"BIG_BREASTS",  6},
-  {"ROUGH_ANCIENT",7},
-  {"SKULL_RELIEF", 8},
-  {"DESERT_TOMB",  9},
-  {"GYPSUM",       10},
-  {"LILAC_STONE",  11},
-  {"SWAMP_SERPENT",12},
-  {"LAVA_CAVERN",  13},
-  {"LATERITE_CAVERN",14},
-  {NULL,           0},
-};
-
 ThingModel parse_creature_name(const char *creature_name)
 {
     ThingModel ret = get_rid(creature_desc, creature_name);
@@ -464,6 +445,10 @@ ThingModel parse_creature_name(const char *creature_name)
         if (0 == strcasecmp(creature_name, "ANY_CREATURE"))
         {
             return CREATURE_NOT_A_DIGGER; //For scripts, when we say 'ANY_CREATURE' we exclude diggers.
+        }
+        if (0 == strcasecmp(creature_name, "ANY_DIGGER"))
+        {
+            return CREATURE_DIGGER;
         }
     }
     return ret;
@@ -596,6 +581,24 @@ TbBool parse_get_varib(const char *varib_name, int32_t *varib_id, int32_t *varib
                 *varib_id = get_id(cmpgn_human_player_options, arg);
             }
             *varib_type = SVar_DESTROYED_KEEPER;
+        }
+        else if (2 == sscanf(varib_name, "BATTLES_WON[%n%[^]]%c", &len, arg, &c) && (c == ']'))
+        {
+            *varib_id = get_id(player_desc, arg);
+            if (*varib_id == -1)
+            {
+                *varib_id = get_id(cmpgn_human_player_options, arg);
+            }
+            *varib_type = SVar_BATTLES_WON_VS;
+        }
+        else if (2 == sscanf(varib_name, "BATTLES_LOST[%n%[^]]%c", &len, arg, &c) && (c == ']'))
+        {
+            *varib_id = get_id(player_desc, arg);
+            if (*varib_id == -1)
+            {
+                *varib_id = get_id(cmpgn_human_player_options, arg);
+            }
+            *varib_type = SVar_BATTLES_LOST_VS;
         }
         else if (2 == sscanf(varib_name, "SACRIFICED[%n%[^]]%c", &len, arg, &c) && (c == ']'))
         {
@@ -793,6 +796,9 @@ static void delete_from_party_check(const struct ScriptLine *scline)
     }
 }
 
+static TbBool get_custom_icon_from_value(const char* txt, short* icon_idx);
+static TbBool get_custom_ensign_from_value(const char* txt, short* ensign_id);
+
 static void display_objective_check(const struct ScriptLine *scline)
 {
     ALLOCATE_SCRIPT_VALUE(scline->command, ALL_PLAYERS);
@@ -829,18 +835,30 @@ static void display_objective_check(const struct ScriptLine *scline)
     }
     value->shorts[0] = msg_num;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+
+    const char *icon = (scline->command == Cmd_DISPLAY_OBJECTIVE)
+        ? scline->tp[2] : scline->tp[3];
+    if (icon[0] != '\0' && !get_custom_icon_from_value(icon, &value->shorts[6]))
+    {
+        SCRPTERRLOG("Invalid custom icon (%s)", icon);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void display_objective_process(struct ScriptContext *context)
 {
-    set_general_objective(context->value->shorts[0],
-    context->player_idx,
-    context->value->ulongs[1],
-    context->value->shorts[3],
-    context->value->shorts[4]);
+    set_general_objective_with_icon(context->value->shorts[0],
+        context->player_idx,
+        context->value->ulongs[1],
+        context->value->shorts[4],
+        context->value->shorts[5],
+        context->value->shorts[6]);
 }
 
 static void display_player_objective_check(const struct ScriptLine* scline)
@@ -871,8 +889,19 @@ static void display_player_objective_check(const struct ScriptLine* scline)
     }
     value->shorts[0] = msg_num;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+
+    const char *icon = (scline->command == Cmd_DISPLAY_PLAYER_OBJECTIVE)
+        ? scline->tp[3] : scline->tp[4];
+    if (icon[0] != '\0' && !get_custom_icon_from_value(icon, &value->shorts[6]))
+    {
+        SCRPTERRLOG("Invalid custom icon (%s)", icon);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
@@ -922,14 +951,31 @@ static void quick_objective_check(const struct ScriptLine* scline)
 
     value->shorts[0] = idx;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+
+    const char *icon = (scline->command == Cmd_QUICK_OBJECTIVE)
+        ? scline->tp[3] : scline->tp[4];
+    if (icon[0] != '\0' && !get_custom_icon_from_value(icon, &value->shorts[6]))
+    {
+        SCRPTERRLOG("Invalid custom icon (%s)", icon);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void quick_objective_process(struct ScriptContext* context)
 {
-    process_objective(game.quick_messages[context->value->shorts[0] % QUICK_MESSAGES_COUNT],context->player_idx, context->value->ulongs[1], context->value->shorts[3], context->value->shorts[4]);
+    process_objective_with_icon(
+        game.quick_messages[context->value->shorts[0] % QUICK_MESSAGES_COUNT],
+        context->player_idx,
+        context->value->ulongs[1],
+        context->value->shorts[4],
+        context->value->shorts[5],
+        context->value->shorts[6]);
 }
 
 static void quick_player_objective_check(const struct ScriptLine* scline)
@@ -978,9 +1024,43 @@ static void quick_player_objective_check(const struct ScriptLine* scline)
 
     value->shorts[0] = idx;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+
+    const char *icon = (scline->command == Cmd_QUICK_PLAYER_OBJECTIVE)
+        ? scline->tp[4] : scline->tp[5];
+    if (icon[0] != '\0' && !get_custom_icon_from_value(icon, &value->shorts[6]))
+    {
+        SCRPTERRLOG("Invalid custom icon (%s)", icon);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+
     PROCESS_SCRIPT_VALUE(scline->command);
+}
+
+static TbBool get_custom_icon_from_value(const char* txt, short* icon_idx)
+{
+    if (txt[0] == '\0')
+        return false;
+
+    short idx = get_icon_id(txt);
+    *icon_idx = idx;
+    return true;
+}
+
+static TbBool get_custom_ensign_from_value(const char* txt, short* ensign_id)
+{
+    if (txt[0] == '\0')
+        return false;   
+    if(strncmp(txt,"RESET",5) == 0 || strncmp(txt,"-1",2) == 0){
+        *ensign_id = -1;
+        return true;
+    }
+    short idx = get_ensign_id(txt);    
+    *ensign_id = CUSTOM_ENSIGN_BASE + idx;
+    return true;
 }
 
 static void quick_information_check(const struct ScriptLine* scline)
@@ -1029,14 +1109,24 @@ static void quick_information_check(const struct ScriptLine* scline)
 
     value->shorts[0] = idx;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+    if (scline->command == Cmd_QUICK_INFORMATION)
+    {
+        if (scline->tp[3][0] != '\0' && !get_custom_icon_from_value(scline->tp[3], &value->shorts[6]))
+        {
+            SCRPTERRLOG("Invalid custom icon (%s)", scline->tp[3]);
+            DEALLOCATE_SCRIPT_VALUE
+            return;
+        }
+    }
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void quick_information_process(struct ScriptContext* context)
 {
-    set_quick_information(context->value->shorts[0], context->player_idx, context->value->ulongs[1], context->value->shorts[3], context->value->shorts[4]);
+    set_quick_information_with_icon(context->value->shorts[0], context->player_idx, context->value->ulongs[1], context->value->shorts[4], context->value->shorts[5], context->value->shorts[6]);
 }
 
 static void quick_player_information_check(const struct ScriptLine* scline)
@@ -1085,8 +1175,9 @@ static void quick_player_information_check(const struct ScriptLine* scline)
 
     value->shorts[0] = idx;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
@@ -1127,15 +1218,22 @@ static void display_information_check(const struct ScriptLine* scline)
 
     value->shorts[0] = msg_num;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
+    if (scline->tp[2][0] != '\0' && !get_custom_icon_from_value(scline->tp[2], &value->shorts[6]))
+    {
+        SCRPTERRLOG("Invalid custom icon (%s)", scline->tp[2]);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void display_information_process(struct ScriptContext* context)
 {
-    set_general_information(context->value->shorts[0], context->player_idx,
-        context->value->ulongs[1], context->value->shorts[3], context->value->shorts[4]);
+    set_general_information_with_icon(context->value->shorts[0], context->player_idx,
+        context->value->ulongs[1], context->value->shorts[4], context->value->shorts[5], context->value->shorts[6]);
 }
 
 static void display_player_information_check(const struct ScriptLine* scline)
@@ -1175,8 +1273,9 @@ static void display_player_information_check(const struct ScriptLine* scline)
 
     value->shorts[0] = msg_num;
     value->ulongs[1] = location;
-    value->shorts[3] = x;
-    value->shorts[4] = y;
+    value->shorts[4] = x;
+    value->shorts[5] = y;
+    value->shorts[6] = -1;
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
@@ -1243,9 +1342,9 @@ static void tag_map_rect_check(const struct ScriptLine* scline)
         SCRPTWRNLOG("Ending Y slab '%d' (from %d+%d/2) is out of range, fixing it to '%d'.", end_y, y, height, game.map_tiles_y);
         end_y = game.map_tiles_y;
     }
-    if ((x < 0) || (x > game.map_tiles_y) || (y < 0) || (y > game.map_tiles_y))
+    if ((x < 0) || (x > game.map_tiles_x) || (y < 0) || (y > game.map_tiles_y))
     {
-        SCRPTERRLOG("Conceal slabs out of range, trying to set conceal center point to (%d,%d) on map that's %dx%d slabs", x, y, game.map_tiles_x, game.map_tiles_y);
+        SCRPTERRLOG("Tag slabs out of range, trying to set tag center point to (%d,%d) on map that's %dx%d slabs", x, y, game.map_tiles_x, game.map_tiles_y);
         DEALLOCATE_SCRIPT_VALUE
             return;
     }
@@ -1443,17 +1542,71 @@ static int script_transfer_creature(PlayerNumber plyr_idx, ThingModel crmodel, l
 
 static void special_transfer_creature_process(struct ScriptContext* context)
 {
-    if (my_player_number == context->player_idx)
-    {
-        struct Thing *heartng = get_player_soul_container(context->player_idx);
-        struct PlayerInfo* player = get_my_player();
-        start_transfer_creature(player, heartng);
-    }
+    struct Thing* heartng = get_player_soul_container(context->player_idx);
+    struct PlayerInfo* player = get_player(context->player_idx);
+    start_transfer_creature(player, heartng);
 }
 
 static void special_transfer_creature_check(const struct ScriptLine* scline)
 {
-    command_add_value(Cmd_USE_SPECIAL_TRANSFER_CREATURE, scline->np[0],0,0,0);
+    ALLOCATE_SCRIPT_VALUE(scline->command, scline->np[0]);
+    PROCESS_SCRIPT_VALUE(scline->command);
+}
+
+static void special_steal_hero_process(struct ScriptContext* context)
+{
+    struct PlayerInfo* player = get_player(context->player_idx);
+    TbMapLocation location = context->value->ulongs[0];
+    EffectOrEffElModel effct_id = context->value->longs[1];
+    struct Coord3d pos;
+    if (get_coords_at_location(&pos, location, false))
+    {
+        steal_hero(player, &pos);
+        if (effct_id != 0)
+        {
+            create_used_effect_or_element(&pos, effct_id, player->id_number, 0);
+        }
+    }
+}
+
+static void special_steal_hero_check(const struct ScriptLine* scline)
+{
+    ALLOCATE_SCRIPT_VALUE(scline->command, scline->np[0]);
+    TbMapLocation location;
+    if (!get_map_location_id(scline->tp[1], &location))
+    {
+        SCRPTWRNLOG("Invalid location: %s", scline->tp[1]);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+
+    const char* effect_name = scline->tp[2];
+    EffectOrEffElModel effct_id = 0;
+    if (scline->tp[2][0] != '\0')
+    {
+        if (parameter_is_number(effect_name) && atoi(effect_name) == 0)
+        {
+            effct_id = 0;
+        }
+        else
+        {
+            effct_id = effect_or_effect_element_id(effect_name);
+            if (effct_id == 0)
+            {
+                SCRPTERRLOG("Unrecognised effect: %s", effect_name);
+                DEALLOCATE_SCRIPT_VALUE
+                return;
+            }
+        }
+    }
+    else
+    {
+        effct_id = ball_puff_effects[scline->np[0]];
+    }
+
+    value->ulongs[0] = location;
+    value->longs[1] = effct_id;
+    PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void script_transfer_creature_check(const struct ScriptLine* scline)
@@ -1614,17 +1767,17 @@ static void move_creature_check(const struct ScriptLine* scline)
     }
 
     const char *effect_name = scline->tp[5];
-    long effct_id = 0;
+    EffectOrEffElModel effct_id = 0;
     if (scline->tp[5][0] != '\0')
     {
-        effct_id = get_rid(effect_desc, effect_name);
-        if (effct_id == -1)
+        if (parameter_is_number(effect_name) && atoi(effect_name) == 0)
         {
-            if (parameter_is_number(effect_name))
-            {
-                effct_id = atoi(effect_name);
-            }
-            else
+            effct_id = 0;
+        }
+        else
+        {
+            effct_id = effect_or_effect_element_id(effect_name);
+            if (effct_id == 0)
             {
                 SCRPTERRLOG("Unrecognised effect: %s", effect_name);
                 return;
@@ -1633,13 +1786,14 @@ static void move_creature_check(const struct ScriptLine* scline)
     }
     else
     {
-        effct_id = -1;
+        effct_id = ball_puff_effects[scline->np[0]];
     }
+
     value->ulongs[0] = location;
     value->longs[1] = select_id;
-    value->shorts[4] = effct_id;
-    value->bytes[10] = count;
-    value->bytes[11] = crmodel;
+    value->shorts[5] = effct_id;
+    value->bytes[12] = count;
+    value->bytes[13] = crmodel;
 
     PROCESS_SCRIPT_VALUE(scline->command);
 }
@@ -1660,7 +1814,7 @@ static void count_creatures_at_action_point_check(const struct ScriptLine* sclin
     const char *flag_name = scline->tp[4];
 
     int32_t flag_id, flag_type;
-    if (!parse_get_varib(flag_name, &flag_id, &flag_type, level_file_version))
+    if (!parse_get_varib(flag_name, &flag_id, &flag_type, scline->file_version))
     {
         SCRPTERRLOG("Unknown flag, '%s'", flag_name);
         return;
@@ -1674,6 +1828,12 @@ static void count_creatures_at_action_point_check(const struct ScriptLine* sclin
     value->longs[3] = player_id;
 
     PROCESS_SCRIPT_VALUE(scline->command);
+}
+
+static void copy_creature_type_check(const struct ScriptLine* scline)
+{
+    script_copy_creature_type(scline->np[0],scline->tp[1]);
+    return;
 }
 
 static void new_creature_type_check(const struct ScriptLine* scline)
@@ -1779,6 +1939,7 @@ static void new_trap_type_check(const struct ScriptLine* scline)
     trapst->health = 1;
     trapst->destructible = 0;
     trapst->unstable = 0;
+    trapst->collision_flags = 0;
     trapst->destroyed_effect = -39;
     trapst->size_xy = 0;
     trapst->size_z = 0;
@@ -1811,12 +1972,19 @@ static void new_trap_type_check(const struct ScriptLine* scline)
 
 static void set_trap_configuration_process(struct ScriptContext *context)
 {
+    ThingModel model = context->value->shorts[0];
+    struct TrapConfigStats *trapst = get_trap_model_stats(model);
+    uint32_t old_collision_flags = trapst->collision_flags;
+    MapCoordDelta old_size_xy = trapst->size_xy;
     set_config_process(&trapdoor_trap_named_fields_set, context, "SET_TRAP_CONFIGURATION");
+    create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_model(TCls_Trap, model, old_collision_flags, old_size_xy);
 }
 
 static void set_room_configuration_process(struct ScriptContext *context)
 {
     set_config_process(&terrain_room_named_fields_set, context, "SET_ROOM_CONFIGURATION");
+    update_room_tab_to_config();
 }
 
 static void set_hand_rule_process(struct ScriptContext* context)
@@ -1835,9 +2003,9 @@ static void move_creature_process(struct ScriptContext* context)
 {
     TbMapLocation location = context->value->ulongs[0];
     long select_id = context->value->longs[1];
-    long effect_id = context->value->shorts[4];
-    long count = context->value->bytes[10];
-    long crmodel = context->value->bytes[11];
+    EffectOrEffElModel effect_id = context->value->shorts[5];
+    long count = context->value->bytes[12];
+    long crmodel = context->value->bytes[13];
     PlayerNumber plyr_idx = context->player_idx;
 
     script_move_creature_with_criteria(plyr_idx, crmodel, select_id, location, effect_id, count);
@@ -1877,6 +2045,8 @@ static void set_door_configuration_check(const struct ScriptLine* scline)
 static void set_door_configuration_process(struct ScriptContext *context)
 {
     set_config_process(&trapdoor_door_named_fields_set, context, "SET_DOOR_CONFIGURATION");
+    create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_all_doors();
 }
 
 static void create_effect_at_pos_process(struct ScriptContext* context)
@@ -1893,7 +2063,7 @@ static void create_effect_process(struct ScriptContext *context)
     struct Coord3d pos;
     if (!get_coords_at_location(&pos, context->value->ulongs[1],true))
     {
-        SCRPTWRNLOG("Could not find location %lu to create effect", context->value->ulongs[1]);
+        SCRPTWRNLOG("Could not find location %" PRIu32 " to create effect", context->value->ulongs[1]);
         return;
     }
     script_create_effect(&pos,context->value->shorts[0],context->value->longs[2]);
@@ -2222,79 +2392,71 @@ static void set_object_configuration_check(const struct ScriptLine *scline)
     set_config_check(&objects_named_fields_set, scline, "SET_OBJECT_CONFIGURATION");
 }
 
-enum CreatureConfiguration
+TbBool get_creature_configuration_variable(const char *name, short *block, short *creatvar)
 {
-    CrtConf_NONE,
-    CrtConf_ATTRIBUTES,
-    CrtConf_ATTRACTION,
-    CrtConf_ANNOYANCE,
-    CrtConf_SENSES,
-    CrtConf_APPEARANCE,
-    CrtConf_EXPERIENCE,
-    CrtConf_JOBS,
-    CrtConf_SPRITES,
-    CrtConf_SOUNDS,
-    CrtConf_LISTEND
-};
+    static const struct {
+        short block;
+        const struct NamedCommand *desc;
+    } blocks[] = {
+        {CrtConf_ATTRIBUTES, creatmodel_attributes_commands},
+        {CrtConf_JOBS,       creatmodel_jobs_commands},
+        {CrtConf_ATTRACTION, creatmodel_attraction_commands},
+        {CrtConf_SOUNDS,     creatmodel_sounds_commands},
+        {CrtConf_SPRITES,    creature_graphics_desc},
+        {CrtConf_ANNOYANCE,  creatmodel_annoyance_commands},
+        {CrtConf_EXPERIENCE, creatmodel_experience_commands},
+        {CrtConf_APPEARANCE, creatmodel_appearance_commands},
+        {CrtConf_SENSES,     creatmodel_senses_commands},
+    };
+    for (int i = 0; i < (int)(sizeof(blocks) / sizeof(blocks[0])); i++)
+    {
+        *creatvar = get_id(blocks[i].desc, name);
+        if (*creatvar != -1)
+        {
+            *block = blocks[i].block;
+            return true;
+        }
+    }
+    return false;
+}
 
 static void set_creature_configuration_check(const struct ScriptLine* scline)
 {
     ALLOCATE_SCRIPT_VALUE(scline->command, 0);
-    short creatvar = get_id(creatmodel_attributes_commands, scline->tp[1]);
-    short block = CrtConf_ATTRIBUTES;
-    if (creatvar == -1)
+    short creatvar;
+    short block;
+    if (!get_creature_configuration_variable(scline->tp[1], &block, &creatvar))
     {
-        creatvar = get_id(creatmodel_jobs_commands, scline->tp[1]);
-        block = CrtConf_JOBS;
-        if (creatvar == -1)
-        {
-            block = CrtConf_ATTRACTION;
-            creatvar = get_id(creatmodel_attraction_commands, scline->tp[1]);
-            if (creatvar == -1)
-            {
-                block = CrtConf_SOUNDS;
-                creatvar = get_id(creatmodel_sounds_commands, scline->tp[1]);
-                if (creatvar == -1)
-                {
-                    block = CrtConf_SPRITES;
-                    creatvar = get_id(creature_graphics_desc, scline->tp[1]);
-                    if (creatvar == -1)
-                    {
-                        block = CrtConf_ANNOYANCE;
-                        creatvar = get_id(creatmodel_annoyance_commands, scline->tp[1]);
-                        if (creatvar == -1)
-                        {
-                            block = CrtConf_EXPERIENCE;
-                            creatvar = get_id(creatmodel_experience_commands, scline->tp[1]);
-                            if (creatvar == -1)
-                            {
-                                block = CrtConf_APPEARANCE;
-                                creatvar = get_id(creatmodel_appearance_commands, scline->tp[1]);
-                                if (creatvar == -1)
-                                {
-                                    block = CrtConf_SENSES;
-                                    creatvar = get_id(creatmodel_senses_commands, scline->tp[1]);
-                                    if (creatvar == -1)
-                                    {
-                                        SCRPTERRLOG("Unknown creature configuration variable");
-                                        DEALLOCATE_SCRIPT_VALUE
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        SCRPTERRLOG("Unknown creature configuration variable");
+        DEALLOCATE_SCRIPT_VALUE
+        return;
     }
 
     long config_value_primary = 0, config_value_secondary = 0, config_value_tertiary = 0, config_value_quaternary = 0, config_value_quinary = 0, config_value_senary = 0;
     if (block == CrtConf_ATTRIBUTES)
     {
+        //  HEROVSKEEPERCOST || CREATURELOYALTY  || LOYALTYLEVEL
+        if ((creatvar == 22) || (creatvar == 24) || (creatvar == 25))
+        {
+            SCRPTERRLOG("Attribute %s(%d) not supported.", creatmodel_attributes_commands[creatvar - 1].name, creatvar);
+            DEALLOCATE_SCRIPT_VALUE
+            return;
+        }
         if (creatvar == 20) // ATTACKPREFERENCE
         {
             config_value_primary = get_id(attackpref_desc, scline->tp[2]);
+        }
+        else if (creatvar == 28) // PROPERTIES
+        {
+            config_value_primary = get_rid(creatmodel_properties_commands, scline->tp[2]);
+            if (scline->tp[3][0] != '\0')
+            {
+                config_value_secondary = get_rid(script_boolean_desc, scline->tp[3]);
+            }
+            else
+            {
+                config_value_secondary = 1;
+            }
         }
         else if (creatvar == 34) // LAIROBJECT
         {
@@ -2337,7 +2499,7 @@ static void set_creature_configuration_check(const struct ScriptLine* scline)
             // value 2: 'empty' is 'set', '1' is 'add', '0' is 'clear'.
             if (scline->tp[3][0] != '\0')
             {
-                config_value_secondary = atoi(scline->tp[3]);
+                config_value_secondary = get_rid(script_boolean_desc, scline->tp[3]);
             }
             else
             {
@@ -2407,7 +2569,7 @@ static void set_creature_configuration_check(const struct ScriptLine* scline)
             // value 2: 'empty' is 'set', '1' is 'add', '0' is 'clear'.
             if (scline->tp[3][0] != '\0')
             {
-                config_value_secondary = atoi(scline->tp[3]);
+                config_value_secondary = get_rid(script_boolean_desc, scline->tp[3]);
             }
             else
             {
@@ -2549,7 +2711,7 @@ static void set_creature_configuration_check(const struct ScriptLine* scline)
             // value 2: 'empty' is 'set', '1' is 'add', '0' is 'clear'.
             if (scline->tp[3][0] != '\0')
             {
-                config_value_secondary = atoi(scline->tp[3]);
+                config_value_secondary = get_rid(script_boolean_desc, scline->tp[3]);
             }
             else
             {
@@ -2895,15 +3057,8 @@ static void set_creature_configuration_process(struct ScriptContext* context)
         case 21: // PAY
             crconf->pay = value;
             break;
-        case 22: // HEROVSKEEPERCOST
-            break;
         case 23: // SLAPSTOKILL
             crconf->slaps_to_kill = value;
-            break;
-        case 24: // CREATURELOYALTY
-        case 25: // LOYALTYLEVEL
-        case 28: // PROPERTIES
-            CONFWRNLOG("Attribute (%d) not supported", creature_variable);
             break;
         case 26: // DAMAGETOBOULDER
             crconf->damage_to_boulder = value;
@@ -2911,6 +3066,9 @@ static void set_creature_configuration_process(struct ScriptContext* context)
         case 27: // THINGSIZE
             crconf->thing_size_xy = value;
             crconf->thing_size_z = config_value_secondary;
+            break;
+        case 28: // PROPERTIES
+            set_creature_property(creatid, value, (config_value_secondary != 0));
             break;
         case 29: // NAMETEXTID
             crconf->namestr_idx = value;
@@ -2967,6 +3125,13 @@ static void set_creature_configuration_process(struct ScriptContext* context)
             {
                 crconf->hostile_towards[0] = value; // Then apply the change on the first only.
             }
+            break;
+        case 39: // INERTIA
+            crconf->inertia_floor = value;
+            crconf->inertia_air = config_value_secondary;
+            break;
+        case 40: // FALLACCELERATION
+            crconf->fall_acceleration = value;
             break;
         case ccr_comment:
             break;
@@ -3435,23 +3600,11 @@ static void set_creature_configuration_process(struct ScriptContext* context)
         case 4: // EYEEFFECT
         {
             crconf->eye_effect = value;
-            struct Thing* thing = thing_get(get_my_player()->influenced_thing_idx);
-            if(thing_exists(thing))
+            for (NetUserId user = 0; user < MAX_NET_USERS; user++)
             {
-                if (thing->model == creatid)
-                {
-                    struct LensConfig* lenscfg = get_lens_config(value);
-                    initialise_eye_lenses();
-                    if (flag_is_set(lenscfg->flags, LCF_HasPalette))
-                    {
-                        PaletteSetPlayerPalette(get_my_player(), lenscfg->palette);
-                    }
-                    else
-                    {
-                        PaletteSetPlayerPalette(get_my_player(), engine_palette);
-                    }
-                    setup_eye_lens(value);
-                }
+                struct Thing* thing = thing_get(get_user_state(user)->controlled_thing_idx);
+                if (thing_is_creature(thing) && (thing->model == creatid) && flag_is_set(thing->alloc_flags, TAlF_IsControlled))
+                    set_user_lens(user, value);
             }
             break;
         }
@@ -3472,12 +3625,40 @@ static void set_creature_configuration_process(struct ScriptContext* context)
     check_and_auto_fix_stats();
 }
 
+static void set_creature_property_check(const struct ScriptLine* scline)
+{
+    ALLOCATE_SCRIPT_VALUE(scline->command, 0);
+
+    int32_t prop_id = get_rid(creatmodel_properties_commands, scline->tp[1]);
+    if (prop_id == -1)
+    {
+        SCRPTERRLOG("Unknown creature property kind, \"%s\"", scline->tp[1]);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+    value->shorts[1] = scline->np[0];
+    value->longs[1] = prop_id;
+    value->chars[1] = scline->np[2];
+    PROCESS_SCRIPT_VALUE(scline->command);
+}
+static void set_creature_property_process(struct ScriptContext* context)
+{
+    ThingModel creature = context->value->shorts[1];
+    int32_t property = context->value->longs[1];
+    TbBool enable = context->value->chars[1];
+
+    set_creature_property(creature, property, enable);
+}
+
 static void set_object_configuration_process(struct ScriptContext *context)
 {
-    set_config_process(&objects_named_fields_set, context,"SET_OBJECT_CONFIGURATION");
-
     ThingModel model = context->value->shorts[0];
+    struct ObjectConfigStats *objst = get_object_model_stats(model);
+    uint32_t old_collision_flags = objst->collision_flags;
+    MapCoordDelta old_size_xy = objst->size_xy;
+    set_config_process(&objects_named_fields_set, context,"SET_OBJECT_CONFIGURATION");
     update_all_objects_of_model(model);
+    update_navigation_around_model(TCls_Object, model, old_collision_flags, old_size_xy);
 }
 
 static void display_timer_check(const struct ScriptLine *scline)
@@ -3540,7 +3721,7 @@ static void add_bonus_time_process(struct ScriptContext *context)
 static void display_variable_check(const struct ScriptLine *scline)
 {
     int32_t varib_id, varib_type;
-    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, level_file_version))
+    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
     {
         SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
         return;
@@ -3554,15 +3735,72 @@ static void display_variable_check(const struct ScriptLine *scline)
 }
 
 static void display_variable_process(struct ScriptContext *context)
+{    	
+    for (int i = DISPLAY_VARIABLES_LIMIT - 1; i > 0; i--)
+    {
+        memcpy(&game.script_variables[i], &game.script_variables[i-1], sizeof(struct ScriptVariable));
+    }    
+    game.script_variables[0].variable_player = context->player_idx;
+    game.script_variables[0].value_type = context->value->bytes[2];
+    game.script_variables[0].value_id = context->value->longs[1];
+    game.script_variables[0].variable_target = context->value->longs[2];
+    game.script_variables[0].variable_target_type = context->value->bytes[1];    
+    game.script_variables[0].is_active = true;
+    
+    game.script_variables[0].include_icon = false;
+    game.script_variables[0].icon_idx = -1;
+    if (game.active_script_var_count < DISPLAY_VARIABLES_LIMIT) {
+        game.active_script_var_count++;
+    }	
+	
+    game.flags_gui |= GGUI_Variable;
+}
+static void display_variable_with_label_check(const struct ScriptLine *scline)
 {
-   game.script_variable_player = context->player_idx;
-   game.script_value_type = context->value->bytes[2];
-   game.script_value_id = context->value->longs[1];
-   game.script_variable_target = context->value->longs[2];
-   game.script_variable_target_type = context->value->bytes[1];
-   game.flags_gui |= GGUI_Variable;
+    int32_t varib_id, varib_type;
+    if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
+    {
+        SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
+        return;
+    }
+    ALLOCATE_SCRIPT_VALUE(scline->command, scline->np[0]);
+
+    value->bytes[2] = varib_type;
+    value->longs[1] = varib_id;    
+    value->shorts[4] = -1;
+    const char *icon = scline->tp[2];
+    if (icon[0] != '\0'){        
+        value->shorts[4] = get_chat_icon_sprite_idx(icon);
+        if (value->shorts[4] == -1)
+        {
+            SCRPTERRLOG("Invalid custom icon (%s)", icon);
+            DEALLOCATE_SCRIPT_VALUE
+            return;
+        }
+    }
+
+    PROCESS_SCRIPT_VALUE(scline->command);
 }
 
+static void display_variable_with_label_process(struct ScriptContext *context)
+{    	
+    for (int i = DISPLAY_VARIABLES_LIMIT - 1; i > 0; i--)
+    {
+        memcpy(&game.script_variables[i], &game.script_variables[i-1], sizeof(struct ScriptVariable));
+    }    
+    
+    game.script_variables[0].variable_player = context->player_idx;
+    game.script_variables[0].value_type = context->value->bytes[2];
+    game.script_variables[0].value_id = context->value->longs[1];
+    game.script_variables[0].include_icon = true;
+    game.script_variables[0].is_active = true;
+    game.script_variables[0].icon_idx = context->value->shorts[4];
+    if (game.active_script_var_count < DISPLAY_VARIABLES_LIMIT) {
+        game.active_script_var_count++;
+    }	
+	
+    game.flags_gui |= GGUI_Variable;
+}
 static void display_countdown_check(const struct ScriptLine *scline)
 {
     if (scline->np[2] <= 0)
@@ -3595,9 +3833,79 @@ static void hide_timer_process(struct ScriptContext *context)
    game.flags_gui &= ~GGUI_ScriptTimer;
 }
 
+static void hide_variable_check(const struct ScriptLine *scline)
+{
+    int32_t varib_id = -1;
+    int32_t varib_type = -1;
+    int32_t player_idx = -1;
+
+    if (scline->tp[0][0] == '\0')
+    {
+        ALLOCATE_SCRIPT_VALUE(scline->command, scline->np[0]);
+
+        value->longs[0] = -1;  // All players
+        value->longs[1] = -1;  // All variables
+        value->bytes[2] = -1;
+
+        PROCESS_SCRIPT_VALUE(scline->command);
+        return;
+    }
+
+    player_idx = scline->np[0];
+
+    if (scline->tp[1][0] != '\0')
+    {
+        if (!parse_get_varib(scline->tp[1], &varib_id, &varib_type, scline->file_version))
+        {
+            SCRPTERRLOG("Unknown variable, '%s'", scline->tp[1]);
+            return;
+        }
+    }
+
+    ALLOCATE_SCRIPT_VALUE(scline->command, scline->np[0]);
+
+    value->longs[0] = player_idx;
+    value->longs[1] = varib_id;
+    value->longs[2] = varib_type;
+
+    PROCESS_SCRIPT_VALUE(scline->command);
+}
+
 static void hide_variable_process(struct ScriptContext *context)
 {
-   game.flags_gui &= ~GGUI_Variable;
+    int32_t varib_id, varib_type, player_idx;
+    varib_type = context->value->longs[2];
+    varib_id = context->value->longs[1];
+    player_idx = context->value->longs[0];
+    if(varib_id > -1 && varib_type > -1)
+    {
+        for (int i = 0; i < DISPLAY_VARIABLES_LIMIT; i++)
+        {
+            if(game.script_variables[i].value_id == varib_id && game.script_variables[i].value_type == varib_type && game.script_variables[i].variable_player == player_idx){
+                for (int j = i; j < game.active_script_var_count - 1; j++)
+                {
+                    game.script_variables[j] = game.script_variables[j+1];
+                }
+                game.active_script_var_count--;
+                break;
+            }
+        }        
+    } else {
+        for (int i = 0; i < game.active_script_var_count; i++)
+        {
+            if (game.script_variables[i].variable_player == player_idx || player_idx == -1)
+            {
+                for (int j = i; j < game.active_script_var_count - 1; j++)
+                {
+                    game.script_variables[j] = game.script_variables[j+1];
+                }
+                game.active_script_var_count--;
+                i--; 
+            }
+        }
+    }
+    if(game.active_script_var_count == 0)
+        game.flags_gui &= ~GGUI_Variable;
 }
 
 static void create_effect_check(const struct ScriptLine *scline)
@@ -4130,6 +4438,7 @@ static void use_power_on_players_creatures_check(const struct ScriptLine* scline
     PlayerNumber caster_player = scline->np[2];
     const char* pwr_name = scline->tp[3];
     short pwr_id = get_rid(power_desc, pwr_name);
+    struct PowerConfigStats* powerst = get_power_model_stats(pwr_id);
     KeepPwrLevel power_level = scline->np[4];
     short free = scline->np[5];
     if (free == -1)
@@ -4153,38 +4462,21 @@ static void use_power_on_players_creatures_check(const struct ScriptLine* scline
         SCRPTERRLOG("Invalid power: %s", pwr_name);
         DEALLOCATE_SCRIPT_VALUE
     }
-    switch (pwr_id)
+    if ((powerst->can_cast_flags & PwCast_AllCrtrs) == 0)
     {
-    case PwrK_HEALCRTR:
-    case PwrK_SPEEDCRTR:
-    case PwrK_PROTECT:
-    case PwrK_REBOUND:
-    case PwrK_CONCEAL:
-    case PwrK_DISEASE:
-    case PwrK_CHICKEN:
-    case PwrK_FREEZE:
-    case PwrK_SLOW:
-    case PwrK_FLIGHT:
-    case PwrK_VISION:
-    case PwrK_CALL2ARMS:
-    case PwrK_LIGHTNING:
-    case PwrK_CAVEIN:
-    case PwrK_SIGHT:
-    case PwrK_TIMEBOMB:
+        SCRPTERRLOG("Power %s cannot be cast on a Creature", power_code_name(pwr_id));
+        DEALLOCATE_SCRIPT_VALUE
+    }
+    if (powerst->overcharge_check_idx != OcC_do_not_expand)
+    {
         if ((power_level < 1) || (power_level > MAGIC_OVERCHARGE_LEVELS))
         {
             SCRPTERRLOG("Power %s level %d out of range. Acceptible values are %d~%d", pwr_name, power_level, 1, MAGIC_OVERCHARGE_LEVELS);
             DEALLOCATE_SCRIPT_VALUE
         }
         power_level--; // transform human 1~9 range into computer 0~8 range
-        break;
-    case PwrK_SLAP:
-    case PwrK_MKDIGGER:
-        break;
-    default:
-        SCRPTERRLOG("Power not supported for this command: %s", power_code_name(pwr_id));
-        DEALLOCATE_SCRIPT_VALUE
     }
+
     value->shorts[1] = crtr_id;
     value->shorts[2] = pwr_id;
     value->shorts[3] = power_level;
@@ -4373,11 +4665,11 @@ static void if_check(const struct ScriptLine *scline)
       return;
     }
     // Recognize variable
-    if (!parse_get_varib(varib_name, &varib_id, &varib_type, level_file_version))
+    if (!parse_get_varib(varib_name, &varib_id, &varib_type, scline->file_version))
     {
         return;
     }
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -4519,7 +4811,7 @@ static void if_available_check(const struct ScriptLine *scline)
             }
         }
     }
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -4620,7 +4912,7 @@ static void if_controls_check(const struct ScriptLine *scline)
         }
     }
 
-    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, level_file_version))
+    if (double_var_mode && !parse_get_varib(varib_name_right, &varib_id_right, &varib_type_right, scline->file_version))
     {
         return;
     }
@@ -4706,7 +4998,7 @@ static void set_music_process(struct ScriptContext *context)
     }
     if (track == 0) {
         SCRPTLOG("Stopping music");
-        stop_music();
+        stop_music(true);
     } else if (track < 0) {
         const char * fname = script_strval(context->value->longs[1]);
         play_music_fgroup(FGrp_CmpgMedia, fname);
@@ -4825,7 +5117,7 @@ static void add_effectgen_to_level_check(const struct ScriptLine* scline)
     }
     value->shorts[0] = (short)gen_id;
     value->ulongs[1] = location;
-    value->shorts[3] = range * COORD_PER_STL;
+    value->shorts[4] = range * COORD_PER_STL;
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
@@ -4833,7 +5125,7 @@ static void add_effectgen_to_level_process(struct ScriptContext* context)
 {
     ThingModel gen_id = context->value->shorts[0];
     TbMapLocation location = context->value->ulongs[1];
-    short range = context->value->shorts[3];
+    short range = context->value->shorts[4];
     if (get_script_current_condition() == CONDITION_ALWAYS)
     {
         script_process_new_effectgen(gen_id, location, range);
@@ -5250,8 +5542,7 @@ static void set_power_configuration_process(struct ScriptContext *context)
             break;
     }
     update_powers_tab_to_config();
-    struct PlayerInfo *player = get_my_player();
-    if (player->view_type == PVT_DungeonTop)
+    if (get_user_view_type(get_my_user()) == PVT_DungeonTop)
     {
         if (menu_is_active(GMnu_SPELL))
         {
@@ -5735,7 +6026,7 @@ static void set_creature_max_level_process(struct ScriptContext* context)
     }
 }
 
-static void reset_action_point_check(const struct ScriptLine* scline)
+static void reset_or_trigger_action_point_check(const struct ScriptLine* scline)
 {
     ALLOCATE_SCRIPT_VALUE(scline->command, 0);
     long apt_idx = action_point_number_to_index(scline->np[0]);
@@ -5781,13 +6072,13 @@ static void quick_message_check(const struct ScriptLine* scline)
     }
     snprintf(game.quick_messages[scline->np[0]], MESSAGE_TEXT_LEN, "%s", scline->tp[1]);
     value->longs[0]= scline->np[0];
-    get_chat_icon_from_value(scline->tp[2], &value->chars[4], &value->chars[5]);
+	get_chat_icon_from_value(scline->tp[2], &value->shorts[4], &value->chars[6]);    
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void quick_message_process(struct ScriptContext* context)
 {
-    message_add_fmt(context->value->chars[5], context->value->chars[4], "%s", game.quick_messages[context->value->ulongs[0]]);
+	message_add_fmt(context->value->chars[6], context->value->shorts[4], "%s", game.quick_messages[context->value->ulongs[0]]); 
 }
 
 static void display_message_check(const struct ScriptLine* scline)
@@ -5802,13 +6093,14 @@ static void display_message_check(const struct ScriptLine* scline)
         return;
     }
     value->ulongs[0] = msg_num;
-    get_chat_icon_from_value(scline->tp[1], &value->chars[4], &value->chars[5]);
+    get_chat_icon_from_value(scline->tp[1], &value->shorts[4], &value->chars[7]);
+
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void display_message_process(struct ScriptContext* context)
-{
-    message_add_fmt(context->value->chars[5], context->value->chars[4], "%s", get_string(context->value->ulongs[0]));
+{    
+    message_add_fmt(context->value->chars[7], context->value->shorts[4], "%s", get_string(context->value->ulongs[0]));   
 }
 
 static void clear_message_check(const struct ScriptLine* scline)
@@ -5889,8 +6181,7 @@ static void change_slab_texture_process(struct ScriptContext* context)
     else
     {
         SlabCodedCoords slb_num = get_slab_number(context->value->shorts[0], context->value->shorts[1]);
-        game.slab_ext_data[slb_num] = context->value->bytes[4];
-        game.slab_ext_data_initial[slb_num] = context->value->bytes[4];
+        set_slab_texture_set(slb_num, context->value->bytes[4], true);
     }
 }
 
@@ -5903,9 +6194,9 @@ static void computer_player_check(const struct ScriptLine* scline)
     int plr_end;
     char model = 0;
     char type = PT_Keeper;
-    TbBool toggle = true;
+    unsigned char control = SPCtrl_Computer;
 
-    if (level_file_version == 0 && plr_range_id == PLAYER_GOOD)
+    if (scline->file_version == 0 && plr_range_id == PLAYER_GOOD)
     {
         SCRPTERRLOG("PLAYER_GOOD COMPUTER_PLAYER cannot be set in level version 0.");
         DEALLOCATE_SCRIPT_VALUE
@@ -5916,34 +6207,21 @@ static void computer_player_check(const struct ScriptLine* scline)
     {
         SCRPTERRLOG("Given owning player range %d is not supported in this command", (int)plr_range_id);
         DEALLOCATE_SCRIPT_VALUE
+        return;
     }
-    for (long i = plr_start; i < plr_end; i++)
-    {
-        set_flag(value->shorts[2], to_flag(i));
-    }
-    if (parameter_is_number(comp_model))
-    {
+    if (parameter_is_number(comp_model)) {
         model = atoi(comp_model);
-    }
-    else if (strcasecmp(comp_model, "ROAMING") == 0)
-    {
-        type = PT_Roaming;
-    }
-    else if (strcasecmp(comp_model, "OFF") == 0)
-    {
-        toggle = false;
-    }
-    else
-    {
+    } else if (!script_parse_computer_player_mode(comp_model, &type, &control)) {
         SCRPTERRLOG("invalid COMPUTER_PLAYER param '%s'", comp_model);
         DEALLOCATE_SCRIPT_VALUE
+        return;
     }
 
     value->bytes[0] = plr_start;
     value->bytes[1] = plr_end;
     value->bytes[2] = type;
     value->bytes[3] = model;
-    value->bytes[6] = toggle;
+    value->bytes[6] = control;
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
@@ -5951,48 +6229,9 @@ static void computer_player_process(struct ScriptContext* context)
 {
     char plr_start = context->value->bytes[0];
     char plr_end = context->value->bytes[1];
-    char playertype = context->value->bytes[2];
-    char model = context->value->bytes[3];
-    short owner_flags = context->value->shorts[2];
-    TbBool toggle = context->value->bytes[6];
-    struct PlayerInfo* player = INVALID_PLAYER;
     for (int i = plr_start; i < plr_end; i++)
     {
-        if (i == PLAYER_NEUTRAL)
-        {
-            continue;
-        }
-        if (playertype == PT_Roaming)
-        {
-            //kill the old computer first, in case he was already active.
-            script_support_setup_player_as_zombie_keeper(i);
-
-            player = get_player(i);
-            player->player_type = PT_Roaming;
-            player->allocflags |= PlaF_Allocated;
-            player->allocflags |= PlaF_CompCtrl;
-            player->id_number = i;
-        }
-        else
-        {
-            if (flag_is_set(owner_flags, to_flag(i)))
-            {
-                if (toggle == true)
-                {
-                    script_support_setup_player_as_computer_keeper(i, model);
-                    player = get_player(i);
-                    struct Dungeon* dungeon = get_dungeon(i);
-                    dungeon->turns_between_entrance_generation = player->generate_speed;
-                    init_creature_states_for_player(i);
-                    post_init_player(player);
-                }
-                else
-                {
-                    script_support_setup_player_as_zombie_keeper(i);
-                }
-            }
-        }
-        recalculate_player_creature_digger_lists(i);
+        script_set_computer_player(i, context->value->bytes[2], context->value->bytes[3], context->value->bytes[6]);
     }
 }
 
@@ -6336,6 +6575,7 @@ static void set_computer_event_check(const struct ScriptLine* scline)
     }
     value->shorts[0] = plr_start;
     value->shorts[1] = plr_end;
+    value->longs[7] = scline->file_version;
     value->longs[1] = scline->np[2];
     value->longs[2] = scline->np[3];
     value->longs[3] = scline->np[4];
@@ -6360,6 +6600,7 @@ static void set_computer_event_process(struct ScriptContext* context)
     long secondary_parameter = context->value->longs[3];
     long tertiary_parameter = context->value->longs[4];
     long last_test_gameturn = context->value->longs[5];
+    int32_t file_version = context->value->longs[7];
 
     long n = 0;
     for (long i = plr_start; i < plr_end; i++)
@@ -6375,7 +6616,7 @@ static void set_computer_event_process(struct ScriptContext* context)
                 break;
             if (strcasecmp(evntname, event->name) == 0)
             {
-                if (level_file_version > 0)
+                if (file_version > 0)
                 {
                     SCRPTLOG("Changing computer %d event '%s' config from (%d,%d,%d,%d,%d) to (%d,%d,%d,%d,%d)",
                         (int)i, event->name,
@@ -6480,12 +6721,46 @@ static void set_next_level_check(const struct ScriptLine* scline)
     }
 
     value->shorts[1] = next_level;
+    if (is_bonus_level(game.loaded_level_number) || is_extra_level(game.loaded_level_number))
+    {
+        value->shorts[2] = true; // On bonus levels we have to force moving on.
+    }
     PROCESS_SCRIPT_VALUE(scline->command);
 }
 
 static void set_next_level_process(struct ScriptContext* context)
 {
+    TbBool force_now = context->value->shorts[2];
     intralvl.next_level = context->value->shorts[1];
+    if (force_now)
+    {
+        set_continue_level_number(intralvl.next_level);
+    }
+}
+
+static void set_level_ensign_check(const struct ScriptLine* scline)
+{
+    ALLOCATE_SCRIPT_VALUE(scline->command, 0);
+    short lvlnum = scline->np[0];
+    if (!is_campaign_level(lvlnum))
+    {
+        SCRPTERRLOG("Script command %s only functions in campaigns.", scline->tcmnd);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+    if (scline->tp[1][0] != '\0' && !get_custom_ensign_from_value(scline->tp[1], &value->shorts[2]))
+    {
+        SCRPTERRLOG("Invalid custom ensign (%s)", scline->tp[1]);
+        DEALLOCATE_SCRIPT_VALUE
+        return;
+    }
+    value->shorts[1] = lvlnum;
+    PROCESS_SCRIPT_VALUE(scline->command);
+}
+
+static void set_level_ensign_process(struct ScriptContext* context)
+{
+    set_level_ensign(context->value->shorts[1], context->value->shorts[2]);
 }
 
 static void show_bonus_level_check(const struct ScriptLine* scline)
@@ -6608,7 +6883,7 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
 {
     ALLOCATE_SCRIPT_VALUE(scline->command, 0);
     long id;
-    if (level_file_version > 0)
+    if (scline->file_version > 0)
     {
         if (parameter_is_number(scline->tp[0]))
         {
@@ -6639,6 +6914,7 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
     else
     {
         id = scline->np[0];
+        value->shorts[0] = GID_NONE;
     }
     if (id < 0)
     {
@@ -6653,25 +6929,19 @@ static void tutorial_flash_button_check(const struct ScriptLine* scline)
 
 static void tutorial_flash_button_process(struct ScriptContext* context)
 {
-    if (level_file_version > 0)
-    {
-        if (context->value->shorts[0] > GID_NONE)
-        {
-            short button_id = get_button_designation(context->value->shorts[0], context->value->shorts[1]);
-            if (button_id >= 0)
-            {
-                gui_set_button_flashing(button_id, context->value->longs[1]);
-            }
+    if (context->value->shorts[0] > GID_NONE) {
+        short button_id = get_button_designation(context->value->shorts[0], context->value->shorts[1]);
+        if (button_id >= 0) {
+            gui_set_button_flashing(button_id, context->value->longs[1]);
         }
-        else
-        {
-            gui_set_button_flashing(context->value->shorts[1], context->value->longs[1]);
-        }
-    }
-    else
-    {
+    } else {
         gui_set_button_flashing(context->value->shorts[1], context->value->longs[1]);
     }
+}
+
+static void trigger_action_point_process(struct ScriptContext* context)
+{
+    action_point_trigger_idx(context->value->longs[0], context->value->chars[4]);
 }
 
 /**
@@ -6707,20 +6977,20 @@ const struct CommandDesc command_desc[] = {
   {"MAX_CREATURES",                     "PN      ", Cmd_MAX_CREATURES, NULL, NULL},
   {"NEXT_COMMAND_REUSABLE",             "        ", Cmd_NEXT_COMMAND_REUSABLE, NULL, NULL},
   {"DOOR_AVAILABLE",                    "PANN    ", Cmd_DOOR_AVAILABLE, NULL, NULL},
-  {"DISPLAY_OBJECTIVE",                 "Al      ", Cmd_DISPLAY_OBJECTIVE, &display_objective_check, &display_objective_process},
-  {"DISPLAY_OBJECTIVE_WITH_POS",        "ANN     ", Cmd_DISPLAY_OBJECTIVE_WITH_POS, &display_objective_check, &display_objective_process},
-  {"DISPLAY_INFORMATION",               "Al      ", Cmd_DISPLAY_INFORMATION, &display_information_check, &display_information_process},
+  {"DISPLAY_OBJECTIVE",                 "Ala     ", Cmd_DISPLAY_OBJECTIVE, &display_objective_check, &display_objective_process},
+  {"DISPLAY_OBJECTIVE_WITH_POS",        "ANNa    ", Cmd_DISPLAY_OBJECTIVE_WITH_POS, &display_objective_check, &display_objective_process},
+  {"DISPLAY_INFORMATION",               "Ala     ", Cmd_DISPLAY_INFORMATION, &display_information_check, &display_information_process},
   {"DISPLAY_INFORMATION_WITH_POS",      "ANN     ", Cmd_DISPLAY_INFORMATION_WITH_POS, &display_information_check, &display_information_process},
-  {"DISPLAY_PLAYER_OBJECTIVE",          "APl     ", Cmd_DISPLAY_PLAYER_OBJECTIVE, &display_player_objective_check, &display_objective_process},
-  {"DISPLAY_PLAYER_OBJECTIVE_WITH_POS", "APNN    ", Cmd_DISPLAY_PLAYER_OBJECTIVE_WITH_POS, &display_player_objective_check, &display_objective_process},
+  {"DISPLAY_PLAYER_OBJECTIVE",          "APla    ", Cmd_DISPLAY_PLAYER_OBJECTIVE, &display_player_objective_check, &display_objective_process},
+  {"DISPLAY_PLAYER_OBJECTIVE_WITH_POS", "APNNa   ", Cmd_DISPLAY_PLAYER_OBJECTIVE_WITH_POS, &display_player_objective_check, &display_objective_process},
   {"DISPLAY_PLAYER_INFORMATION",        "APl     ", Cmd_DISPLAY_PLAYER_INFORMATION, &display_player_information_check, &display_information_process},
   {"DISPLAY_PLAYER_INFORMATION_WITH_POS", "APNN    ", Cmd_DISPLAY_PLAYER_INFORMATION_WITH_POS, &display_player_information_check, &display_information_process},
-  {"QUICK_OBJECTIVE",                   "NAl     ", Cmd_QUICK_OBJECTIVE, &quick_objective_check, &quick_objective_process},
-  {"QUICK_OBJECTIVE_WITH_POS",          "NANN    ", Cmd_QUICK_OBJECTIVE_WITH_POS, &quick_objective_check, &quick_objective_process},
-  {"QUICK_INFORMATION",                 "NAl     ", Cmd_QUICK_INFORMATION, &quick_information_check, &quick_information_process},
+  {"QUICK_OBJECTIVE",                   "NAla    ", Cmd_QUICK_OBJECTIVE, &quick_objective_check, &quick_objective_process},
+  {"QUICK_OBJECTIVE_WITH_POS",          "NANNa   ", Cmd_QUICK_OBJECTIVE_WITH_POS, &quick_objective_check, &quick_objective_process},
+  {"QUICK_INFORMATION",                 "NAla    ", Cmd_QUICK_INFORMATION, &quick_information_check, &quick_information_process},
   {"QUICK_INFORMATION_WITH_POS",        "NANN    ", Cmd_QUICK_INFORMATION_WITH_POS, &quick_information_check, &quick_information_process},
-  {"QUICK_PLAYER_OBJECTIVE",            "NPAl    ", Cmd_QUICK_PLAYER_OBJECTIVE, &quick_player_objective_check, &quick_objective_process},
-  {"QUICK_PLAYER_OBJECTIVE_WITH_POS",   "NPANN   ", Cmd_QUICK_PLAYER_OBJECTIVE_WITH_POS, &quick_player_objective_check, &quick_objective_process},
+  {"QUICK_PLAYER_OBJECTIVE",            "NPala   ", Cmd_QUICK_PLAYER_OBJECTIVE, &quick_player_objective_check, &quick_objective_process},
+  {"QUICK_PLAYER_OBJECTIVE_WITH_POS",   "NPANNa  ", Cmd_QUICK_PLAYER_OBJECTIVE_WITH_POS, &quick_player_objective_check, &quick_objective_process},
   {"QUICK_PLAYER_INFORMATION",          "NPAl    ", Cmd_QUICK_PLAYER_INFORMATION, &quick_player_information_check, &quick_information_process},
   {"QUICK_PLAYER_INFORMATION_WITH_POS", "NPANN   ", Cmd_QUICK_PLAYER_INFORMATION_WITH_POS, &quick_player_information_check, &quick_information_process},
   {"DISPLAY_MESSAGE",                   "AA      ", Cmd_DISPLAY_MESSAGE, &display_message_check, &display_message_process},
@@ -6730,7 +7000,7 @@ const struct CommandDesc command_desc[] = {
   {"HEART_LOST_QUICK_OBJECTIVE",        "NAl     ", Cmd_HEART_LOST_QUICK_OBJECTIVE, &heart_lost_quick_objective_check, &heart_lost_quick_objective_process},
   {"ADD_TUNNELLER_PARTY_TO_LEVEL",      "PAAANNN ", Cmd_ADD_TUNNELLER_PARTY_TO_LEVEL, NULL, NULL},
   {"ADD_CREATURE_TO_POOL",              "CN      ", Cmd_ADD_CREATURE_TO_POOL, NULL, NULL},
-  {"RESET_ACTION_POINT",                "Na      ", Cmd_RESET_ACTION_POINT, &reset_action_point_check, &reset_action_point_process},
+  {"RESET_ACTION_POINT",                "Na      ", Cmd_RESET_ACTION_POINT, &reset_or_trigger_action_point_check, &reset_action_point_process},
   {"SET_CREATURE_MAX_LEVEL",            "PC!N    ", Cmd_SET_CREATURE_MAX_LEVEL, &set_creature_max_level_check, &set_creature_max_level_process},
   {"SET_MUSIC",                         "A       ", Cmd_SET_MUSIC, &set_music_check, &set_music_process},
   {"TUTORIAL_FLASH_BUTTON",             "AN      ", Cmd_TUTORIAL_FLASH_BUTTON, &tutorial_flash_button_check, &tutorial_flash_button_process},
@@ -6740,7 +7010,7 @@ const struct CommandDesc command_desc[] = {
   {"SET_CREATURE_FEAR_WOUNDED",         "CN      ", Cmd_SET_CREATURE_FEAR_WOUNDED, NULL, NULL},
   {"SET_CREATURE_FEAR_STRONGER",        "CN      ", Cmd_SET_CREATURE_FEAR_STRONGER, NULL, NULL},
   {"SET_CREATURE_FEARSOME_FACTOR",      "CN      ", Cmd_SET_CREATURE_FEARSOME_FACTOR, NULL, NULL},
-  {"SET_CREATURE_PROPERTY",             "CAB     ", Cmd_SET_CREATURE_PROPERTY, NULL, NULL},
+  {"SET_CREATURE_PROPERTY",             "CAB     ", Cmd_SET_CREATURE_PROPERTY, &set_creature_property_check, &set_creature_property_process},
   {"IF_AVAILABLE",                      "PAOAa   ", Cmd_IF_AVAILABLE, &if_available_check, NULL},
   {"IF_CONTROLS",                       "PAOAa   ", Cmd_IF_CONTROLS,  &if_controls_check, NULL},
   {"SET_COMPUTER_GLOBALS",              "PNNNNNNn", Cmd_SET_COMPUTER_GLOBALS, &set_computer_globals_check, &set_computer_globals_process},
@@ -6776,6 +7046,7 @@ const struct CommandDesc command_desc[] = {
   {"LOCATE_HIDDEN_WORLD",               "        ", Cmd_LOCATE_HIDDEN_WORLD, NULL, NULL},
   {"USE_SPECIAL_LOCATE_HIDDEN_WORLD",   "        ", Cmd_LOCATE_HIDDEN_WORLD, NULL, NULL}, // Legacy command
   {"USE_SPECIAL_TRANSFER_CREATURE",     "P       ", Cmd_USE_SPECIAL_TRANSFER_CREATURE, &special_transfer_creature_check, &special_transfer_creature_process},
+  {"USE_SPECIAL_STEAL_HERO",            "PLa     ", Cmd_USE_SPECIAL_STEAL_HERO, &special_steal_hero_check, &special_steal_hero_process},
   {"TRANSFER_CREATURE",                 "PC!An   ", Cmd_TRANSFER_CREATURE, &script_transfer_creature_check, &script_transfer_creature_process},
   {"CHANGE_CREATURES_ANNOYANCE",        "PC!AN   ", Cmd_CHANGE_CREATURES_ANNOYANCE, &change_creatures_annoyance_check, &change_creatures_annoyance_process},
   {"ADD_TO_FLAG",                       "PAN     ", Cmd_ADD_TO_FLAG, NULL, NULL},
@@ -6786,6 +7057,7 @@ const struct CommandDesc command_desc[] = {
   {"SET_NEXT_LEVEL",                    "N       ", Cmd_SET_NEXT_LEVEL, &set_next_level_check, &set_next_level_process},
   {"SHOW_BONUS_LEVEL",                  "N       ", Cmd_SHOW_BONUS_LEVEL, &show_bonus_level_check, &show_bonus_level_process},
   {"HIDE_BONUS_LEVEL",                  "N       ", Cmd_HIDE_BONUS_LEVEL, &show_bonus_level_check, &hide_bonus_level_process},
+  {"SET_LEVEL_ENSIGN",                  "NA      ", Cmd_SET_LEVEL_ENSIGN, &set_level_ensign_check, &set_level_ensign_process},
   {"LEVEL_UP_CREATURE",                 "PC!AN   ", Cmd_LEVEL_UP_CREATURE, NULL, NULL},
   {"LEVEL_UP_PLAYERS_CREATURES",        "PC!n    ", Cmd_LEVEL_UP_PLAYERS_CREATURES, &level_up_players_creatures_check, level_up_players_creatures_process},
   {"CHANGE_CREATURE_OWNER",             "PC!AP   ", Cmd_CHANGE_CREATURE_OWNER, NULL, NULL},
@@ -6816,9 +7088,10 @@ const struct CommandDesc command_desc[] = {
   {"ADD_TO_TIMER",                      "PAN     ", Cmd_ADD_TO_TIMER, &add_to_timer_check, &add_to_timer_process},
   {"ADD_BONUS_TIME",                    "N       ", Cmd_ADD_BONUS_TIME, &add_bonus_time_check, &add_bonus_time_process},
   {"DISPLAY_VARIABLE",                  "PAnn    ", Cmd_DISPLAY_VARIABLE, &display_variable_check, &display_variable_process},
+  {"DISPLAY_VARIABLE_WITH_LABEL",       "PAa    ", Cmd_DISPLAY_VARIABLE_WITH_LABEL, &display_variable_with_label_check, &display_variable_with_label_process},
   {"DISPLAY_COUNTDOWN",                 "PANb    ", Cmd_DISPLAY_COUNTDOWN, &display_countdown_check, &display_timer_process},
   {"HIDE_TIMER",                        "        ", Cmd_HIDE_TIMER, &cmd_no_param_check, &hide_timer_process},
-  {"HIDE_VARIABLE",                     "        ", Cmd_HIDE_VARIABLE, &cmd_no_param_check, &hide_variable_process},
+  {"HIDE_VARIABLE",                     "pa      ", Cmd_HIDE_VARIABLE, &hide_variable_check, &hide_variable_process},
   {"CREATE_EFFECT",                     "AAn     ", Cmd_CREATE_EFFECT, &create_effect_check, &create_effect_process},
   {"CREATE_EFFECT_AT_POS",              "ANNn    ", Cmd_CREATE_EFFECT_AT_POS, &create_effect_at_pos_check, &create_effect_at_pos_process},
   {"SET_DOOR",                          "ANN     ", Cmd_SET_DOOR, &set_door_check, &set_door_process},
@@ -6836,6 +7109,7 @@ const struct CommandDesc command_desc[] = {
   {"NEW_OBJECT_TYPE",                   "A       ", Cmd_NEW_OBJECT_TYPE, &new_object_type_check, &null_process},
   {"NEW_ROOM_TYPE",                     "A       ", Cmd_NEW_ROOM_TYPE, &new_room_type_check, &null_process},
   {"NEW_CREATURE_TYPE",                 "A       ", Cmd_NEW_CREATURE_TYPE, &new_creature_type_check, &null_process},
+  {"COPY_CREATURE_TYPE",                "CA      ", Cmd_COPY_CREATURE_TYPE, &copy_creature_type_check, &null_process },
   {"SET_HAND_GRAPHIC",                  "PA      ", Cmd_SET_HAND_GRAPHIC, &set_power_hand_check, &set_power_hand_process},
   {"ADD_EFFECT_GENERATOR_TO_LEVEL",     "AAN     ", Cmd_ADD_EFFECT_GENERATOR_TO_LEVEL, &add_effectgen_to_level_check, &add_effectgen_to_level_process},
   {"SET_EFFECT_GENERATOR_CONFIGURATION","AAAnn   ", Cmd_SET_EFFECT_GENERATOR_CONFIGURATION, &set_effectgen_configuration_check, &set_effectgen_configuration_process},
@@ -6851,6 +7125,7 @@ const struct CommandDesc command_desc[] = {
   {"LOCK_POSSESSION",                   "PB!     ", Cmd_LOCK_POSSESSION, &lock_possession_check, &lock_possession_process},
   {"SET_DIGGER",                        "PC      ", Cmd_SET_DIGGER , &set_digger_check, &set_digger_process},
   {"RUN_LUA_CODE",                      "A       ", Cmd_RUN_LUA_CODE , &run_lua_code_check, &run_lua_code_process},
+  {"TRIGGER_ACTION_POINT",              "Na      ", Cmd_TRIGGER_ACTION_POINT, &reset_or_trigger_action_point_check, &trigger_action_point_process},
   {NULL,                                "        ", Cmd_NONE, NULL, NULL},
 };
 
@@ -6885,7 +7160,7 @@ const struct CommandDesc dk1_command_desc[] = {
   {"DISPLAY_INFORMATION_WITH_POS", "ANN     ", Cmd_DISPLAY_INFORMATION_WITH_POS, &display_information_check, &display_information_process},
   {"ADD_TUNNELLER_PARTY_TO_LEVEL", "PAAANNN ", Cmd_ADD_TUNNELLER_PARTY_TO_LEVEL, NULL, NULL},
   {"ADD_CREATURE_TO_POOL",         "CN      ", Cmd_ADD_CREATURE_TO_POOL, NULL, NULL},
-  {"RESET_ACTION_POINT",           "N       ", Cmd_RESET_ACTION_POINT, &reset_action_point_check, &reset_action_point_process},
+  {"RESET_ACTION_POINT",           "N       ", Cmd_RESET_ACTION_POINT, &reset_or_trigger_action_point_check, &reset_action_point_process},
   {"SET_CREATURE_MAX_LEVEL",       "PC!N    ", Cmd_SET_CREATURE_MAX_LEVEL, &set_creature_max_level_check, &set_creature_max_level_process},
   {"SET_MUSIC",                    "N       ", Cmd_SET_MUSIC, NULL, NULL},
   {"TUTORIAL_FLASH_BUTTON",        "NN      ", Cmd_TUTORIAL_FLASH_BUTTON, &tutorial_flash_button_check, &tutorial_flash_button_process},

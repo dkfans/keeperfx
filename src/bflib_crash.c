@@ -22,7 +22,9 @@
 #endif
 
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "bflib_crash.h"
+#include "replay.h"
 #include <signal.h>
 #include <stdarg.h>
 #if !defined(_WIN32)
@@ -33,13 +35,17 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <excpt.h>
-#include <imagehlp.h>
 #include <dbghelp.h>
 #include <psapi.h>
 #endif
 #if defined(BF_POSIX_CRASH)
 #include <execinfo.h>
+#if defined(__APPLE__)
+// <ucontext.h> is the deprecated routines header (needs _XOPEN_SOURCE); the type lives here.
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 #include <dlfcn.h>
 #endif
@@ -104,6 +110,18 @@ static const char* sigstr(int s)
   return "unknown signal";
 }
 
+static void log_replay_crashlog(void)
+{
+    const uint8_t state = replay_crashlog_state;
+    if (state == 0)
+        return;
+    const char *playback = (state == 2) ? "true" : "false";
+    if (replay_crashlog_fname[0] == '\0')
+        LbErrorLog("packetfile:{\"turn\":%u, \"playback\":%s}\n", (unsigned)replay_crashlog_turn, playback);
+    else
+        LbErrorLog("packetfile:{\"turn\":%u, \"playback\":%s, \"path\":\"%s\"}\n", (unsigned)replay_crashlog_turn, playback, replay_crashlog_fname);
+}
+
 void exit_handler(void)
 {
     LbErrorLog("Application exit called.\n");
@@ -113,7 +131,8 @@ void ctrl_handler(int sig_id)
 {
     signal(sig_id, SIG_DFL);
     LbErrorLog("Failure signal: %s.\n",sigstr(sig_id));
-    LbScreenReset(true);
+    log_replay_crashlog();
+    RendererResetScreen(true);
     LbErrorLogClose();
     raise(sig_id);
 }
@@ -309,8 +328,45 @@ _backtrace(int depth , LPCONTEXT context)
     }
 }
 
+/** Writes keeperfx_crash_<timestamp>.dmp next to the exe, for post-mortem
+ *  inspection in WinDbg or Visual Studio. Returns FALSE if no dump was written. */
+static BOOL write_minidump(LPEXCEPTION_POINTERS info, char *path, DWORD path_len)
+{
+    DWORD dir_len = GetModuleFileNameA(NULL, path, path_len);
+    if (dir_len == 0 || dir_len >= path_len)
+        dir_len = 0;
+    while (dir_len > 0 && path[dir_len - 1] != '\\' && path[dir_len - 1] != '/')
+        dir_len--;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    snprintf(path + dir_len, path_len - dir_len, "keeperfx_crash_%04u%02u%02u_%02u%02u%02u.dmp",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return FALSE;
+    MINIDUMP_EXCEPTION_INFORMATION exception_info;
+    exception_info.ThreadId = GetCurrentThreadId();
+    exception_info.ExceptionPointers = info;
+    exception_info.ClientPointers = FALSE;
+    const MINIDUMP_TYPE dump_type = (MINIDUMP_TYPE)(MiniDumpScanMemory
+        | MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo);
+    BOOL written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(),
+                                     file, dump_type, &exception_info, NULL, NULL);
+    CloseHandle(file);
+    if (!written)
+        DeleteFileA(path);
+    return written;
+}
+
 static LONG CALLBACK ctrl_handler_w32(LPEXCEPTION_POINTERS info)
 {
+    // Dump before anything touches game state, so a crash inside logging
+    // still leaves something to diagnose.
+    char dump_path[MAX_PATH];
+    BOOL dump_written = write_minidump(info, dump_path, sizeof(dump_path));
+    DWORD dump_error = dump_written ? 0 : GetLastError();
+
     switch (info->ExceptionRecord->ExceptionCode) {
     case EXCEPTION_ACCESS_VIOLATION:
         switch (info->ExceptionRecord->ExceptionInformation[0])
@@ -336,14 +392,23 @@ static LONG CALLBACK ctrl_handler_w32(LPEXCEPTION_POINTERS info)
         LbErrorLog("Failure code %lx received.\n",info->ExceptionRecord->ExceptionCode);
         break;
     }
-    if (!SymInitialize(GetCurrentProcess(), 0, TRUE)) {
-        LbErrorLog("Failed to init symbol context\n");
-    }
-    else {
-            _backtrace(16 , info->ContextRecord);
-            SymCleanup(GetCurrentProcess());
-    }
-    LbScreenReset(true);
+    LbErrorLog("Faulting instruction at %p on thread %lu.\n",
+               info->ExceptionRecord->ExceptionAddress, GetCurrentThreadId());
+    if (dump_written)
+        LbErrorLog("Minidump written: %s\n", dump_path);
+    else
+        LbErrorLog("Minidump not written (error %lu)\n", dump_error);
+    log_replay_crashlog();
+    // dbghelp allows one symbol session per process. Tracy builds already own
+    // it, so a failed SymInitialize means reuse that session, not give up.
+    HANDLE process = GetCurrentProcess();
+    BOOL owns_symbols = SymInitialize(process, 0, TRUE);
+    if (!owns_symbols)
+        SymRefreshModuleList(process);
+    _backtrace(16 , info->ContextRecord);
+    if (owns_symbols)
+        SymCleanup(process);
+    RendererResetScreen(true);
     LbErrorLogClose();
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -423,6 +488,16 @@ static void log_posix_context(void *context)
     LbErrorLog("Context PC=%p SP=%p.\n",
         (void *)uctx->uc_mcontext.pc,
         (void *)uctx->uc_mcontext.sp);
+#elif defined(__APPLE__) && defined(__aarch64__)
+    ucontext_t *uctx = (ucontext_t *)context;
+    LbErrorLog("Context PC=%p SP=%p.\n",
+        (void *)uctx->uc_mcontext->__ss.__pc,
+        (void *)uctx->uc_mcontext->__ss.__sp);
+#elif defined(__APPLE__) && defined(__x86_64__)
+    ucontext_t *uctx = (ucontext_t *)context;
+    LbErrorLog("Context RIP=%p RSP=%p.\n",
+        (void *)uctx->uc_mcontext->__ss.__rip,
+        (void *)uctx->uc_mcontext->__ss.__rsp);
 #else
     (void)context;
 #endif
@@ -526,10 +601,11 @@ static void ctrl_handler_posix(int sig_id, siginfo_t *info, void *context)
         LbErrorLog("Signal code: %d (%s).\n", info->si_code, posix_sigcode_str(sig_id, info->si_code));
     }
     LbErrorLog("Fault address: %p.\n", fault_addr);
+    log_replay_crashlog();
     log_posix_context(context);
     _backtrace_posix(16);
 
-    LbScreenReset(true);
+    RendererResetScreen(true);
     LbErrorLogClose();
 
     signal(sig_id, SIG_DFL);

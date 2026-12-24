@@ -24,7 +24,19 @@
 
 #include "globals.h"
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
+
+/** Window-mode flags: the currency passed across the window-system seam. */
+enum KfxWindowFlags {
+    KFX_WF_FULLSCREEN_EXCLUSIVE = 0x1,  // fullscreen at a specific video mode
+    KFX_WF_FULLSCREEN_DESKTOP   = 0x2,  // borderless fullscreen at native resolution
+    KFX_WF_BORDERLESS           = 0x4,  // borderless window (also FILL ALL)
+    KFX_WF_HIDDEN               = 0x8,  // created hidden
+    KFX_WF_OPENGL               = 0x10, // window must be OpenGL-capable at creation
+    KFX_WF_KEEP_COMPOSITED      = 0x20, // desktop fullscreen must stay composited by the OS compositor
+    KFX_WF_DESKTOP_FULLSCREEN_ONLY = 0x40, // exclusive fullscreen requests use desktop fullscreen, scaled by the renderer
+    KFX_WF_GL_DEBUG             = 0x80, // OpenGL context is created with the debug flag
+};
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,41 +57,6 @@ extern "C" {
 /** Pixel definition - represents value of one point on the graphics screen. */
 typedef unsigned char TbPixel;
 
-/** Standard video modes, registered by LbScreenInitialize().
- * These are standard VESA modes, indexed this way in all Bullfrog games.
- */
-enum ScreenMode {
-    Lb_SCREEN_MODE_INVALID      = 0x00,
-    Lb_SCREEN_MODE_320_200_8    = 0x01,
-    Lb_SCREEN_MODE_320_200_16   = 0x02,
-    Lb_SCREEN_MODE_320_200_24   = 0x03,
-    Lb_SCREEN_MODE_512_384_16   = 0x08,
-    Lb_SCREEN_MODE_512_384_24   = 0x09,
-    Lb_SCREEN_MODE_640_400_8    = 0x0A,
-    Lb_SCREEN_MODE_640_400_16   = 0x0B,
-    Lb_SCREEN_MODE_320_240_8    = 0x04,
-    Lb_SCREEN_MODE_320_240_16   = 0x05,
-    Lb_SCREEN_MODE_320_240_24   = 0x06,
-    Lb_SCREEN_MODE_512_384_8    = 0x07,
-    Lb_SCREEN_MODE_640_400_24   = 0x0C,
-    Lb_SCREEN_MODE_640_480_8    = 0x0D,
-    Lb_SCREEN_MODE_640_480_16   = 0x0E,
-    Lb_SCREEN_MODE_640_480_24   = 0x0F,
-    Lb_SCREEN_MODE_800_600_8    = 0x10,
-    Lb_SCREEN_MODE_800_600_16   = 0x11,
-    Lb_SCREEN_MODE_800_600_24   = 0x12,
-    Lb_SCREEN_MODE_1024_768_8   = 0x13,
-    Lb_SCREEN_MODE_1024_768_16  = 0x14,
-    Lb_SCREEN_MODE_1024_768_24  = 0x15,
-    Lb_SCREEN_MODE_1200_1024_8  = 0x16,
-    Lb_SCREEN_MODE_1200_1024_16 = 0x17,
-    Lb_SCREEN_MODE_1200_1024_24 = 0x18,
-    Lb_SCREEN_MODE_1600_1200_8  = 0x19,
-    Lb_SCREEN_MODE_1600_1200_16 = 0x1A,
-    Lb_SCREEN_MODE_1600_1200_24 = 0x1B,
-};
-
-typedef unsigned short TbScreenMode;
 typedef long TbScreenCoord;
 
 enum TbPaletteFadeFlag {
@@ -99,18 +76,12 @@ enum TbDrawFlags {
     Lb_TEXT_HALIGN_CENTER  = 0x0100,
     Lb_TEXT_HALIGN_JUSTIFY = 0x0200,
     Lb_TEXT_UNDERLINE      = 0x0400,
-    Lb_TEXT_UNDERLNSHADOW  = 0x0800,
-};
-
-enum TbVideoModeFlags {
-    Lb_VF_DEFAULT     = 0x0000, // dummy flag
-    Lb_VF_RGBCOLOR    = 0x0001,
-    Lb_VF_TRUCOLOR    = 0x0002,
-    Lb_VF_PALETTE     = 0x0004,
-    Lb_VF_WINDOWED    = 0x0010,
-    Lb_VF_BORDERLESS  = 0x0020,
-    Lb_VF_DESKTOP     = 0x0040,
-    Lb_VF_FILLALL     = 0x0080,
+    Lb_SPRITE_REMAP        = 0x0800,
+    Lb_TEXT_UNDERLNSHADOW  = 0x1000,
+    Lb_TEXT_REMAP          = 0x2000,
+    // GPU additive (glow/fire) blend for keeper sprites, only used by gl fragmnt shader.
+    Lb_SPRITE_ALPHA_ADDITIVE = 0x4000,
+    Lb_SPRITE_ALPHA_75 = 0x8000,
 };
 
 struct GraphicsWindow {
@@ -121,28 +92,6 @@ struct GraphicsWindow {
     TbPixel *ptr;
 };
 typedef struct GraphicsWindow TbGraphicsWindow;
-
-struct ScreenModeInfo {
-    /** Hardware driver screen width. */
-    TbScreenCoord Width;
-    /** Hardware driver screen height. */
-    TbScreenCoord Height;
-    /** Hardware driver color depth. */
-    unsigned short BitsPerPixel;
-    /** Is the mode currently available for use. */
-    int Available;
-    /** Video mode flags. */
-    unsigned long VideoFlags;
-     /** Window position X. */
-    int window_pos_x;
-     /** Window position Y. */
-    int window_pos_y;
-    /** SDL window flags. */
-    Uint32 sdlFlags;
-    /** Text description of the mode. */
-    char Desc[23];
-};
-typedef struct ScreenModeInfo TbScreenModeInfo;
 
 struct DisplayStruct {
         /** Pointer to physical screen buffer, if locked. */
@@ -201,9 +150,7 @@ struct DisplayStruct {
         int32_t RMouseX;
         /** Mouse position during button release, Y coordinate. */
         int32_t RMouseY;
-        ushort DrawFlags;
         short MouseMoveRatio; // was ushort OldVideoMode; but wasn't needed
-        ushort ScreenMode;
         /** VESA set-up flag, used only with VBE video modes. */
         uchar VesaIsSetUp;
         uchar LeftButton;
@@ -216,8 +163,6 @@ struct DisplayStruct {
         uchar RMiddleButton;
         uchar RRightButton;
         uchar FadeStep;
-        /** Selected drawing colour index. */
-        uchar DrawColour;
         /** Currently active colour palette.
          *  LbPaletteGet() should be used to retrieve a copy of the palette. */
         uchar *Palette;
@@ -237,9 +182,6 @@ struct DisplayStructEx {
 };
 typedef struct DisplayStructEx TbDisplayStructEx;
 
-struct SSurface;
-typedef struct SSurface TSurface;
-
 /******************************************************************************/
 
 
@@ -249,7 +191,6 @@ extern volatile TbBool lbScreenInitialised;
 extern volatile TbBool lbUseSdk;
 extern volatile TbBool lbInteruptMouse;
 extern volatile TbDisplayStructEx lbDisplayEx;
-extern unsigned char lbPalette[PALETTE_SIZE];
 
 #define DEFAULT_UI_SCALE                       128 // is equivilent to size 1 or 100%
 #define DEFAULT_ASPECT_RATIO_FACTOR            160 // is equivilent to 16/10 * 100
@@ -279,48 +220,35 @@ extern unsigned long landview_frame_movement_scale_y;
 
 extern unsigned short MyScreenWidth;
 extern unsigned short MyScreenHeight;
-extern unsigned short pixel_size;
 extern unsigned short pixels_per_block;
 extern unsigned short units_per_pixel;
 
 extern unsigned short display_id;
 
+extern TbBool vsync_enabled;
+
+extern int requested_renderer_type;
+extern char lbDrawAreaTitle[128];
+
 extern TbDisplayStruct lbDisplay;
-extern SDL_Window *lbWindow;
 /******************************************************************************/
 TbResult LbScreenInitialize(void);
 TbResult LbScreenSetDoubleBuffering(TbBool state);
-TbResult LbScreenSetup(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid);
+TbResult LbScreenSetupSurface(TbScreenCoord width, TbScreenCoord height, unsigned char *palette);
 TbResult LbScreenReset(TbBool exiting_application);
 
-TbBool LbScreenIsModeAvailable(TbScreenMode mode, unsigned short display);
-TbScreenMode LbRecogniseVideoModeString(const char *desc);
-TbScreenMode LbRegisterVideoMode(const char *desc, TbScreenCoord width, TbScreenCoord height,
-    unsigned short bpp, unsigned long flags);
-TbScreenMode LbRegisterVideoModeString(const char *desc);
-TbScreenModeInfo *LbScreenGetModeInfo(TbScreenMode mode);
-
-TbScreenMode LbScreenActiveMode(void);
-TbScreenCoord LbScreenWidth(void);
-TbScreenCoord LbScreenHeight(void);
 unsigned short LbGraphicsScreenBPP(void);
-TbScreenCoord LbGraphicsScreenWidth(void);
-TbScreenCoord LbGraphicsScreenHeight(void);
 
-TbResult LbScreenLock(void);
-TbResult LbScreenUnlock(void);
-TbBool LbScreenIsLocked(void);
-
-TbResult LbScreenSwap(void);
-TbResult LbScreenClear(TbPixel colour);
 TbResult LbScreenWaitVbi(void);
 unsigned short LbGetCurrentDisplayIndex();
+uint32_t LbDisplaySdlIdFromIndex(uint16_t index);
+void LbDisplayCentredPos(uint16_t index, int32_t *x, int32_t *y);
 
 long LbPaletteFade(unsigned char *pal, long n, enum TbPaletteFadeFlag flg);
 TbResult LbPaletteStopOpenFade(void);
-TbResult LbPaletteSet(unsigned char *palette);
+TbResult LbPaletteStore(const unsigned char *palette);
 TbResult LbPaletteGet(unsigned char *palette);
+const unsigned char *LbPaletteGetReadonly(void);
 TbPixel LbPaletteFindColour(const unsigned char *pal, unsigned char r, unsigned char g, unsigned char b);
 TbResult LbPaletteDataFillBlack(unsigned char *palette);
 TbResult LbPaletteDataFillWhite(unsigned char *palette);

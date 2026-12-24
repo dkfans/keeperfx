@@ -30,6 +30,7 @@
 #include "bflib_planar.h"
 #include "bflib_math.h"
 #include "bflib_sprfnt.h"
+#include "bflib_text.h"
 #include "bflib_inputctrl.h"
 #include "bflib_datetm.h"
 
@@ -40,6 +41,7 @@
 #include "front_input.h"
 #include "frontmenu_ingame_map.h"
 #include "game_legacy.h"
+#include "player_data.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -191,8 +193,7 @@ TbBool defined_keys_that_have_been_swapped[GAME_KEYS_COUNT] = { false };
 
 static void get_button_snapping_inputs(void)
 {
-    struct PlayerInfo* player = get_my_player();
-    if (player->view_type == PVT_CreatureContrl)
+    if (get_user_view_type(get_my_user()) == PVT_CreatureContrl)
         return;
 
     TbControllerButtons snapbtns = get_game_key_controller_buttons(Gkey_ButtonSnapRight)|get_game_key_controller_buttons(Gkey_ButtonSnapLeft)|get_game_key_controller_buttons(Gkey_ButtonSnapUp)|get_game_key_controller_buttons(Gkey_ButtonSnapDown);
@@ -319,19 +320,17 @@ TbBool poll_inputs(void)
 /**
  * Returns X position of mouse cursor on screen.
  */
-long GetMouseX(void)
+int32_t GetMouseX(void)
 {
-    long result = lbDisplay.MMouseX * (long)pixel_size;
-    return result;
+    return lbDisplay.MMouseX;
 }
 
 /**
  * Returns Y position of mouse cursor on screen.
  */
-long GetMouseY(void)
+int32_t GetMouseY(void)
 {
-    long result = lbDisplay.MMouseY * (long)pixel_size;
-    return result;
+    return lbDisplay.MMouseY;
 }
 
 short is_mouse_pressed_lrbutton(void)
@@ -414,15 +413,15 @@ void update_right_button_released(void)
 void update_left_button_clicked(void)
 {
   left_button_clicked = lbDisplay.LeftButton;
-  left_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  left_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  left_button_clicked_x = lbDisplay.MouseX;
+  left_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_right_button_clicked(void)
 {
   right_button_clicked = lbDisplay.RightButton;
-  right_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  right_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  right_button_clicked_x = lbDisplay.MouseX;
+  right_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_wheel_scrolled(void)
@@ -471,9 +470,13 @@ void update_mouse(void)
  */
 short is_key_pressed(TbKeyCode key, TbKeyMods kmodif)
 {
-  if ((kmodif == KMod_DONTCARE) || (kmodif == key_modifiers))
-    return lbKeyOn[key];
-  return 0;
+    if (((kmodif == KMod_DONTCARE) || (kmodif == key_modifiers)) && lbKeyOn[key] != 0) {
+        return lbKeyOn[key];
+    }
+    if ((kmodif == KMod_DONTCARE) || (kmodif == (lbKeyPressed[key] & (KMod_SHIFT | KMod_CONTROL | KMod_ALT)))) {
+        return lbKeyPressed[key];
+    }
+    return 0;
 }
 
 /**
@@ -493,6 +496,7 @@ void clear_key_pressed(long key)
         }
     }
     lbKeyOn[key] = 0;
+    lbKeyPressed[key] = 0;
     if (key == lbInkey)
     {
         lbInkey = KC_UNASSIGNED;
@@ -741,12 +745,36 @@ TbBool mouse_is_over_panel_map(ScreenCoord x, ScreenCoord y)
 }
 
 /**
+ * Returns if the mouse is over the specified menu and it is active
+ * @return
+ */
+TbBool mouse_is_over_menu(MenuID menu)
+{
+    MenuNumber k = menu_id_to_number(menu);
+    if (k < 0)
+        return false;
+
+    struct GuiMenu* gmnu = get_active_menu(k);
+    if (gmnu->is_turned_on != true)
+        return false;
+    if (GetMouseX() < gmnu->pos_x)
+        return false;
+    if (GetMouseX() > (gmnu->pos_x + gmnu->width))
+        return false;
+    if (GetMouseY() < gmnu->pos_y)
+        return false;
+    if (GetMouseY() > (gmnu->pos_y + gmnu->height))
+        return false;
+    return true;
+}
+
+/**
  * Returns if the mouse is over the bottom part of the side menu, below the tab buttons and above the placefiller.
  * @return
  */
 TbBool mouse_is_over_side_panel_bottom()
 {
-    if (!flag_is_set(game.operation_flags, GOF_ShowGui))
+    if (!local_state.show_gui)
         return false;
     struct GuiMenu* gmnu = get_active_menu(menu_id_to_number(GMnu_MAIN));
     return ((GetMouseX() < status_panel_width) && (GetMouseY() > scale_ui_value(185)) && (GetMouseY() < gmnu->height));
@@ -757,7 +785,7 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
     LbTextSetFont(font);
     clear_key_pressed(lbInkey);
 
-    if (pixel_size * LbTextStringWidth(message) >= max_width)
+    if (LbTextStringWidth(message) >= max_width)
         return false;
 
     char text_input[64];
@@ -766,19 +794,27 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
         return false;
 
     int chpos = strlen(message);
-    for (int ti = 0; ti < text_len && chpos < max_message_length - 1; ++ti) {
-        unsigned char c = (unsigned char)text_input[ti];
-        // Limit it to ASCII characters, to ignore codepage differences and multibyte stuff.
-        if (c >= 0x20 && c < 0x7f) {
-            message[chpos++] = (char)c;
+    int ti = 0;
+    while (ti < text_len)
+    {
+        size_t seq_len = 0;
+        uint32_t codepoint = read_utf_8_codepoint(&text_input[ti], &seq_len);
+        // Accept any printable character; rendering falls back on unifont
+        // for glyphs missing from the sprite fonts.
+        TbBool acceptable = (codepoint >= 0x20 && codepoint != 0x7f);
+        if (acceptable && (chpos + (int)seq_len < max_message_length)) {
+            memcpy(&message[chpos], &text_input[ti], seq_len);
+            chpos += seq_len;
             message[chpos] = '\0';
 
             // Enforce max_width even when multiple characters arrive in one frame.
-            if (pixel_size * LbTextStringWidth(message) >= max_width) {
-                message[--chpos] = '\0';
+            if (LbTextStringWidth(message) >= max_width) {
+                chpos -= seq_len;
+                message[chpos] = '\0';
                 break;
             }
         }
+        ti += seq_len;
     }
     return true;
 }

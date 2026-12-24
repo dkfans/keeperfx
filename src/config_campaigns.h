@@ -59,6 +59,8 @@ enum CampaignTypes {
     CampgnT_Campaign,
     CampgnT_Mappack,
     CampgnT_MultiplayerMappack,
+    
+    CampgnT_COUNT,
 };
 
 /******************************************************************************/
@@ -71,10 +73,18 @@ struct CreditsItem {
   };
 };
 
+struct LevelDescriptionGeo {
+  int32_t pos_x;
+  int32_t pos_y;  
+  int32_t width;
+  int32_t height;
+};
+
 /*
  * Structure for storing campaign configuration.
  */
 struct GameCampaign {
+  short fgroup;
   char name[LINEMSG_SIZE];
   char display_name[LINEMSG_SIZE];
   char fname[DISKPATH_SIZE];
@@ -128,10 +138,15 @@ struct GameCampaign {
   TbBool assignCpuKeepers;
   unsigned char default_language;
   char soundtrack_fname[DISKPATH_SIZE];
+  TbBool show_level_description;
+  struct LevelDescriptionGeo *level_description_geo;
+  // -1 for no progress
+  int16_t progress_percent;
+
 };
 
 struct HighScore {
-  long score;
+  int32_t score;
   char name[HISCORE_NAME_LENGTH];
   LevelNumber lvnum;
 };
@@ -154,13 +169,16 @@ struct LevelInformation {
   unsigned short state;
   unsigned short location;
   int mapsize_x;
-  int mapsize_y;
+  int mapsize_y;  
+  char intro_desc_id[LINEMSG_SIZE];  
+  struct LevelDescriptionGeo *level_description_geo;
 };
 
 struct CampaignsList {
   struct GameCampaign *items;
   unsigned long items_num;
   unsigned long items_count;
+  uint32_t ordered_num;
 };
 
 /******************************************************************************/
@@ -168,6 +186,8 @@ extern struct GameCampaign campaign;
 extern struct CampaignsList campaigns_list;
 extern struct CampaignsList mappacks_list;
 extern struct CampaignsList mp_mappacks_list;
+extern const enum TbFileGroups cmpgn_fgroup[CampgnT_COUNT];
+extern const char* cmpgn_prefix[CampgnT_COUNT];
 extern const struct NamedCommand cmpgn_map_commands[];
 extern const struct NamedCommand cmpgn_map_ensign_flag_options[];
 extern const struct NamedCommand cmpgn_map_cmnds_kind[];
@@ -192,6 +212,8 @@ TbBool load_campaigns_list(struct CampaignsList *clist, short fgroup, const char
 TbBool change_campaign(uint8_t pack, const char *cmpgn_fname);
 TbBool is_campaign_loaded(void);
 TbBool is_campaign_in_list(const char *cmpgn_fname, struct CampaignsList *clist);
+struct GameCampaign *find_campaign_in_list(const char *cmpgn_fname, struct CampaignsList *clist);
+void get_campaign_sanitized_id(const char *cmpgn_fname, char *out, size_t outlen);
 uint8_t prepare_campaign_file_name(const char *cmpgn_fname, char *cmpgn_file, int cmpgn_file_len);
 TbBool is_map_pack(void);
 void set_default_mp_mappack(void);

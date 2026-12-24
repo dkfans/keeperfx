@@ -23,6 +23,7 @@
 #include "bflib_basics.h"
 #include "globals.h"
 #include "bflib_video.h"
+#include "net_main.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,18 +35,21 @@ struct PlayerInfo;
 
 #pragma pack()
 /******************************************************************************/
-extern unsigned char smooth_on;
-/******************************************************************************/
+/** Screen columns on the left the engine window must leave free for the sidebar. */
+int32_t engine_window_reserved_left(void);
 void setup_engine_window(long x1, long y1, long x2, long y2);
 void store_engine_window(TbGraphicsWindow *ewnd,int divider);
 void load_engine_window(TbGraphicsWindow *ewnd);
 
-void set_engine_view(struct PlayerInfo *player, long val);
+void set_user_dungeon_view(NetUserId user, TbBool front_view, TbBool wibble);
+void update_local_view(NetUserId user, TbBool keep_local_camera);
 
 void draw_overlay_compass(long a1, long a2);
 
+void clear_custom_buff_icons(void);
+void set_custom_buff_icon_slot(const char *name, const long *icons, const short *dy, int count);
+
 TbBool keeper_screen_redraw(void);
-void smooth_screen_area(unsigned char *a1, long a2, long a3, long a4, long a5, long a6);
 
 int get_place_terrain_pointer_graphics(SlabKind skind);
 /******************************************************************************/

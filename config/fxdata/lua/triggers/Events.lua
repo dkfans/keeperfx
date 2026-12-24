@@ -114,6 +114,16 @@ function RegisterCreatureRebirthEvent(action, unit)
     return trigger
 end
 
+function RegisterCreatureFellIntoAbyssEvent(action, unit)
+    local trigData = {unit = unit}
+
+    local trigger = CreateTrigger("CreatureFellIntoAbyss",action,trigData)
+    if unit then
+        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.unit == triggerData.unit end)
+    end
+    return trigger
+end
+
 ---Triggers when an object is destroyed
 ---@param action function|string the function to call when the event happens
 ---@param object? Object the object that triggers the event
@@ -174,11 +184,88 @@ end
 ---@param creature? Creature the unit that triggers the event
 ---@return table
 function RegisterLevelUpEvent(action, creature)
-    local trigData = {creature = creature}
+    local trigData = { creature = creature }
 
-    local trigger = CreateTrigger("LevelUp",action,trigData)
+    local trigger = CreateTrigger("LevelUp", action, trigData)
     if creature then
-        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.creature == triggerData.creature end)
+        TriggerAddCondition(trigger,
+            function(eventData, triggerData) return eventData.creature == triggerData.creature end)
+    end
+    return trigger
+end
+
+---Triggers when a thing is slapped
+---@param action function|string the function to call when the event happens
+---@param thing? Thing the thing that got slapped
+---@param player? Player the player doing the slap
+---@return Trigger
+function RegisterSlapEvent(action, thing, player)
+    local trigData = { Thing = thing, Player = player }
+    
+    local trigger = CreateTrigger("Slap",action,trigData)
+    if thing then
+        TriggerAddCondition(trigger, function(eventData, triggerData) return eventData.thing == triggerData.Thing end)
+    end
+    if player then
+        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.player == triggerData.Player end)
+    end
+    return trigger
+end
+
+---Triggers when a thing is about to be picked up, before it is in the hand
+---set eventData.deny = true to leave the thing where it is
+---@param action function|string the function to call when the event happens
+---@param thing? Thing the thing that is being picked up
+---@param player? Player the player picking up
+---@return Trigger
+function RegisterPickUpEvent(action, thing, player)
+    local trigData = { Thing = thing, Player = player }
+    
+    local trigger = CreateTrigger("PickUp",action,trigData)
+    if thing then
+        TriggerAddCondition(trigger, function(eventData, triggerData) return eventData.thing == triggerData.Thing end)
+    end
+    if player then
+        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.player == triggerData.Player end)
+    end
+    return trigger
+end
+
+---Triggers when a thing is about to be dropped from the hand
+---eventData.pos contains the drop position; set eventData.deny = true to keep the thing in the hand
+---forced drops (keeper defeated, Armageddon teleport, computer fallback to its heart) also trigger this, but ignore deny
+---@param action function|string the function to call when the event happens
+---@param thing? Thing the thing that is being dropped
+---@param player? Player the player dropping
+---@return Trigger
+function RegisterCreatureDropEvent(action, thing, player)
+    local trigData = { Thing = thing, Player = player }
+
+    local trigger = CreateTrigger("CreatureDrop",action,trigData)
+    if thing then
+        TriggerAddCondition(trigger, function(eventData, triggerData) return eventData.thing == triggerData.Thing end)
+    end
+    if player then
+        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.player == triggerData.Player end)
+    end
+    return trigger
+end
+
+---Triggers when a creature dropped from the hand touches the ground, after the engine has chosen its state and job
+---setting eventData.unit.state overrides that choice
+---@param action function|string the function to call when the event happens
+---@param unit? Creature the creature that landed
+---@param player? Player the player who dropped it
+---@return Trigger
+function RegisterCreatureLandedEvent(action, unit, player)
+    local trigData = { unit = unit, Player = player }
+
+    local trigger = CreateTrigger("CreatureLanded",action,trigData)
+    if unit then
+        TriggerAddCondition(trigger, function(eventData, triggerData) return eventData.unit == triggerData.unit end)
+    end
+    if player then
+        TriggerAddCondition(trigger, function(eventData,triggerData) return eventData.player == triggerData.Player end)
     end
     return trigger
 end
@@ -284,5 +371,23 @@ function RegisterOnChatMsgEvent(action, player, message)
     if message then
         TriggerAddCondition(trigger, function(eventData, triggerData) return eventData.Message == triggerData.message end)
     end
+    return trigger
+end
+
+--- Called after the player performs a game save
+---@param action function|string the function to call when the event happens
+---@return table
+function RegisterOnSaveGameEvent(action)
+    local trigData = {}
+    local trigger = CreateTrigger("GameSaved", action, trigData)
+    return trigger
+end
+
+--- Called once a game save has fully loaded
+---@param action function|string the function to call when the event happens
+---@return table
+function RegisterOnLoadGameEvent(action)
+    local trigData = {}
+    local trigger = CreateTrigger("GameLoaded", action, trigData)
     return trigger
 end

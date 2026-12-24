@@ -25,7 +25,16 @@
 #include "bflib_basics.h"
 #include "game_legacy.h"
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -55,7 +64,7 @@ int debug_display_frametime = 0;
 void initial_time_point()
 {
   initialized_time_point = TimeNow;
-  game.process_turn_time = 1.0; // Begin initial turn as soon as possible (like original game)
+  local_state.process_turn_time = 1.0; // Begin initial turn as soon as possible (like original game)
 }
 
 int64_t get_time_tick_ns()
@@ -103,7 +112,7 @@ void frametime_set_all_measurements_to_be_displayed()
     if (debug_display_frametime == 2)
     {
         // Once per half-second set the display text to highest frametime of the past half-second
-        frametime_measurements.max_timer += game.delta_time;
+        frametime_measurements.max_timer += local_state.delta_time;
         if (frametime_measurements.max_timer > (turns_per_second/2)) {
             frametime_measurements.max_timer = 0;
             once_per_half_second = true;
@@ -224,6 +233,61 @@ TbTimeSec LbTimeSec(void)
   time_t dtime;
   time(&dtime);
   return dtime;
+}
+
+/** Gets local timezone in seconds east
+ * of UTC, and current daylight savings. Returns false on failure. */
+TbBool get_local_timezone(int32_t *utc_offset, int *isdst)
+{
+#if defined(_WIN32)
+    TIME_ZONE_INFORMATION tzi;
+    const DWORD id = GetTimeZoneInformation(&tzi);
+    if (id == TIME_ZONE_ID_INVALID)
+        return false;
+    const TbBool dst = (id == TIME_ZONE_ID_DAYLIGHT);
+    if (utc_offset != NULL)
+        *utc_offset = -(int32_t)(tzi.Bias + (dst ? tzi.DaylightBias : (id == TIME_ZONE_ID_STANDARD ? tzi.StandardBias : 0))) * 60;
+    if (isdst != NULL)
+        *isdst = dst ? 1 : 0;
+    return true;
+#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+    // POSIX
+    const time_t now = time(NULL);
+    struct tm local;
+    if ((now == (time_t)-1) || (localtime_r(&now, &local) == NULL))
+        return false;
+    if (utc_offset != NULL)
+        *utc_offset = (int32_t)local.tm_gmtoff;
+    if (isdst != NULL)
+        *isdst = (local.tm_isdst > 0) ? 1 : 0;
+    return true;
+#else
+    (void)utc_offset;
+    (void)isdst;
+    return false;
+#endif
+}
+
+/** Splits a posix time into calendar fields as seen utc_offset seconds east of UTC. */
+TbBool decode_posix_time(int64_t posix_time, int32_t utc_offset, struct TbDate *date, struct TbTime *time)
+{
+    const time_t shifted = (time_t)(posix_time + utc_offset);
+    const struct tm *t = gmtime(&shifted);
+    if (t == NULL)
+        return false;
+    if (date != NULL) {
+        date->Day = t->tm_mday;
+        date->Month = t->tm_mon + 1;
+        date->Year = 1900 + t->tm_year;
+        date->DayOfWeek = t->tm_wday;
+    }
+    if (time != NULL) {
+        time->Hour = t->tm_hour;
+        time->Minute = t->tm_min;
+        time->Second = t->tm_sec;
+        time->HSecond = 0;
+    }
+    return true;
 }
 
 extern "C" uint64_t LbSystemClockMilliseconds(void)
@@ -377,29 +441,35 @@ TbResult LbTimerInit(void)
   return Lb_SUCCESS;
 }
 
-int get_current_stutter_percentage()
+int get_current_stutter_milliseconds()
 {
-    static TbClockMSec last_frame_timestamp = 0;
+    static TbClockMSec last_turn_timestamp = 0;
     static int stutter_detection_history[50] = {0};
+    static TbClockMSec stutter_detection_history_timestamp[50] = {0};
     static int history_index = 0;
     TbClockMSec current_timestamp = LbTimerClock();
-    TbClockMSec frame_time_ms = 0;
-    int stutter_detection_pct = 0;
-    if (last_frame_timestamp != 0) {
-        frame_time_ms = current_timestamp - last_frame_timestamp;
-        int expected_frame_time = 1000 / turns_per_second;
-        if (frame_time_ms > expected_frame_time) {
-            stutter_detection_pct = ((frame_time_ms - expected_frame_time) * 100) / expected_frame_time;
+    int stutter_detection_ms = 0;
+    TbClockMSec expected_turn_time = 1000 / turns_per_second;
+    if (last_turn_timestamp != 0) {
+        TbClockMSec turn_time_ms = current_timestamp - last_turn_timestamp;
+        if (turn_time_ms > expected_turn_time) {
+            stutter_detection_ms = turn_time_ms - expected_turn_time;
+            stutter_detection_history[history_index] = stutter_detection_ms;
+            stutter_detection_history_timestamp[history_index] = current_timestamp;
+            history_index = (history_index + 1) % 50;
         }
     }
-    last_frame_timestamp = current_timestamp;
-    stutter_detection_current = stutter_detection_pct;
-    stutter_detection_history[history_index] = stutter_detection_pct;
-    history_index = (history_index + 1) % 50;
+    last_turn_timestamp = current_timestamp;
+    stutter_detection_current = stutter_detection_ms;
     int sum = 0;
     int max = 0;
     int i;
     for (i = 0; i < 50; i++) {
+        if (stutter_detection_history_timestamp[i] == 0 || current_timestamp - stutter_detection_history_timestamp[i] >= expected_turn_time * 50) {
+            stutter_detection_history[i] = 0;
+            stutter_detection_history_timestamp[i] = 0;
+            continue;
+        }
         sum += stutter_detection_history[i];
         if (stutter_detection_history[i] > max) {
             max = stutter_detection_history[i];
@@ -407,7 +477,7 @@ int get_current_stutter_percentage()
     }
     stutter_detection_average = sum / 50;
     stutter_detection_max = max;
-    return stutter_detection_pct;
+    return stutter_detection_ms;
 }
 
 /******************************************************************************/

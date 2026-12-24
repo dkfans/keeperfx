@@ -17,6 +17,8 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
+#include "kfx/display/Display.h"
 #include "gui_draw.h"
 
 #include "globals.h"
@@ -27,6 +29,7 @@
 #include "bflib_vidraw.h"
 #include "bflib_sprfnt.h"
 #include "bflib_guibtns.h"
+#include "bflib_datetm.h"
 #include "config_strings.h"
 
 #include "player_data.h"
@@ -67,16 +70,16 @@ void draw_bar64k(long pos_x, long pos_y, int units_per_px, long width)
     while (x < body_end)
     {
         spr = get_button_sprite(GBS_frontend_button_std_c);
-        LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+        LbSpriteDrawResized(x, pos_y, units_per_px, spr);
         x += spr->SWidth * units_per_px / 16;
     }
     x = body_end;
     spr = get_button_sprite(GBS_frontend_button_std_c);
-    LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(x, pos_y, units_per_px, spr);
     x += (spr->SWidth * units_per_px + 8) / 16;
     // Button ending sprite
     spr = get_button_sprite(GBS_frontend_button_std_r);
-    LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(x, pos_y, units_per_px, spr);
 }
 
 void draw_lit_bar64k(long pos_x, long pos_y, int units_per_px, long width)
@@ -110,14 +113,19 @@ void draw_lit_bar64k(long pos_x, long pos_y, int units_per_px, long width)
 
 void draw_slab64k_background(long pos_x, long pos_y, long width, long height)
 {
+    RendererDrawSlabBackground(pos_x, pos_y, width, height);
+}
+
+void draw_slab64k_background_immediate(long pos_x, long pos_y, long width, long height)
+{
     long i;
-    long scr_x = pos_x / pixel_size;
-    long scr_y = pos_y / pixel_size;
-    long scr_h = height / pixel_size;
-    long scr_w = width / pixel_size;
+    long scr_x = pos_x;
+    long scr_y = pos_y;
+    long scr_h = height;
+    long scr_w = width;
     if (scr_x < 0)
     {
-        i = scr_x + width / pixel_size;
+        i = scr_x + width;
         scr_x = 0;
         scr_w = i;
     }
@@ -127,13 +135,13 @@ void draw_slab64k_background(long pos_x, long pos_y, long width, long height)
         scr_y = 0;
         scr_h = i;
     }
-    i = lbDisplay.PhysicalScreenWidth * pixel_size;
+    i = RendererPhysicalWidth();
     if (scr_x + scr_w > i)
         scr_w = i - scr_x;
     i = MyScreenHeight;
     if (scr_y + scr_h > i)
         scr_h = i - scr_y;
-    TbPixel* out = &lbDisplay.WScreen[scr_x + lbDisplay.GraphicsScreenWidth * scr_y];
+    TbPixel* out = &lbDisplay.WScreen[scr_x + RendererScreenWidth() * scr_y];
     for (i=0; scr_h > i; i++)
     {
         TbPixel* inp = &gui_slab[GUI_SLAB_DIMENSION * (i % GUI_SLAB_DIMENSION)];
@@ -152,7 +160,7 @@ void draw_slab64k_background(long pos_x, long pos_y, long width, long height)
         {
             memcpy(out, inp, scr_w);
         }
-        out += lbDisplay.GraphicsScreenWidth;
+        out += RendererScreenWidth();
     }
 }
 
@@ -221,12 +229,12 @@ void draw_ornate_slab64k(long pos_x, long pos_y, int units_per_px, long width, l
     LbSpriteDrawResized(pos_x - scale_ui_value(32), pos_y - scale_ui_value(14), bs_units_per_spr, spr);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_bl);
     LbSpriteDrawResized(pos_x - scale_ui_value(34), pos_y + height - scale_ui_value(78), bs_units_per_spr, spr);
-    lbDisplay.DrawFlags |= Lb_SPRITE_FLIP_HORIZ;
+    RendererAddDrawFlags(Lb_SPRITE_FLIP_HORIZ);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_tl);
     LbSpriteDrawResized(pos_x + width - scale_ui_value(96), pos_y - scale_ui_value(14), bs_units_per_spr, spr);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_bl);
     LbSpriteDrawResized(pos_x + width - scale_ui_value(92), pos_y + height - scale_ui_value(78), bs_units_per_spr, spr);
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_FLIP_HORIZ;
+    RendererClearDrawFlags(Lb_SPRITE_FLIP_HORIZ);
 }
 
 void draw_ornate_slab_outline64k(long pos_x, long pos_y, int units_per_px, long width, long height)
@@ -262,63 +270,83 @@ void draw_ornate_slab_outline64k(long pos_x, long pos_y, int units_per_px, long 
     LbSpriteDrawResized(x - scale_ui_value_lofi(32), y - scale_ui_value_lofi(14),          bs_units_per_spr, spr);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_bl);
     LbSpriteDrawResized(x - scale_ui_value_lofi(34), y + height - scale_ui_value_lofi(78), bs_units_per_spr, spr);
-    lbDisplay.DrawFlags |= Lb_SPRITE_FLIP_HORIZ;
+    RendererAddDrawFlags(Lb_SPRITE_FLIP_HORIZ);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_tl);
     LbSpriteDrawResized(x + width - scale_ui_value_lofi(96), y - scale_ui_value_lofi(14),          bs_units_per_spr, spr);
     spr = get_button_sprite(GBS_parchment_map_frame_deco_a_bl);
     LbSpriteDrawResized(x + width - scale_ui_value_lofi(92), y + height - scale_ui_value_lofi(78), bs_units_per_spr, spr);
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_FLIP_HORIZ;
+    RendererClearDrawFlags(Lb_SPRITE_FLIP_HORIZ);
 }
 
-void draw_round_slab64k(long pos_x, long pos_y, int units_per_px, long width, long height, long style_type)
+static void draw_round_slab_sprite(long pos_x, long pos_y, int units_per_px, const struct TbSprite *spr, const unsigned char *cmap)
 {
-    unsigned short drwflags_mem = lbDisplay.DrawFlags;
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_OUTLINE;
+    if (cmap != NULL)
+        LbSpriteDrawResizedRemap(pos_x, pos_y, units_per_px, spr, cmap);
+    else
+        LbSpriteDrawResized(pos_x, pos_y, units_per_px, spr);
+}
+
+void draw_round_slab64k_remap(int32_t pos_x, int32_t pos_y, int units_per_px, int32_t width, int32_t height, int32_t style_type, const unsigned char *cmap, TbPixel fill_colour)
+{
+    unsigned short drwflags_mem = RendererGetDrawFlags();
+    int32_t fill_inset = scale_ui_value_lofi(4);
+    /* Keep the fill out of the rounded outer edge, but cover the transparent
+       interior of the larger corner and button sprites. */
+    int32_t corner_width = scale_ui_value_lofi(12);
+    int32_t corner_height = scale_ui_value_lofi(12);
+    RendererClearDrawFlags(Lb_SPRITE_OUTLINE);  
+    TbDrawFlagsMask fill_flags = Lb_SPRITE_TRANSPAR8;
     if (style_type == ROUNDSLAB64K_LIGHT) {
-        lbDisplay.DrawFlags |= Lb_SPRITE_TRANSPAR4;
-        LbDrawBox(pos_x + scale_ui_value_lofi(4), pos_y + scale_ui_value_lofi(4), width - scale_ui_value_lofi(8), height - scale_ui_value_lofi(8), 1);
-        lbDisplay.DrawFlags &= ~Lb_SPRITE_TRANSPAR4;
-    } else {
-        lbDisplay.DrawFlags |= Lb_SPRITE_TRANSPAR8;
-        LbDrawBox(pos_x + scale_ui_value_lofi(4), pos_y + scale_ui_value_lofi(4), width - scale_ui_value_lofi(8), height - scale_ui_value_lofi(8), 1);
-        lbDisplay.DrawFlags &= ~Lb_SPRITE_TRANSPAR8;
+        fill_flags = Lb_SPRITE_TRANSPAR4;
+    } else if (style_type == ROUNDSLAB64K_DARKER) {
+        fill_flags = Lb_SPRITE_ALPHA_75;
     }
+    RendererAddDrawFlags(fill_flags);
+    LbDrawBox(pos_x + fill_inset, pos_y + fill_inset, width - 2 * fill_inset, height - 2 * fill_inset, fill_colour);
+    LbDrawBox(pos_x + width - fill_inset, pos_y + corner_height, fill_inset, height - 2 * corner_height, fill_colour);
+    LbDrawBox(pos_x + corner_width, pos_y + height - fill_inset, width - 2 * corner_width, fill_inset, fill_colour);
+    RendererClearDrawFlags(fill_flags);
     int x;
     int y;
     const struct TbSprite* spr = get_panel_sprite(GPS_message_frame_thin_hex_ct);
     int ps_units_per_spr = scale_ui_value_lofi(416)/spr->SWidth;
-    long i;
+    int32_t i;
     for (i = 0; i < width - scale_ui_value_lofi(68); i += scale_ui_value_lofi(26))
     {
         x = pos_x + i + scale_ui_value_lofi(34);
         y = pos_y;
         spr = get_panel_sprite(GPS_message_frame_thin_hex_ct);
-        LbSpriteDrawResized(x, y, ps_units_per_spr, spr);
+        draw_round_slab_sprite(x, y, ps_units_per_spr, spr, cmap);
         y += height - scale_ui_value_lofi(4);
         spr = get_panel_sprite(GPS_message_frame_thin_hex_cb);
-        LbSpriteDrawResized(x, y, ps_units_per_spr, spr);
+        draw_round_slab_sprite(x, y, ps_units_per_spr, spr, cmap);
     }
     for (i = 0; i < height - scale_ui_value_lofi(56); i += scale_ui_value_lofi(20))
     {
         x = pos_x;
         y = pos_y + i + scale_ui_value_lofi(28);
         spr = get_panel_sprite(GPS_message_frame_thin_hex_cr);
-        LbSpriteDrawResized(x, y, ps_units_per_spr, spr);
+        draw_round_slab_sprite(x, y, ps_units_per_spr, spr, cmap);
         x += width - scale_ui_value_lofi(4);
         spr = get_panel_sprite(GPS_message_frame_thin_hex_cl);
-        LbSpriteDrawResized(x, y, ps_units_per_spr, spr);
+        draw_round_slab_sprite(x, y, ps_units_per_spr, spr, cmap);
     }
     x = pos_x + width - scale_ui_value_lofi(34);
     y = pos_y + height - scale_ui_value_lofi(28);
     spr = get_panel_sprite(GPS_message_frame_thin_hex_tl);
-    LbSpriteDrawResized(pos_x, pos_y, ps_units_per_spr, spr);
+    draw_round_slab_sprite(pos_x, pos_y, ps_units_per_spr, spr, cmap);
     spr = get_panel_sprite(GPS_message_frame_thin_hex_tr);
-    LbSpriteDrawResized(x,     pos_y, ps_units_per_spr, spr);
+    draw_round_slab_sprite(x, pos_y, ps_units_per_spr, spr, cmap);
     spr = get_panel_sprite(GPS_message_frame_thin_hex_bl);
-    LbSpriteDrawResized(pos_x, y,     ps_units_per_spr, spr);
+    draw_round_slab_sprite(pos_x, y, ps_units_per_spr, spr, cmap);
     spr = get_panel_sprite(GPS_message_frame_thin_hex_br);
-    LbSpriteDrawResized(x,     y,     ps_units_per_spr, spr);
-    lbDisplay.DrawFlags = drwflags_mem;
+    draw_round_slab_sprite(x, y, ps_units_per_spr, spr, cmap);
+    RendererSetDrawFlags(drwflags_mem);
+}
+
+void draw_round_slab64k(long pos_x, long pos_y, int units_per_px, long width, long height, long style_type)
+{
+    draw_round_slab64k_remap(pos_x, pos_y, units_per_px, width, height, style_type, NULL, 1);
 }
 
 /**
@@ -437,18 +465,17 @@ int simple_frontend_sprite_width_units_per_px(const struct GuiButton *gbtn, long
  */
 void draw_button_string(struct GuiButton *gbtn, int base_width, const char *text)
 {
-    static unsigned char cursor_type = 0;
-    unsigned long flgmem = lbDisplay.DrawFlags;
+    unsigned long flgmem = RendererGetDrawFlags();
     long cursor_pos = -1;
     static char dtext[TEXT_BUFFER_LENGTH];
     snprintf(dtext, TEXT_BUFFER_LENGTH, "%s", text);
     if ((gbtn->gbtype == LbBtnT_EditBox) && (gbtn == input_button))
     {
-        cursor_type++;
-        if ((cursor_type & 0x02) == 0)
+        // Time-based blink; original DK toggled every 2 frames at 20 fps, so 100ms on/off
+        if ((LbTimerClock() / 100 & 1) == 0)
           cursor_pos = input_field_pos;
         LbLocTextStringConcat(dtext, " ", TEXT_BUFFER_LENGTH);
-        lbDisplay.DrawColour = LbTextGetFontFaceColor();
+        RendererSetDrawColour(LbTextGetFontFaceColor());
         lbDisplayEx.ShadowColour = LbTextGetFontBackColor();
     }
     TbBool low_res = ( (MyScreenHeight < 400) && (dbc_initialized && dbc_enabled) );
@@ -486,7 +513,7 @@ void draw_button_string(struct GuiButton *gbtn, int base_width, const char *text
     }
     LbTextSetJustifyWindow(x, gbtn->scr_pos_y, width);
     LbTextSetClipWindow(x, gbtn->scr_pos_y, width, gbtn->height);
-    lbDisplay.DrawFlags = Lb_TEXT_HALIGN_CENTER;// | Lb_TEXT_UNDERLNSHADOW;
+    RendererSetDrawFlags(Lb_TEXT_HALIGN_CENTER | Lb_TEXT_UNDERLNSHADOW);
     if (cursor_pos >= 0) {
         // Mind the order, 'cause inserting makes positions shift
         LbLocTextStringInsert(dtext, "\x0B", cursor_pos+1, TEXT_BUFFER_LENGTH);
@@ -532,10 +559,10 @@ void draw_button_string(struct GuiButton *gbtn, int base_width, const char *text
         }
     }
     LbTextDrawResized(w, h, tx_units_per_px, dtext);
-    LbTextSetJustifyWindow(0, 0, LbGraphicsScreenWidth());
-    LbTextSetClipWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
-    lbDisplay.DrawFlags = flgmem;
+    LbTextSetJustifyWindow(0, 0, RendererScreenWidth());
+    LbTextSetClipWindow(0, 0, MyScreenWidth, MyScreenHeight);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+    RendererSetDrawFlags(flgmem);
 }
 
 void draw_message_box_at(long startx, long starty, long box_width, long box_height, long spritesx, long spritesy)
@@ -636,11 +663,11 @@ TbBool draw_text_box(const char *text)
     }
     long box_width = (108 * spritesx + 18) * units_per_pixel / 16;
     long box_height = 92 * units_per_pixel / 16;
-    long startx = (lbDisplay.PhysicalScreenWidth - box_width) / 2;
+    long startx = (RendererPhysicalWidth() - box_width) / 2;
     long starty = (lbDisplay.PhysicalScreenHeight - box_height) / 2;
     draw_message_box_at(startx, starty, box_width, box_height, spritesx, spritesy);
     // Draw the text inside box
-    lbDisplay.DrawFlags = Lb_TEXT_HALIGN_CENTER;
+    RendererSetDrawFlags(Lb_TEXT_HALIGN_CENTER);
     int tx_units_per_px = ((box_height / 4) * 13 / 11) * 16 / LbTextLineHeight();
     LbTextSetWindow(startx, starty, box_width, box_height);
     n = LbTextLineHeight() * tx_units_per_px / 16;
@@ -679,11 +706,11 @@ TbBool draw_text_box_top(const char* text, ushort drawflags)
         }
     long box_width = (108 * spritesx + 18) * units_per_pixel / 16;
     long box_height = 92 * units_per_pixel / 16;
-    long startx = (lbDisplay.PhysicalScreenWidth - box_width) / 2;
+    long startx = (RendererPhysicalWidth() - box_width) / 2;
     long starty = (lbDisplay.PhysicalScreenHeight - box_height) / 2;
     draw_message_box_at(startx, starty, box_width, box_height, spritesx, spritesy);
     // Draw the text inside box
-    lbDisplay.DrawFlags = drawflags;
+    RendererSetDrawFlags(drawflags);
     int tx_units_per_px = ((box_height / 4) * 13 / 11) * 16 / LbTextLineHeight();
     LbTextSetWindow(startx, starty, box_width, box_height);
     n = LbTextLineHeight() * tx_units_per_px / 16;
@@ -708,7 +735,7 @@ void draw_scroll_box(struct GuiButton *gbtn, int units_per_px, int num_rows)
     const struct TbSprite *spr;
     int pos_x;
     int i;
-    lbDisplay.DrawFlags = 0;
+    RendererSetDrawFlags(0);
     int pos_y = gbtn->scr_pos_y;
     { // First row
         pos_x = gbtn->scr_pos_x;
@@ -768,22 +795,22 @@ void draw_gui_panel_sprite_rmleft_player(long x, long y, int units_per_px, long 
     LbSpriteDrawResizedRemap(x, y, units_per_px, spr, &pixmap.fade_tables[remap*256]);
 }
 
-void draw_gui_panel_sprite_centered(long x, long y, int units_per_px, long spridx)
+void draw_gui_panel_sprite_centered(long x, long y, int units_per_px, long spridx, TbDrawFlagsMask draw_flags)
 {
     spridx = get_player_colored_icon_idx(spridx,my_player_number);
     const struct TbSprite* spr = get_panel_sprite(spridx);
     x -= ((spr->SWidth*units_per_px/16) >> 1);
     y -= ((spr->SHeight*units_per_px/16) >> 1);
-    LbSpriteDrawResized(x, y, units_per_px, spr);
+    UIRenderer_SubmitPanelSpriteRaw(x, y, units_per_px, spr, draw_flags);
 }
 
-void draw_gui_panel_sprite_occentered(long x, long y, int units_per_px, long spridx, TbPixel color)
+void draw_gui_panel_sprite_occentered(long x, long y, int units_per_px, long spridx, TbPixel color, TbDrawFlagsMask draw_flags)
 {
     spridx = get_player_colored_icon_idx(spridx,my_player_number);
     const struct TbSprite* spr = get_panel_sprite(spridx);
     x -= ((spr->SWidth*units_per_px/16) >> 1);
     y -= ((spr->SHeight*units_per_px/16) >> 1);
-    LbSpriteDrawResizedOneColour(x, y, units_per_px, spr, color);
+    UIRenderer_SubmitPanelSpriteRawColored(x, y, units_per_px, spr, color, draw_flags);
 }
 
 void draw_button_sprite_left(long x, long y, int units_per_px, long spridx)
@@ -806,10 +833,10 @@ void draw_frontend_sprite_left(long x, long y, int units_per_px, long spridx)
 
 void draw_string64k(long x, long y, int units_per_px, const char * text)
 {
-    unsigned short drwflags_mem = lbDisplay.DrawFlags;
-    lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+    unsigned short drwflags_mem = RendererGetDrawFlags();
+    RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
     LbTextDrawResized(x, y, units_per_px, text);
-    lbDisplay.DrawFlags = drwflags_mem;
+    RendererSetDrawFlags(drwflags_mem);
 }
 
 TbBool frontmenu_copy_background_at(const struct TbRect *bkgnd_area, int units_per_px)
@@ -821,9 +848,14 @@ TbBool frontmenu_copy_background_at(const struct TbRect *bkgnd_area, int units_p
     if (LbGraphicsScreenBPP() != 8)
         return false;
     // Do the drawing
-    copy_raw8_image_buffer(lbDisplay.WScreen,LbGraphicsScreenWidth(),LbGraphicsScreenHeight(),
-        img_width*units_per_px/16,img_height*units_per_px/16,bkgnd_area->left,bkgnd_area->top,srcbuf,img_width,img_height);
-    // Burning candle flames
+    struct RendererPresentImageDesc d = {0};
+    d.format  = PRESENT_FORMAT_INDEXED8;
+    d.palette = PRESENT_PALETTE_GAME;
+    d.kind    = PRESENT_KIND_OPAQUE;
+    d.dst_w = img_width*units_per_px/16; d.dst_h = img_height*units_per_px/16;
+    d.dst_x = bkgnd_area->left;          d.dst_y = bkgnd_area->top;
+    d.src   = srcbuf; d.src_w = img_width; d.src_h = img_height;
+    RendererPresentImage(&d);
     return true;
 }
 
@@ -856,11 +888,11 @@ long get_frontmenu_background_area_rect(int rect_x, int rect_y, int rect_w, int 
 void draw_frontmenu_background(int rect_x,int rect_y,int rect_w,int rect_h)
 {
     // Validate parameters with video mode
-    TbScreenModeInfo *mdinfo = LbScreenGetModeInfo(LbScreenActiveMode());
+    const struct DisplayInfo *d = Display_Current();
     if (rect_w == POS_AUTO)
-      rect_w = mdinfo->Width-rect_x;
+      rect_w = d->width - rect_x;
     if (rect_h == POS_AUTO)
-      rect_h = mdinfo->Height-rect_y;
+      rect_h = d->height - rect_y;
     if (rect_w<0) rect_w=0;
     if (rect_h<0) rect_h=0;
     // Get background area rectangle

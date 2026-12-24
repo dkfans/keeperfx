@@ -180,7 +180,7 @@ static struct CommandDesc const *find_command_desc(const struct CommandToken *to
     int token_len = token->end - token->start;
     for (int i = 0; cmdlist_desc[i].textptr != NULL; i++)
     {
-        if ((cmdlist_desc[i].textptr[token_len] == 0) && (strncmp(cmdlist_desc[i].textptr, token->start, token_len) == 0))
+        if (((int)strlen(cmdlist_desc[i].textptr) == token_len) && (strncmp(cmdlist_desc[i].textptr, token->start, token_len) == 0))
         {
             cmnd_desc = &cmdlist_desc[i];
             break;
@@ -202,6 +202,7 @@ TbBool script_is_preloaded_command(long cmnd_index)
         case Cmd_NEW_OBJECT_TYPE:
         case Cmd_NEW_ROOM_TYPE:
         case Cmd_NEW_CREATURE_TYPE:
+        case Cmd_COPY_CREATURE_TYPE:
             return true;
         default:
             return false;
@@ -420,9 +421,9 @@ static int count_required_parameters(const char *args)
     return required;
 }
 
-static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level, long file_version);
+static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level);
 
-static TbBool process_subfunc(char **line, struct ScriptLine *scline, const struct CommandDesc *cmd_desc, const struct CommandDesc *funcmd_desc, int *para_level, int src, int dst, long file_version)
+static TbBool process_subfunc(char **line, struct ScriptLine *scline, const struct CommandDesc *cmd_desc, const struct CommandDesc *funcmd_desc, int *para_level, int src, int dst)
 {
     struct CommandToken token;
     struct ScriptLine* funscline = (struct ScriptLine*)calloc(1, sizeof(struct ScriptLine));
@@ -432,6 +433,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
     }
     memset(funscline, 0, sizeof(struct ScriptLine));
     memcpy(funscline->tcmnd, scline->tp[dst], MAX_TEXT_LENGTH);
+    funscline->file_version = scline->file_version;
     char *nxt = get_next_token(*line, &token);
     if (token.type != TkOpen)
     {
@@ -440,7 +442,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
         return false;
     }
     *line = nxt;
-    int args_count = script_recognize_params(line, funcmd_desc, funscline, para_level, *para_level, file_version);
+    int args_count = script_recognize_params(line, funcmd_desc, funscline, para_level, *para_level);
     if (args_count < 0)
     {
         free(funscline);
@@ -466,7 +468,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
             int fi;
             struct MinMax ranges[COMMANDDESC_ARGS_COUNT];
             TbBool is_if_statement = ((scline->command == Cmd_IF) || (scline->command == Cmd_IF_AVAILABLE) || (scline->command == Cmd_IF_CONTROLS));
-            if (level_file_version > 0)
+            if (scline->file_version > 0)
             {
                 char chr = cmd_desc->args[src];
                 int ri;
@@ -544,12 +546,12 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
                 SCRPTERRLOG("Arguments of function \"%s\" within command \"%s\" define no values to select from", funcmd_desc->textptr, scline->tcmnd);
                 break;
             }
-            if ((funcmd_desc->index != Cmd_RANDOM) && (level_file_version == 0)) {
+            if ((funcmd_desc->index != Cmd_RANDOM) && (scline->file_version == 0)) {
                 SCRPTERRLOG("The function \"%s\" used within command \"%s\" is not supported in old level format", funcmd_desc->textptr, scline->tcmnd);
                 break;
             }
             // The new RANDOM command stores values to allow selecting different one every turn during gameplay
-            if ((funcmd_desc->index == Cmd_RANDOM) && (level_file_version > 0))
+            if ((funcmd_desc->index == Cmd_RANDOM) && (scline->file_version > 0))
             {
                 //TODO RANDOM make implementation - store ranges as variable to be used for selecting random value during gameplay
                 SCRPTERRLOG("The function \"%s\" used within command \"%s\" is not supported yet", funcmd_desc->textptr, scline->tcmnd);
@@ -601,9 +603,9 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
                 strcpy(scline->tp[dst], "0");
                 break;
             }
-            SCRPTLOG("Function \"%s\" returned value \"%ld\"", funcmd_desc->textptr,
+            SCRPTLOG("Function \"%s\" returned value \"%" PRId32 "\"", funcmd_desc->textptr,
                      intralvl.campaign_flags[player_id][flag_id]);
-            snprintf(scline->tp[dst], MAX_TEXT_LENGTH, "%ld", intralvl.campaign_flags[player_id][flag_id]);
+            snprintf(scline->tp[dst], MAX_TEXT_LENGTH, "%" PRId32, intralvl.campaign_flags[player_id][flag_id]);
             break;
         }
         default:
@@ -614,7 +616,7 @@ static TbBool process_subfunc(char **line, struct ScriptLine *scline, const stru
     return true;
 }
 
-static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level, long file_version)
+static int script_recognize_params(char **line, const struct CommandDesc *cmd_desc, struct ScriptLine *scline, int *para_level, int expect_level)
 {
     int dst, src;
     TbBool reparse = false;
@@ -669,7 +671,7 @@ static int script_recognize_params(char **line, const struct CommandDesc *cmd_de
 
             if (funcmd_desc != NULL)
             {
-                int r = process_subfunc(line, scline, cmd_desc, funcmd_desc, para_level, src, dst, file_version);
+                int r = process_subfunc(line, scline, cmd_desc, funcmd_desc, para_level, src, dst);
                 if (r == -1)
                     return -1;
             }
@@ -729,6 +731,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     }
     int para_level = 0;
     memset(scline, 0, sizeof(struct ScriptLine));
+    scline->file_version = file_version;
     if (next_command_reusable > 0)
         next_command_reusable--;
 
@@ -783,7 +786,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     else if (token.type == TkOpen)
     {
         // Recognizing parameters
-        args_count = script_recognize_params(&line, cmd_desc, scline, &para_level, 0, file_version);
+        args_count = script_recognize_params(&line, cmd_desc, scline, &para_level, 0);
         if (args_count < 0)
         {
             SCRPTERRLOG("Syntax error at \"%s\"", line_start);
@@ -817,7 +820,7 @@ TbBool script_scan_line(char *line, TbBool preloaded, long file_version)
     {
         SCRPTERRLOG("Syntax error: Unexpected end of line");
     }
-    script_add_command(cmd_desc, scline, file_version);
+    script_add_command(cmd_desc, scline);
     free(scline);
     SCRIPTDBG(13,"Finished");
     return true;
@@ -1069,7 +1072,7 @@ void process_check_new_tunneller_parties(void)
                 }
                 else
                 {
-                    SCRIPTDBG(6, "Adding tunneler, heading %lu", tn_trig->heading);
+                    SCRIPTDBG(6, "Adding tunneler, heading %" PRIu32 "", tn_trig->heading);
                     script_process_new_tunneler(tn_trig->plyr_idx, tn_trig->location, tn_trig->heading,
                         tn_trig->exp_level, tn_trig->carried_gold);
                 }
@@ -1080,24 +1083,42 @@ void process_check_new_tunneller_parties(void)
     }
 }
 
-void process_win_and_lose_conditions(PlayerNumber plyr_idx)
+// WIN_GAME / LOSE_GAME applies to every undecided human player
+// (and if they've disconnected, to their placeholders; a placeholder
+// only shares a win alongside a remaining human ally)
+static TbBool scripted_outcome_applies_to_player(const struct PlayerInfo *player)
 {
-    long i;
-    long k;
-    struct PlayerInfo* player = get_player(plyr_idx);
-    for (i=0; i < game.script.win_conditions_num; i++)
+    return player_exists(player)
+        && (!flag_is_set(player->allocflags, PlaF_CompCtrl) || flag_is_set(player->allocflags, PlaF_Placeholder))
+        && (player->victory_state == VicS_Undecided);
+}
+
+void process_win_and_lose_conditions(void)
+{
+    for (size_t i = 0; i < game.script.win_conditions_num; i++)
     {
-        k = game.script.win_conditions[i];
-        if (is_condition_met(k)) {
+        unsigned short k = game.script.win_conditions[i];
+        if (!is_condition_met(k))
+            continue;
+        for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
+        {
+            struct PlayerInfo* player = get_player(plyr_idx);
+            if (!scripted_outcome_applies_to_player(player) || (player_is_placeholder(player) && !placeholder_has_human_ally(player)))
+                continue;
             SYNCDBG(8,"Win condition %d (cond. %d) met for player %d.",(int)i,(int)k,(int)plyr_idx);
             set_player_as_won_level(player);
         }
     }
-    for (i=0; i < game.script.lose_conditions_num; i++)
+    for (long i = 0; i < game.script.lose_conditions_num; i++)
     {
-        k = game.script.lose_conditions[i];
-        if (is_condition_met(k))
+        unsigned short k = game.script.lose_conditions[i];
+        if (!is_condition_met(k))
+            continue;
+        for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
         {
+            struct PlayerInfo* player = get_player(plyr_idx);
+            if (!scripted_outcome_applies_to_player(player))
+                continue;
             SYNCDBG(8,"Lose condition %d (cond. %d) met for player %d.",(int)i,(int)k,(int)plyr_idx);
             set_player_as_lost_level(player);
             setup_all_player_creatures_and_diggers_leave_or_die(plyr_idx);
@@ -1130,13 +1151,13 @@ void process_level_script(void)
   struct PlayerInfo *player;
   player = get_my_player();
   TbBool process_script = false;
-  if (network_is_active()) {
+  if (game.game_kind == GKind_MultiGame) {
       process_script = true;
   }
   if (player->victory_state == VicS_Undecided) {
       process_script = true;
   }
-  if ((game.system_flags & GSF_RunAfterVictory) != 0) {
+  if (game.run_after_victory) {
       process_script = true;
   }
   // In network games every peer must keep executing scripts after the local player's defeat.
@@ -1146,7 +1167,7 @@ void process_level_script(void)
     //script_process_messages(); is not here, but it is in beta - check why
       process_check_new_tunneller_parties();
       process_values();
-      process_win_and_lose_conditions(my_player_number); //player->id_number may be uninitialized yet
+      process_win_and_lose_conditions();
     //  show_onscreen_msg(8, "Flags %d %d %d %d %d %d", game.dungeon[0].script_flags[0],game.dungeon[0].script_flags[1],
     //    game.dungeon[0].script_flags[2],game.dungeon[0].script_flags[3],game.dungeon[0].script_flags[4],game.dungeon[0].script_flags[5]);
   }

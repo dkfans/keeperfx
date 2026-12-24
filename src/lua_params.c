@@ -17,12 +17,16 @@
 #include "thing_effects.h"
 #include "keeperfx.hpp"
 #include "lua_base.h"
+#include "engine_textures.h"
 #include "lvl_script_lib.h"
 #include "map_data.h"
 #include "player_utils.h"
+#include "room_data.h"
 #include "room_library.h"
+#include "slab_data.h"
 #include "thing_data.h"
 #include "thing_navigate.h"
+#include "thing_objects.h"
 
 #include "post_inc.h"
 
@@ -37,6 +41,7 @@ TbBool luaL_isThing(lua_State *L, int index)
     // Get idx field
     lua_getfield(L, index, "ThingIndex");
     if (!lua_isnumber(L, -1)) {
+        lua_pop(L, 1);
         return false;
     }
     int idx = lua_tointeger(L, -1);
@@ -44,7 +49,9 @@ TbBool luaL_isThing(lua_State *L, int index)
 
     // Get creation_turn field
     lua_getfield(L, index, "creation_turn");
+
     if (!lua_isnumber(L, -1)) {
+        lua_pop(L, 1);
         return false;
     }
     int creation_turn = lua_tointeger(L, -1);
@@ -82,8 +89,10 @@ TbBool luaL_isPlayer(lua_State *L, int index)
     {
         lua_getfield(L, index, "playerId");
         if (lua_isnumber(L, -1)) {
+            lua_pop(L, 1);
             return true;
         }
+        lua_pop(L, 1);
         return false;
     }
 
@@ -113,6 +122,21 @@ long luaL_checkNamedCommand(lua_State *L, int index,const struct NamedCommand * 
     return 0;
 }
 
+long luaL_checkTexturePack(lua_State *L, int index)
+{
+    if (lua_isnumber(L, index))
+    {
+        long tmap_idx = lua_tointeger(L, index);
+        if (tmap_idx < 0)
+            return 0;
+        luaL_argcheck(L, tmap_idx < TEXTURE_VARIATIONS_COUNT - 1, index, "texture index out of range");
+        return tmap_idx + 1;
+    }
+    long slot = get_rid(texture_pack_desc, luaL_checkstring(L, index));
+    luaL_argcheck(L, slot != -1, index, "unrecognized texture");
+    return slot;
+}
+
 long luaL_optCheckinteger(lua_State* L, int index)
 {
     if (lua_isnone(L, index))
@@ -129,7 +153,7 @@ long luaL_optNamedCommand(lua_State *L, int index,const struct NamedCommand * co
 
 struct Thing *luaL_optCheckThing(lua_State* L, int index)
 {
-    if (lua_isnone(L, index))
+    if (lua_isnoneornil(L, index))
         return 0;
     return luaL_checkThing(L, index);
 }
@@ -201,6 +225,7 @@ TbMapLocation luaL_checkLocation(lua_State *L, int index)
         int stl_x = lua_tointeger(L, -1);
         lua_getfield(L, index, "stl_y");
         int stl_y = lua_tointeger(L, -1);
+        lua_pop(L,2);
 
         return get_coord_encoded_location(stl_x,stl_y);
     }
@@ -244,6 +269,7 @@ PlayerNumber luaL_checkPlayerRangeId(lua_State *L, int index)
         lua_getfield(L, index, "playerId");
         if (lua_isnumber(L, -1)) {
             int i = lua_tointeger(L, -1);
+            lua_pop(L, 1);
             return i;
         }
         luaL_argerror(L,index, "Expected table to be of class Player");
@@ -260,6 +286,9 @@ struct PlayerRange luaL_checkPlayerRange(lua_State *L, int index)
     struct PlayerRange playerRange = {0,0};
 
     long plr_range_id = luaL_checkPlayerRangeId(L,index);
+    if (plr_range_id < 0) {
+        luaL_argerror(L, index, "expected a valid player");
+    }
 
     if (plr_range_id == ALL_PLAYERS)
     {
@@ -361,7 +390,7 @@ unsigned char luaL_checkParty(lua_State *L, int index)
     return prty_id;
 }
 
-void luaL_checkMessageIcon(lua_State *L, int index, char* type, char* id)
+void luaL_checkMessageIcon(lua_State *L, int index, char* type, short* id)
 {
     if (lua_isnone(L, index))
     {
@@ -394,6 +423,14 @@ void luaL_checkMessageIcon(lua_State *L, int index, char* type, char* id)
     
 }
 
+long luaL_checkIcon(lua_State *L, int index)
+{
+    long id = (lua_type(L, index) == LUA_TNUMBER) ? lua_tointeger(L, index) : get_icon_id(luaL_checkstring(L, index));
+    if ((id <= 0) || (id == bad_icon_id))
+        return luaL_argerror(L, index, "unrecognized icon");
+    return id;
+}
+
 EffectOrEffElModel luaL_checkEffectOrEffElModel(lua_State *L, int index)
 {
     if (lua_isnumber(L, index))
@@ -421,16 +458,8 @@ long luaL_checkCreature_or_creature_wildcard(lua_State *L, int index)
     }
     else if(lua_isstring(L, index))
     {
-        const char* text = lua_tostring(L, index);
-        long id = get_rid(creature_desc, text);
-
-        if (0 == strcasecmp(text, "ANY_CREATURE"))
-        {
-            return CREATURE_NOT_A_DIGGER; //For scripts, when we say 'ANY_CREATURE' we exclude diggers.
-        }
-
-        luaL_argcheck(L,id != -1,index,"unrecognized creature type");
-
+        long id = parse_creature_name(lua_tostring(L, index));
+        luaL_argcheck(L, id != -1, index, "unrecognized creature type");
         return id;
     }
     luaL_argerror(L,index,"invalid creature type");
@@ -514,10 +543,13 @@ void luaL_checkCoord3d(lua_State *L, int index, struct Coord3d* pos)
 
         lua_getfield(L, index, "val_x");
         pos->x.val = lua_tointeger(L, -1);
+        lua_pop(L, 1);
         lua_getfield(L, index, "val_y");
         pos->y.val = lua_tointeger(L, -1);
+        lua_pop(L, 1);
         lua_getfield(L, index, "val_z");
         pos->z.val = lua_tointeger(L, -1);
+        lua_pop(L, 1);
 
         return;
     }
@@ -650,6 +682,37 @@ void lua_pushSlab(lua_State *L, MapSlabCoord slb_x, MapSlabCoord slb_y) {
 
     luaL_getmetatable(L, "Slab");
     lua_setmetatable(L, -2);  
+}
+
+void lua_pushParent(lua_State *L, const struct Thing *thing)
+{
+    switch (thing->class_id)
+    {
+    case TCls_Shot:
+    case TCls_Effect:
+    case TCls_EffectElem:
+        lua_pushThing(L, get_parent_thing(thing));
+        break;
+    case TCls_Object:
+        // Room for chickens
+        if (object_is_infant_food(thing) || object_is_growing_food(thing) || object_is_mature_food(thing)) {
+            lua_pushRoom(L, room_get(thing->parent_idx));
+            break;
+        }
+        // else a slabnumber
+        // fall through
+    case TCls_EffectGen:
+        if (thing->parent_idx > 0) {
+            //slabnumber to slb_x and slb_y
+            lua_pushSlab(L, slb_num_decode_x(thing->parent_idx), slb_num_decode_y(thing->parent_idx));
+        } else {
+            lua_pushnil(L);
+        }
+        break;
+    default:
+        lua_pushnil(L);
+        break;
+    }
 }
 
 //takes the leader of the party as argument

@@ -17,11 +17,13 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "frontmenu_net.h"
 #include "globals.h"
 #include "bflib_basics.h"
 
 #include "bflib_datetm.h"
+#include "bflib_inputctrl.h"
 #include "bflib_guibtns.h"
 #include "bflib_video.h"
 #include "bflib_vidraw.h"
@@ -29,6 +31,7 @@
 #include "bflib_sprfnt.h"
 
 #include "front_network.h"
+#include "config_settings.h"
 #include "gui_frontbtns.h"
 #include "gui_draw.h"
 #include "frontend.h"
@@ -39,6 +42,7 @@
 #include "game_merge.h"
 #include "game_legacy.h"
 #include "sprites.h"
+#include "vidfade.h"
 #include "keeperfx.hpp"
 #include "custom_sprites.h"
 #include "bflib_enet.h"
@@ -46,6 +50,43 @@
 #include "net_lobby.h"
 #include "packets.h"
 #include "post_inc.h"
+
+static int32_t lobby_chat_text_width;
+static const short player_colour_sprites[MAX_NET_USERS] = {
+    GFS_bullfrog_red_med,
+    GFS_bullfrog_blue_med,
+    GFS_bullfrog_green_med,
+    GFS_bullfrog_yellow_med,
+    GFS_bullfrog_purple_med,
+    GFS_bullfrog_black_med,
+    GFS_bullfrog_orange_med,
+    GFS_bullfrog_white_med,
+};
+
+const char *net_join_error_text(enum NetJoinRejection reason)
+{
+    switch (reason) {
+    case NetJoin_InGame:
+        return get_string(GUIStr_NetGameStarted);
+    case NetJoin_Locked:
+        return get_string(GUIStr_NetJoiningLocked);
+    case NetJoin_Full:
+        return get_string(GUIStr_NetLobbyFull);
+    case NetJoin_Version:
+    case NetJoin_SpectatorsUnsupported:
+        return get_string(GUIStr_NetDifferentVersion);
+    case NetJoin_SpectatorState:
+        return get_string(GUIStr_NetSpectatorGameNotRunning);
+    case NetJoin_SpectatorsDisabled:
+        return get_string(GUIStr_NetSpectatorsDisabled);
+    case NetJoin_SpectatorsFull:
+        return get_string(GUIStr_NetSpectatorsFull);
+    case NetJoin_SpectatorDesynced:
+        return get_string(GUIStr_NetSpectatorDesynced);
+    default:
+        return NULL;
+    }
+}
 
 /******************************************************************************/
 void frontnet_session_up_maintain(struct GuiButton *gbtn)
@@ -55,7 +96,7 @@ void frontnet_session_up_maintain(struct GuiButton *gbtn)
 
 void frontnet_session_down_maintain(struct GuiButton *gbtn)
 {
-    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (net_number_of_sessions - 1 > net_session_scroll_offset)) & LbBtnF_Enabled;
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (net_number_of_sessions - frontend_sessions_menu_items_visible > net_session_scroll_offset)) & LbBtnF_Enabled;
 }
 
 void frontnet_session_maintain(struct GuiButton *gbtn)
@@ -73,30 +114,6 @@ void frontnet_players_down_maintain(struct GuiButton *gbtn)
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (net_number_of_enum_players - 1 > net_player_scroll_offset)) & LbBtnF_Enabled;
 }
 
-static TbBool frontnet_can_join_session(void)
-{
-    return (net_session_index_active >= 0)
-        && (net_session_index_active < net_number_of_sessions)
-        && (net_session[net_session_index_active] != NULL);
-}
-
-void frontnet_join_game_maintain(struct GuiButton *gbtn)
-{
-    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * frontnet_can_join_session()) & LbBtnF_Enabled;
-}
-
-void frontnet_maintain_alliance(struct GuiButton *gbtn)
-{
-    long plyr_idx1;
-    long plyr_idx2;
-    plyr_idx1 = gbtn->btype_value & LbBFeF_IntValueMask;
-    plyr_idx2 = gbtn->content.lval - 74;
-    if ( plyr_idx2 >= net_number_of_enum_players || net_number_of_enum_players <= plyr_idx1 || plyr_idx2 == plyr_idx1 )
-      gbtn->flags &= ~LbBtnF_Enabled;
-    else
-      gbtn->flags |= LbBtnF_Enabled;
-}
-
 void frontnet_messages_up_maintain(struct GuiButton *gbtn)
 {
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (net_message_scroll_offset != 0)) & LbBtnF_Enabled;
@@ -109,28 +126,37 @@ void frontnet_messages_down_maintain(struct GuiButton *gbtn)
 
 void frontnet_start_game_maintain(struct GuiButton *gbtn)
 {
-    TbBool enabled;
-    enabled = (net_number_of_enum_players > 1) && !frontnet_is_waiting_for_ping_stabilization();
+    TbBool enough_players = net_number_of_enum_players > 1 || frontnet_service_selected(FrontendNetSvc_Skirmish);
+    TbBool enabled = network_is_host() && enough_players && !net_player_colours_conflict();
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * enabled) & LbBtnF_Enabled;
 }
 
 TbBool frontnet_start_input(void)
 {
-    struct PlayerInfo *player = get_my_player();
+    if (game_is_busy_doing_gui_string_input()) {
+        return false;
+    }
+    if (!LbIsTextInputActive()) {
+        LbStartTextInput();
+    }
     if (lbInkey == KC_RETURN) {
-        if (player->mp_message_text[0] != '\0') {
-            send_network_chat_message(my_player_number, player->mp_message_text);
+        if (local_state.mp_message_text[0] != '\0') {
+            send_network_chat_message(netstate.my_id, local_state.mp_message_text);
         }
-        process_frontend_chat_message(my_player_number, player->mp_message_text);
+        process_frontend_chat_message(netstate.my_id, local_state.mp_message_text);
+        memset(local_state.mp_message_text, 0, PLAYER_MP_MESSAGE_LEN);
     } else if (lbInkey == KC_ESCAPE) {
-        player->mp_message_text[0] = '\0';
+        local_state.mp_message_text[0] = '\0';
     } else if (is_key_pressed(KC_BACK,KMod_DONTCARE)){
-        int chpos = strlen(player->mp_message_text);
+        int chpos = strlen(local_state.mp_message_text);
+        // Skip UTF-8 continuation bytes so the whole last character is removed
+        while ((chpos > 0) && ((local_state.mp_message_text[chpos-1] & 0xc0) == 0x80))
+            chpos--;
         if (chpos > 0)
-            player->mp_message_text[chpos-1] = '\0';
+            local_state.mp_message_text[chpos-1] = '\0';
         clear_key_pressed(KC_BACK);
     } else {
-        add_input_text_to_message(player->mp_message_text, PLAYER_MP_MESSAGE_LEN, frontend_font[1] , 420);
+        add_input_text_to_message(local_state.mp_message_text, PLAYER_MP_MESSAGE_LEN, frontend_font[1], lobby_chat_text_width);
     }
     lbInkey = KC_UNASSIGNED;
     return true;
@@ -145,30 +171,34 @@ void frontnet_session_set_player_name(struct GuiButton *gbtn)
 {
     strcpy(net_player_name, tmp_net_player_name);
     strcpy(net_config_info.net_player_name, tmp_net_player_name);
-    net_write_config_file();
+    save_settings();
+}
+
+static void draw_tiled_bar(struct GuiButton *gbtn, int left_index, int first_middle_index, int middle_count, int right_index)
+{
+    int scale = simple_frontend_sprite_height_units_per_px(gbtn, first_middle_index, 100);
+    const struct TbSprite *left = get_frontend_sprite(left_index);
+    const struct TbSprite *right = get_frontend_sprite(right_index);
+    int left_width = left->SWidth * scale / 16;
+    int right_width = right->SWidth * scale / 16;
+    int middle_width = gbtn->width - left_width - right_width;
+    LbSpriteDrawResized(gbtn->scr_pos_x, gbtn->scr_pos_y, scale, left);
+    LbSpriteDrawResized(gbtn->scr_pos_x + gbtn->width - right_width, gbtn->scr_pos_y, scale, right);
+    struct GraphicsWindow window;
+    LbScreenStoreGraphicsWindow(&window);
+    LbScreenSetGraphicsWindow(gbtn->scr_pos_x + left_width, gbtn->scr_pos_y, middle_width, gbtn->height);
+    int x = 0;
+    for (int tile = 0; x < middle_width; tile++) {
+        const struct TbSprite *middle = get_frontend_sprite(first_middle_index + tile % middle_count);
+        LbSpriteDrawResized(x, 0, scale, middle);
+        x += max(1, middle->SWidth * scale / 16);
+    }
+    LbScreenLoadGraphicsWindow(&window);
 }
 
 void frontnet_draw_text_bar(struct GuiButton *gbtn)
 {
-    const struct TbSprite *spr;
-    int i;
-    long pos_x;
-    long pos_y;
-    pos_x = gbtn->scr_pos_x;
-    pos_y = gbtn->scr_pos_y;
-    int fs_units_per_px;
-    fs_units_per_px = simple_frontend_sprite_height_units_per_px(gbtn, GFS_largearea_nx1_tx5_c, 100);
-    spr = get_frontend_sprite(GFS_largearea_nx1_cor_l);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth * fs_units_per_px / 16;
-    spr = get_frontend_sprite(GFS_largearea_nx1_tx5_c);
-    for (i=0; i < 4; i++)
-    {
-        LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-        pos_x += spr->SWidth * fs_units_per_px / 16;
-    }
-    spr = get_frontend_sprite(GFS_largearea_nx1_cor_r);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
+    draw_tiled_bar(gbtn, GFS_largearea_nx1_cor_l, GFS_largearea_nx1_tx5_c, 1, GFS_largearea_nx1_cor_r);
 }
 
 void frontnet_session_up(struct GuiButton *gbtn)
@@ -179,13 +209,19 @@ void frontnet_session_up(struct GuiButton *gbtn)
 
 void frontnet_session_down(struct GuiButton *gbtn)
 {
-    if (net_session_scroll_offset < net_number_of_sessions - 1)
-      net_session_scroll_offset++;
+    if (net_session_scroll_offset < net_number_of_sessions - frontend_sessions_menu_items_visible) {
+        net_session_scroll_offset++;
+    }
+}
+
+void frontnet_session_scroll(struct GuiButton *gbtn)
+{
+    net_session_scroll_offset = frontend_scroll_tab_to_offset(gbtn, GetMouseY(), frontend_sessions_menu_items_visible-1, net_number_of_sessions);
 }
 
 void frontnet_draw_sessions_scroll_tab(struct GuiButton *gbtn)
 {
-    frontend_draw_scroll_tab(gbtn, net_session_scroll_offset, 0, net_number_of_sessions);
+    frontend_draw_scroll_tab(gbtn, net_session_scroll_offset, frontend_sessions_menu_items_visible-1, net_number_of_sessions);
 }
 
 void frontnet_players_up(struct GuiButton *gbtn)
@@ -209,7 +245,7 @@ void frontnet_draw_net_session_players(struct GuiButton *gbtn)
 {
     int i;
     i = frontend_button_caption_font(gbtn, 0);
-    lbDisplay.DrawFlags = 0;
+    RendererSetDrawFlags(0);
     LbTextSetFont(frontend_font[i]);
     int tx_units_per_px;
     tx_units_per_px = gbtn->height * 16 / (2*LbTextLineHeight());
@@ -228,7 +264,7 @@ void frontnet_draw_net_session_players(struct GuiButton *gbtn)
         text = net_player[netplyr_idx].name;
         if (netplyr_idx >= net_number_of_enum_players)
             break;
-        spr = get_frontend_sprite(GFS_bullfrog_red_med+netplyr_idx);
+        spr = get_frontend_sprite(player_colour_sprites[netplyr_idx]);
         i = height - spr->SHeight * fs_units_per_px / 16;
         LbSpriteDrawResized(gbtn->scr_pos_x, gbtn->scr_pos_y + shift_y + abs(i)/2, fs_units_per_px, spr);
         LbTextSetWindow(gbtn->scr_pos_x, shift_y + gbtn->scr_pos_y, gbtn->width - spr->SWidth * fs_units_per_px / 16, height);
@@ -236,21 +272,45 @@ void frontnet_draw_net_session_players(struct GuiButton *gbtn)
     }
 }
 
-void frontnet_session_add(struct GuiButton *gbtn)
-{
-    turn_on_menu(GMnu_FEADD_SESSION);
-    //TODO NET When clicked, it should display a modal text field (for IP address) and OK/Cancel buttons.
-    set_menu_visible_on(GMnu_FEADD_SESSION);
-}
-
 void frontnet_session_join(struct GuiButton *gbtn)
 {
-    long plyr_num;
-    if (!frontnet_can_join_session())
+    if (gbtn != NULL) {
+        int index = gbtn->content.lval + net_session_scroll_offset - 45;
+        if (index < 0 || index >= net_number_of_sessions || net_session[index] == NULL) {
+            return;
+        }
+        net_session_index_active = index;
+        net_session_index_active_id = net_session[index]->id;
+    }
+    if (net_session_index_active < 0 || net_session_index_active >= net_number_of_sessions || net_session[net_session_index_active] == NULL) {
         return;
-    plyr_num = network_session_join();
-    if (plyr_num < 0)
+    }
+    struct TbNetworkSessionNameEntry *session = net_session[net_session_index_active];
+    enum NetConnectionRole requested_role = net_join_role;
+    net_join_role = NetRole_Player;
+    enum NetJoinRejection reason = net_session_join_rejection(session);
+    if (session->phase == NetPhase_InGame) {
+        net_join_role = NetRole_Spectator;
+        reason = net_session_spectator_rejection(session);
+    } else if (gbtn == NULL && requested_role == NetRole_Spectator && session->phase == NetPhase_Unknown) {
+        net_join_role = NetRole_Spectator;
+        reason = NetJoin_Accepted;
+    }
+    const char *error = net_join_error_text(reason);
+    if (error) {
+        create_frontend_error_box(error);
         return;
+    }
+    int32_t plyr_num = network_session_join();
+    if (plyr_num < 0) {
+        return;
+    }
+    if (net_join_role == NetRole_Spectator) {
+        frontend_set_player_number(0);
+        fe_computer_players = 0;
+        frontend_set_state(FeSt_START_MPLEVEL);
+        return;
+    }
     frontend_set_player_number(plyr_num);
     frontend_set_state(FeSt_NET_START);
 }
@@ -265,210 +325,25 @@ void frontnet_return_to_main_menu(struct GuiButton *gbtn)
   frontend_set_state(FeSt_MAIN_MENU);
 }
 
-void frontnet_add_session_back(struct GuiButton *gbtn)
+static void build_frontend_dimmed_remap(unsigned char *remap, int red_sixteenths, int green_sixteenths, int blue_sixteenths)
 {
-    //TODO NET Finish session add menu
-    turn_off_menu(GMnu_FEADD_SESSION);
-}
-
-void frontnet_add_session_done(struct GuiButton *gbtn)
-{
-    //TODO NET Finish session add menu
-    turn_off_menu(GMnu_FEADD_SESSION);
-}
-
-void frontnet_draw_alliance_box_tab(struct GuiButton *gbtn)
-{
-    int units_per_px;
-    units_per_px = (gbtn->width * 16 + 100/2) / 100;
-
-    const struct TbSprite *spr;
-    int pos_x;
-    int pos_y;
-
-    pos_x = gbtn->scr_pos_x;
-    pos_y = gbtn->scr_pos_y;
-    spr = get_frontend_sprite(GFS_hugearea_thc_cor_tl);
-    int fs_units_per_px;
-    fs_units_per_px = spr->SHeight * units_per_px / 26;
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth*fs_units_per_px/16;
-    spr = get_frontend_sprite(GFS_hugearea_thc_tx2_tc);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth*fs_units_per_px/16;
-    spr = get_frontend_sprite(GFS_hugearea_thc_cor_tr);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-
-    pos_y += 5;
-    pos_x = gbtn->scr_pos_x;
-    spr = get_frontend_sprite(GFS_hugearea_thc_cor_tl);
-    pos_x += spr->SWidth*fs_units_per_px/16 - 1;
-    if (net_number_of_enum_players > 0)
-    {
-        spr = get_frontend_sprite(GFS_bullfrog_red_med);
-        LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-        pos_x += spr->SWidth*fs_units_per_px/16;
-        pos_x += (4 * fs_units_per_px + 8) / 16;
-    }
-    if (net_number_of_enum_players > 1)
-    {
-        spr = get_frontend_sprite(GFS_bullfrog_blue_med);
-        LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-        pos_x += spr->SWidth*fs_units_per_px/16;
-        pos_x += (4 * fs_units_per_px + 8) / 16;
-    }
-    if (net_number_of_enum_players > 2)
-    {
-        spr = get_frontend_sprite(GFS_bullfrog_green_med);
-        LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-        pos_x += spr->SWidth*fs_units_per_px/16;
-        pos_x += (4 * fs_units_per_px + 8) / 16;
-    }
-    if (net_number_of_enum_players > 3)
-    {
-        spr = get_frontend_sprite(GFS_bullfrog_yellow_med);
-        LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
+    for (int i = 0; i < PALETTE_COLORS; i++) {
+        int intensity = max(frontend_palette[3*i], max(frontend_palette[3*i+1], frontend_palette[3*i+2]));
+        remap[i] = LbPaletteFindColour(frontend_palette, intensity * red_sixteenths / 16, intensity * green_sixteenths / 16, intensity * blue_sixteenths / 16);
     }
 }
 
-void frontnet_draw_net_start_players(struct GuiButton *gbtn)
+void frontnet_draw_player_icon(NetUserId user, int pos_x, int pos_y, int units_per_px)
 {
-    int i;
-    i = frontend_button_caption_font(gbtn, 0);
-    lbDisplay.DrawFlags = 0;
-    LbTextSetFont(frontend_font[i]);
-    int height;
-    height = 0;
-    long netplyr_idx;
-    int shift_y;
-    netplyr_idx = net_player_scroll_offset;
-    int tx_units_per_px;
-    tx_units_per_px = gbtn->height * 16 / (4*LbTextLineHeight());
-    const struct TbSprite *spr;
-    spr = get_frontend_sprite(GFS_bullfrog_red_med);
-    int fs_units_per_px;
-    fs_units_per_px = gbtn->height * 16 / (4*(spr->SHeight*13/8));
-    height = LbTextLineHeight() * tx_units_per_px / 16;
-    for (shift_y=0; shift_y < gbtn->height; shift_y += height, netplyr_idx++)
-    {
-        const char *text;
-        text = net_player[netplyr_idx].name;
-        if (netplyr_idx >= net_number_of_enum_players)
-            break;
-
-        long subplyr_idx;
-        for (subplyr_idx = 0; subplyr_idx < net_number_of_enum_players; subplyr_idx++)
-        {
-            if (subplyr_idx >= MAX_NET_USERS)
-                break;
-            if (net_player_info[subplyr_idx].network_user_active)
-            {
-                if (subplyr_idx == netplyr_idx)
-                    break;
-            }
-        }
-        spr = get_frontend_sprite(GFS_bullfrog_red_med+netplyr_idx);
-        i = height - spr->SHeight * fs_units_per_px / 16;
-        LbSpriteDrawResized(gbtn->scr_pos_x, gbtn->scr_pos_y + shift_y + abs(i)/2, fs_units_per_px, spr);
-
-        char player_text[128];
-        unsigned long ping = 0;
-        if (netplyr_idx != my_player_number) {
-            ping = GetPing(netplyr_idx);
-        }
-        if (ping > 0) {
-            snprintf(player_text, sizeof(player_text), "%s - %lums", text, ping);
-        } else {
-            snprintf(player_text, sizeof(player_text), "%s", text);
-        }
-
-        LbTextSetWindow(gbtn->scr_pos_x + spr->SWidth * fs_units_per_px / 16, gbtn->scr_pos_y + shift_y, gbtn->width - spr->SWidth * fs_units_per_px / 16, height);
-        LbTextDrawResized(0, 0, tx_units_per_px, player_text);
+    int8_t colour = net_player_colour[user];
+    if (colour == NET_PLAYER_COLOUR_RANDOM) {
+        LbSpriteDrawResized(pos_x, pos_y, units_per_px, get_frontend_sprite(GFS_random_colour));
+        return;
     }
-}
-
-void frontnet_select_alliance(struct GuiButton *gbtn)
-{
-    struct PlayerInfo *myplyr;
-    myplyr = get_my_player();
-    int plyr1_idx;
-    int plyr2_idx;
-    plyr1_idx = gbtn->content.lval - 74;
-    plyr2_idx = gbtn->btype_value & LbBFeF_IntValueMask;
-    if ( plyr1_idx == myplyr->id_number || plyr2_idx == myplyr->id_number )
-    {
-        struct ScreenPacket *nspck;
-        nspck = &net_screen_packet[my_player_number];
-        if (screen_packet_action(nspck) == NetAct_None)
-        {
-            screen_packet_set_action(nspck, NetAct_SetAlliance);
-            nspck->action_par1 = plyr1_idx;
-            nspck->action_par2 = plyr2_idx;
-        }
+    if (colour < 0) {
+        return;
     }
-}
-
-void frontnet_draw_alliance_grid(struct GuiButton *gbtn)
-{
-    int pos_x;
-    int pos_y;
-    pos_y = gbtn->scr_pos_y;
-    const struct TbSprite *spr;
-    int netplyr_idx;
-    int units_per_px;
-    units_per_px = gbtn->height * 16 / (22*4);
-
-    pos_x = gbtn->scr_pos_x;
-    spr = get_frontend_sprite(GFS_slidrect_indicator_std0);
-    for (netplyr_idx=0; netplyr_idx < MAX_NET_USERS; netplyr_idx++)
-    {
-        LbSpriteDrawResized(pos_x / pixel_size, pos_y / pixel_size, units_per_px, spr);
-        pos_x += spr->SWidth * units_per_px / 16;
-    }
-    pos_y += spr->SHeight * units_per_px / 16;
-
-    pos_x = gbtn->scr_pos_x;
-    spr = get_frontend_sprite(GFS_slidrect_indicator_std1);
-    for (netplyr_idx=0; netplyr_idx < MAX_NET_USERS; netplyr_idx++)
-    {
-        LbSpriteDrawResized(pos_x / pixel_size, pos_y / pixel_size, units_per_px, spr);
-        pos_x += spr->SWidth * units_per_px / 16;
-    }
-    pos_y += spr->SHeight * units_per_px / 16;
-
-    pos_x = gbtn->scr_pos_x;
-    spr = get_frontend_sprite(GFS_slidrect_indicator_std2);
-    for (netplyr_idx=0; netplyr_idx < MAX_NET_USERS; netplyr_idx++)
-    {
-        LbSpriteDrawResized(pos_x / pixel_size, pos_y / pixel_size, units_per_px, spr);
-        pos_x += spr->SWidth * units_per_px / 16;
-    }
-    pos_y += spr->SHeight * units_per_px / 16;
-
-    pos_x = gbtn->scr_pos_x;
-    spr = get_frontend_sprite(GFS_slidrect_indicator_std2);
-    for (netplyr_idx=0; netplyr_idx < MAX_NET_USERS; netplyr_idx++)
-    {
-        LbSpriteDrawResized(pos_x / pixel_size, pos_y / pixel_size, units_per_px, spr);
-        pos_x += spr->SWidth * units_per_px / 16;
-    }
-    pos_y += spr->SHeight * units_per_px / 16;
-}
-
-void frontnet_draw_alliance_button(struct GuiButton *gbtn)
-{
-    int plyr1_idx;
-    int plyr2_idx;
-    const struct TbSprite *spr;
-    plyr2_idx = gbtn->btype_value & LbBFeF_IntValueMask;
-    plyr1_idx = gbtn->content.lval - 74;
-    if ((plyr1_idx == plyr2_idx) || (frontend_alliances & alliance_grid[plyr1_idx][plyr2_idx]))
-      spr = get_frontend_sprite(GFS_scrollbar_indicator_std);
-    else
-      spr = get_frontend_sprite(GFS_slidrect_indicator_std1);
-    int units_per_px;
-    units_per_px = gbtn->height * 16 / spr->SHeight;
-    LbSpriteDrawResized(gbtn->scr_pos_x, gbtn->scr_pos_y, units_per_px, spr);
+    LbSpriteDrawResized(pos_x, pos_y, units_per_px, get_frontend_sprite(player_colour_sprites[colour]));
 }
 
 void frontnet_messages_up(struct GuiButton *gbtn)
@@ -483,30 +358,14 @@ void frontnet_messages_down(struct GuiButton *gbtn)
       net_message_scroll_offset++;
 }
 
-void frontnet_draw_bottom_scroll_box_tab(struct GuiButton *gbtn)
+void frontnet_draw_tab_bar(struct GuiButton *gbtn)
 {
-    int units_per_px;
-    units_per_px = (gbtn->width * 16 + 240/2) / 240;
+    draw_tiled_bar(gbtn, GFS_hugearea_thc_cor_tl, GFS_hugearea_thc_tx1_tc, 1, GFS_hugearea_thc_cor_tr);
+}
 
-    long pos_x;
-    long pos_y;
-    const struct TbSprite *spr;
-    pos_x = gbtn->scr_pos_x;
-    pos_y = gbtn->scr_pos_y;
-    lbDisplay.DrawFlags = Lb_SPRITE_FLIP_VERTIC;
-    spr = get_frontend_sprite(GFS_hugearea_thc_cor_tl);
-    int fs_units_per_px;
-    fs_units_per_px = spr->SHeight * units_per_px / 26;
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth*fs_units_per_px/16;
-    spr = get_frontend_sprite(GFS_hugearea_thc_tx1_tc);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth*fs_units_per_px/16;
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    pos_x += spr->SWidth*fs_units_per_px/16;
-    spr = get_frontend_sprite(GFS_hugearea_thc_cor_tr);
-    LbSpriteDrawResized(pos_x, pos_y, fs_units_per_px, spr);
-    lbDisplay.DrawFlags = 0;
+void frontnet_messages_scroll(struct GuiButton *gbtn)
+{
+    net_message_scroll_offset = frontend_scroll_tab_to_offset(gbtn, GetMouseY(), 0, net_number_of_messages);
 }
 
 void frontnet_draw_messages_scroll_tab(struct GuiButton *gbtn)
@@ -516,25 +375,15 @@ void frontnet_draw_messages_scroll_tab(struct GuiButton *gbtn)
 
 void frontnet_draw_scroll_selection_box(struct GuiButton *gbtn, long font_idx, const char *text)
 {
-    const struct TbSprite * spr;
-    int pos_x;
-    int i;
     unsigned char height;
-    spr = get_frontend_sprite(GFS_largearea_xts_cor_l);
-    int fs_units_per_px;
-    fs_units_per_px = gbtn->height * 16 / spr->SHeight;
-    pos_x = gbtn->scr_pos_x;
-    for (i = 6; i > 0; i--)
-    {
-        LbSpriteDrawResized(pos_x, gbtn->scr_pos_y, fs_units_per_px, spr);
-        pos_x += spr->SWidth * fs_units_per_px / 16;
-        spr++;
-    }
+    const struct TbSprite *spr = get_frontend_sprite(GFS_largearea_xts_cor_l);
+    int fs_units_per_px = gbtn->height * 16 / spr->SHeight;
+    draw_tiled_bar(gbtn, GFS_largearea_xts_cor_l, GFS_largearea_xts_tx1_c, GFS_largearea_xts_cor_r - GFS_largearea_xts_tx1_c, GFS_largearea_xts_cor_r);
 
     if (text != NULL)
     {
         LbTextSetFont(frontend_font[font_idx]);
-        lbDisplay.DrawFlags = 0;
+        RendererSetDrawFlags(0);
         int tx_units_per_px;
         tx_units_per_px = (gbtn->height*13/14) * 16 / LbTextLineHeight();
         height = LbTextLineHeight() * tx_units_per_px / 16;
@@ -565,7 +414,7 @@ void frontnet_draw_current_message(struct GuiButton *gbtn)
     }
 
     // Prepare text buffer and font
-    snprintf(text, sizeof(text), "%s%s", player->mp_message_text, print_with_cursor?"_":"");
+    snprintf(text, sizeof(text), "%s%s", local_state.mp_message_text, print_with_cursor?"_":"");
     font_idx = frontend_button_caption_font(gbtn, 0);
     // And draw the message
     frontnet_draw_scroll_selection_box(gbtn, font_idx, text);
@@ -573,19 +422,29 @@ void frontnet_draw_current_message(struct GuiButton *gbtn)
 
 void frontnet_draw_messages(struct GuiButton *gbtn)
 {
+    static unsigned char player_left_remap[PALETTE_COLORS];
+    static int player_left_remap_initialized;
+    if (!player_left_remap_initialized) {
+        build_frontend_dimmed_remap(player_left_remap, 10, 6, 4);
+        player_left_remap_initialized = 1;
+    }
     int font_idx;
     font_idx = frontend_button_caption_font(gbtn, 0);
     LbTextSetFont(frontend_font[font_idx]);
-    lbDisplay.DrawFlags = 0;
-    // While setting scale, aim for 4 lines of text
+    RendererSetDrawFlags(0);
+    // While setting scale, aim for the visible number of message lines
     int tx_units_per_px;
-    tx_units_per_px = gbtn->height * 16 / (4*LbTextLineHeight());
+    tx_units_per_px = gbtn->height * 16 / (frontend_messages_items_visible * LbTextLineHeight());
     const struct TbSprite *spr;
     spr = get_frontend_sprite(GFS_bullfrog_red_med);
     int fs_units_per_px;
-    fs_units_per_px = gbtn->height * 16 / (4*(spr->SHeight*13/8));
+    fs_units_per_px = gbtn->height * 16 / (frontend_messages_items_visible * (spr->SHeight*13/8));
     int font_height;
     font_height = LbTextLineHeight() * tx_units_per_px / 16;
+    int icon_width = spr->SWidth * fs_units_per_px / 16;
+    char sender_prefix[NET_MESSAGE_LEN];
+    snprintf(sender_prefix, sizeof(sender_prefix), "%s: ", net_user_info[netstate.my_id].name);
+    lobby_chat_text_width = (gbtn->width - icon_width) * 16 / tx_units_per_px - LbTextStringWidth(sender_prefix);
     int y;
     y = 0;
     int netmsg_id;
@@ -595,22 +454,19 @@ void frontnet_draw_messages(struct GuiButton *gbtn)
             break;
         struct NetMessage *nmsg;
         nmsg = &net_message[netmsg_id];
-        int num_active;
-        num_active = 0;
-        int i;
-        for (i = nmsg->plyr_idx; i > 0; i--)
-        {
-          if ( net_player_info[i].network_user_active)
-            num_active++;
+        TbBool sender_active = nmsg->connection_id == net_user_info[nmsg->plyr_idx].connection_id && network_user_active(nmsg->plyr_idx);
+        int icon_y = font_height - spr->SHeight * fs_units_per_px / 16;
+        if (sender_active) {
+            frontnet_draw_player_icon(nmsg->plyr_idx, gbtn->scr_pos_x, y + gbtn->scr_pos_y + (icon_y >> 1), fs_units_per_px);
+        } else {
+            lbSpriteReMapPtr = player_left_remap;
+            RendererSetDrawFlags(Lb_TEXT_REMAP);
+            LbSpriteDrawResizedRemap(gbtn->scr_pos_x, y + gbtn->scr_pos_y + (icon_y >> 1), fs_units_per_px, spr, player_left_remap);
         }
 
-        spr = get_frontend_sprite(GFS_bullfrog_red_med+num_active);
-
-        i = font_height - spr->SHeight * fs_units_per_px / 16;
-        LbSpriteDrawResized(gbtn->scr_pos_x, y + gbtn->scr_pos_y + (i >> 1), fs_units_per_px, spr);
-
         LbTextSetWindow(gbtn->scr_pos_x, y + gbtn->scr_pos_y, gbtn->width, min(font_height, gbtn->height-y));
-        LbTextDrawResized(spr->SWidth * fs_units_per_px / 16, 0, tx_units_per_px, nmsg->text);
+        LbTextDrawResized(icon_width, 0, tx_units_per_px, nmsg->text);
+        RendererSetDrawFlags(0);
 
         y += font_height;
     }
@@ -649,6 +505,11 @@ void frontnet_service_down_maintain(struct GuiButton *gbtn)
         gbtn->flags &= ~LbBtnF_Enabled;
 }
 
+void frontnet_service_scroll(struct GuiButton *gbtn)
+{
+    net_service_scroll_offset = frontend_scroll_tab_to_offset(gbtn, GetMouseY(), frontend_services_menu_items_visible-2, net_number_of_services);
+}
+
 void frontnet_service_up(struct GuiButton *gbtn)
 {
     if (net_service_scroll_offset > 0)
@@ -682,7 +543,7 @@ void frontnet_draw_service_button(struct GuiButton *gbtn)
   int font_idx;
   font_idx = frontend_button_caption_font(gbtn,frontend_mouse_over_button);
   LbTextSetFont(frontend_font[font_idx]);
-  lbDisplay.DrawFlags = Lb_TEXT_HALIGN_LEFT;
+  RendererSetDrawFlags(Lb_TEXT_HALIGN_LEFT);
   // Set drawing window and draw the text
   int tx_units_per_px;
   tx_units_per_px = gbtn->height * 16 / LbTextLineHeight();
@@ -696,13 +557,11 @@ void frontnet_service_select(struct GuiButton *gbtn)
 {
   int srvidx;
   srvidx = gbtn->content.lval + net_service_scroll_offset - 45;
-  if ( ((game.system_flags & GSF_AllowOnePlayer) != 0)
+  if ( ((local_system_flags & GSF_AllowOnePlayer) != 0)
      && (srvidx+1 >= net_number_of_services) )
   {
-      frontend_set_player_number(default_loc_player);
-      fe_network_active = 0;
-      net_service_index_selected = FrontendNetSvc_Skirmish;
-      frontend_set_state(FeSt_MP_MAPPACK_SELECT);
+      frontnet_skirmish_setup();
+      frontend_set_state(FeSt_SKIRMISH_LOBBY);
   } else
   if (srvidx < 0)
   {
@@ -711,26 +570,6 @@ void frontnet_service_select(struct GuiButton *gbtn)
   {
       setup_network_service(srvidx);
   }
-}
-
-void frontnet_draw_start_game_button(struct GuiButton *gbtn)
-{
-    static TbClockMSec last_anim_time = 0;
-    static int anim_frame = 0;
-    static const char *dot_frames[] = {"...", "..", ".", "..", "..."};
-    const char *text;
-
-    if (net_number_of_enum_players >= 2 && frontnet_is_waiting_for_ping_stabilization()) {
-        if (LbTimerClock() >= last_anim_time + 125) {
-            anim_frame = (anim_frame + 1) % 5;
-            last_anim_time = LbTimerClock();
-        }
-        text = dot_frames[anim_frame];
-    } else {
-        text = frontend_button_caption_text(gbtn);
-    }
-
-    frontend_draw_button(gbtn, 0, text, Lb_TEXT_HALIGN_CENTER);
 }
 
 /******************************************************************************/

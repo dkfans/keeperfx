@@ -17,7 +17,6 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
-#include "ariadne_wallhug.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -48,7 +47,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
 static long get_angle_of_wall_hug(struct Thing *creatng, long slab_flags, long speed, PlayerBitFlags crt_owner_flags);
 static void set_hugging_pos_using_blocked_flags(struct Coord3d *dstpos, struct Thing *creatng, unsigned short block_flags, int nav_radius);
 static TbBool navigation_push_towards_target(struct Navigation *navi, struct Thing *creatng, const struct Coord3d *pos, MoveSpeed speed, MoveSpeed nav_radius, PlayerBitFlags crt_owner_flags);
-static TbBool find_approach_position_to_subtile(const struct Coord3d *srcpos, MapSubtlCoord stl_x, MapSubtlCoord stl_y, MoveSpeed spacing, struct Coord3d *aproachpos);
+static TbBool find_approach_position_to_subtile(const struct Thing *creatng, const struct Coord3d *srcpos, MapSubtlCoord stl_x, MapSubtlCoord stl_y, MoveSpeed spacing, struct Coord3d *aproachpos);
 static long creature_cannot_move_directly_to_with_collide(struct Thing *creatng, struct Coord3d *pos, long slab_flags, PlayerBitFlags crt_owner_flags);
 static unsigned short get_hugging_blocked_flags(struct Thing *creatng, struct Coord3d *pos, long slab_flags, PlayerBitFlags crt_owner_flags);
 
@@ -62,7 +61,7 @@ static TbBool wallhug_angle_with_collide_valid(struct Thing *thing, long slab_fl
     struct Coord3d pos;
     pos.x.val = thing->mappos.x.val + distance_with_angle_to_coord_x(speed, angle);
     pos.y.val = thing->mappos.y.val + distance_with_angle_to_coord_y(speed, angle);
-    pos.z.val = get_thing_height_at(thing, &pos);
+    pos.z.val = get_thing_height_at_xy(thing, &pos);
     return (creature_cannot_move_directly_to_with_collide(thing, &pos, slab_flags, crt_owner_flags) != 4);
 }
 
@@ -376,7 +375,7 @@ void set_hugging_pos_using_blocked_flags(struct Coord3d *dstpos, struct Thing *c
             tmpos.y.val += nav_radius;
         }
     }
-    tmpos.z.val = get_thing_height_at(creatng, &tmpos);
+    tmpos.z.val = get_thing_height_at_xy(creatng, &tmpos);
     dstpos->x.val = tmpos.x.val;
     dstpos->y.val = tmpos.y.val;
     dstpos->z.val = tmpos.z.val;
@@ -420,6 +419,9 @@ static long get_map_index_of_first_block_thing_colliding_with_at(struct Thing *c
             struct Map* mapblk = get_map_block_at(current_stl_x,current_stl_y);
             struct SlabMap* slb = get_slabmap_block(subtile_slab(current_stl_x), subtile_slab(current_stl_y));
 
+            if (!thing_can_traverse_abyss_at(creatng, current_stl_x, current_stl_y))
+                return get_subtile_number(current_stl_x,current_stl_y);
+
             // If the current subtile has none of the attribute flags passed to this function (as slab_flags) and is not ROCK
             // OR the current subtile is a dungeon wall that we should dig through.
             if (((mapblk->flags & slab_flags) == 0 && slb->kind != SlbT_ROCK)
@@ -456,6 +458,9 @@ static long get_map_index_of_first_block_thing_colliding_with_at(struct Thing *c
 
 static long creature_cannot_move_directly_to_with_collide_sub(struct Thing *creatng, struct Coord3d pos, long slab_flags, PlayerBitFlags crt_owner_flags)
 {
+    if (!thing_can_traverse_abyss_at(creatng, pos.x.stl.num, pos.y.stl.num)) {
+        return 4;
+    }
     if (thing_in_wall_at(creatng, &pos))
     {
         pos.z.val = subtile_coord(map_subtiles_z,COORD_PER_STL-1);
@@ -661,7 +666,7 @@ static TbBool thing_can_continue_direct_line_to(struct Thing *creatng, struct Co
     struct Coord3d horizontal_step_position;
     horizontal_step_position.x.val = coord;
     horizontal_step_position.y.val = pos1->y.val;
-    horizontal_step_position.z.val = get_thing_height_at(creatng, &horizontal_step_position);
+    horizontal_step_position.z.val = get_thing_height_at_xy(creatng, &horizontal_step_position);
     coord = pos1->y.val;
     if (coord < direct_line_position.y.val) {
         coord += speed;
@@ -672,7 +677,7 @@ static TbBool thing_can_continue_direct_line_to(struct Thing *creatng, struct Co
     struct Coord3d vertical_step_position;
     vertical_step_position.y.val = coord;
     vertical_step_position.x.val = pos1->x.val;
-    vertical_step_position.z.val = get_thing_height_at(creatng, &vertical_step_position);
+    vertical_step_position.z.val = get_thing_height_at_xy(creatng, &vertical_step_position);
     return creature_cannot_move_directly_to_with_collide(creatng, &horizontal_step_position, slab_flags, crt_owner_flags) != 4
         && creature_cannot_move_directly_to_with_collide(creatng, &vertical_step_position, slab_flags, crt_owner_flags) != 4
         && creature_cannot_move_directly_to_with_collide(creatng, &direct_line_position, slab_flags, crt_owner_flags) != 4;
@@ -711,6 +716,7 @@ static int get_starting_angle_and_side_of_hug_sub2(
     MapCoordDelta nav_radius = thing_nav_sizexy(creatng) / 2;
     pos.x.val = creatng->mappos.x.val;
     pos.y.val = creatng->mappos.y.val;
+    pos.z.val = creatng->mappos.z.val;
     if ((hugging_blocked_flags & 1) != 0)
     {
         if (arg_pos->x.val >= creatng->mappos.x.val)
@@ -843,7 +849,7 @@ static int get_starting_angle_and_side_of_hug_sub2(
         {
             next_position.x.val = move_coord_with_angle_x(creatng->mappos.x.val, speed, navi->angle);
             next_position.y.val = move_coord_with_angle_y(creatng->mappos.x.val, speed, navi->angle);
-            next_position.z.val = get_thing_height_at(creatng, &next_position);
+            next_position.z.val = get_thing_height_at_xy(creatng, &next_position);
             if (creature_cannot_move_directly_to_with_collide(creatng, &next_position, slab_flags, crt_owner_flags) == 4)
             {
                 temporary_blocked_flags = get_hugging_blocked_flags(creatng, &next_position, slab_flags, IGNORE_SLAB_OWNER_CHECK);
@@ -851,6 +857,7 @@ static int get_starting_angle_and_side_of_hug_sub2(
                 blocking_flags = temporary_blocked_flags;
                 pos.x.val = creatng->mappos.x.val;
                 pos.y.val = creatng->mappos.y.val;
+                pos.z.val = creatng->mappos.z.val;
                 if ((blocking_flags & 1) != 0)
                 {
                     if (next_position.x.val >= creatng->mappos.x.val)
@@ -928,7 +935,7 @@ static int get_starting_angle_and_side_of_hug_sub2(
 
             next_position.x.val = move_coord_with_angle_x(creatng->mappos.x.val, speed, navi->angle);
             next_position.y.val = move_coord_with_angle_y(creatng->mappos.y.val, speed, navi->angle);
-            next_position.z.val = get_thing_height_at(creatng, &next_position);
+            next_position.z.val = get_thing_height_at_xy(creatng, &next_position);
             check_forward_for_prospective_hugs(
                 creatng,
                 &next_position,
@@ -979,6 +986,7 @@ static int get_starting_angle_and_side_of_hug_sub1(
     MapCoordDelta nav_radius = thing_nav_sizexy(creatng) / 2;
     adjusted_navigation_position.x.val = creatng->mappos.x.val;
     adjusted_navigation_position.y.val = creatng->mappos.y.val;
+    adjusted_navigation_position.z.val = creatng->mappos.z.val;
     if ((hugging_blocked_flags & 1) != 0)
     {
         if (pos->x.val >= creatng->mappos.x.val)
@@ -993,7 +1001,7 @@ static int get_starting_angle_and_side_of_hug_sub1(
             adjusted_navigation_position.x.stl.pos = 1;
             adjusted_navigation_position.x.val += nav_radius;
         }
-        adjusted_navigation_position.z.val = get_thing_height_at(creatng, &adjusted_navigation_position);
+        adjusted_navigation_position.z.val = get_thing_height_at_xy(creatng, &adjusted_navigation_position);
     }
     if ((hugging_blocked_flags & 2) != 0)
     {
@@ -1204,7 +1212,7 @@ static signed char get_starting_angle_and_side_of_hug(
         {
             target_movement_position.x.val = move_coord_with_angle_x(creatng->mappos.x.val, COORD_PER_STL, navi->angle);
             target_movement_position.y.val = move_coord_with_angle_y(creatng->mappos.y.val, COORD_PER_STL, navi->angle);
-            target_movement_position.z.val = get_thing_height_at(creatng, &target_movement_position);
+            target_movement_position.z.val = get_thing_height_at_xy(creatng, &target_movement_position);
             if (creature_cannot_move_directly_to_with_collide(creatng, &target_movement_position, slab_flags, crt_owner_flags) == 4)
             {
                 get_starting_angle_and_side_of_hug_sub1(creatng, &target_movement_position, slab_flags, IGNORE_SLAB_OWNER_CHECK);
@@ -1222,7 +1230,7 @@ static signed char get_starting_angle_and_side_of_hug(
             creatng->move_angle_xy = angle_of_wall_hug;
             target_movement_position.x.val = move_coord_with_angle_x(creatng->mappos.x.val, COORD_PER_STL, navi->angle);
             target_movement_position.y.val = move_coord_with_angle_y(creatng->mappos.y.val, COORD_PER_STL, navi->angle);
-            target_movement_position.z.val = get_thing_height_at(creatng, &target_movement_position);
+            target_movement_position.z.val = get_thing_height_at_xy(creatng, &target_movement_position);
             check_forward_for_prospective_hugs(
                 creatng,
                 &target_movement_position,
@@ -1323,7 +1331,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
                 pos.y.val = nav_radius + creatng->mappos.y.val - COORD_PER_STL;
                 pos.y.stl.pos = (COORD_PER_STL-1);
                 pos.y.val -= nav_radius;
-                pos.z.val = get_thing_height_at(creatng, &pos);
+                pos.z.val = get_thing_height_at_xy(creatng, &pos);
                 break;
             }
             return false;
@@ -1334,7 +1342,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
                 pos.x.val = creatng->mappos.x.val - nav_radius + COORD_PER_STL;
                 pos.x.stl.pos = 0;
                 pos.x.val += nav_radius;
-                pos.z.val = get_thing_height_at(creatng, &pos);
+                pos.z.val = get_thing_height_at_xy(creatng, &pos);
                 break;
             }
             return false;
@@ -1345,7 +1353,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
                 pos.y.val = creatng->mappos.y.val - nav_radius + COORD_PER_STL;
                 pos.y.stl.pos = 0;
                 pos.y.val += nav_radius;
-                pos.z.val = get_thing_height_at(creatng, &pos);
+                pos.z.val = get_thing_height_at_xy(creatng, &pos);
                 break;
             }
             return false;
@@ -1356,7 +1364,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
                 pos.x.val = nav_radius + creatng->mappos.x.val - COORD_PER_STL;
                 pos.x.stl.pos = (COORD_PER_STL-1);
                 pos.x.val -= nav_radius;
-                pos.z.val = get_thing_height_at(creatng, &pos);
+                pos.z.val = get_thing_height_at_xy(creatng, &pos);
                 break;
             }
             return false;
@@ -1369,7 +1377,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
 
         next_pos.x.val = move_coord_with_angle_x(creatng->mappos.x.val,speed,quadrant_angle);
         next_pos.y.val = move_coord_with_angle_y(creatng->mappos.y.val,speed,quadrant_angle);
-        next_pos.z.val = get_thing_height_at(creatng, &next_pos);
+        next_pos.z.val = get_thing_height_at_xy(creatng, &next_pos);
         if (creature_cannot_move_directly_to_with_collide(creatng, &next_pos, slab_flags, crt_owner_flags) == 4)
         {
             stored_creature_pos = creatng->mappos;
@@ -1394,7 +1402,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
     quadrant_angle = (((unsigned char)angle_to_quadrant(angle) + 1) & 3) * DEGREES_90;
     next_pos.x.val = move_coord_with_angle_x(creatng->mappos.x.val,speed,quadrant_angle);
     next_pos.y.val = move_coord_with_angle_y(creatng->mappos.y.val,speed,quadrant_angle);
-    next_pos.z.val = get_thing_height_at(creatng, &next_pos);
+    next_pos.z.val = get_thing_height_at_xy(creatng, &next_pos);
     if (creature_cannot_move_directly_to_with_collide(creatng, &next_pos, slab_flags, crt_owner_flags) != 4)
         return false;
     stored_creature_pos = creatng->mappos;
@@ -1415,7 +1423,7 @@ static TbBool check_forward_for_prospective_hugs(struct Thing *creatng, struct C
     return true;
 }
 
-static TbBool find_approach_position_to_subtile(const struct Coord3d *srcpos, MapSubtlCoord stl_x, MapSubtlCoord stl_y, MoveSpeed spacing, struct Coord3d *aproachpos)
+static TbBool find_approach_position_to_subtile(const struct Thing *creatng, const struct Coord3d *srcpos, MapSubtlCoord stl_x, MapSubtlCoord stl_y, MoveSpeed spacing, struct Coord3d *aproachpos)
 {
     struct Coord3d targetpos;
     targetpos.x.val = subtile_coord_center(stl_x);
@@ -1431,8 +1439,7 @@ static TbBool find_approach_position_to_subtile(const struct Coord3d *srcpos, Ma
         tmpos.y.val = targetpos.y.val + dy;
         tmpos.z.val = 0;
         struct Map* mapblk = get_map_block_at(tmpos.x.stl.num, tmpos.y.stl.num);
-        if ((!map_block_invalid(mapblk)) && ((mapblk->flags & SlbAtFlg_Blocking) == 0))
-        {
+        if ((!map_block_invalid(mapblk)) && ((mapblk->flags & SlbAtFlg_Blocking) == 0) && thing_can_traverse_abyss_at(creatng, tmpos.x.stl.num, tmpos.y.stl.num)) {
             MapCoordDelta dist = get_chessboard_distance(srcpos, &tmpos);
             if (min_dist > dist)
             {
@@ -1535,15 +1542,10 @@ static SubtlCodedCoords get_map_index_of_first_block_thing_colliding_with_travel
         creatng->mappos = orig_creat_pos;
         return stl_num;
     }
-    if (endpos->x.val <= creature_pos.x.val)
-    {
-        pos.x.stl.num = creature_pos.x.stl.num - 1;
-        pos.x.stl.pos = COORD_PER_STL - 1;
-    }
-    else
-    {
-        pos.x.stl.num = creature_pos.x.stl.num + 1;
-        pos.x.stl.pos = 0;
+    if (endpos->x.val <= creature_pos.x.val) {
+        pos.x.val = subtile_coord(creature_pos.x.stl.num - 1, COORD_PER_STL - 1);
+    } else {
+        pos.x.val = subtile_coord(creature_pos.x.stl.num + 1, 0);
     }
     pos.y.val = (int)(delta_y * abs(pos.x.val - reference_y)) / delta_x + reference_x;
     pos.z.val = creature_pos.z.val;
@@ -1620,7 +1622,7 @@ static TbBool navigation_push_towards_target(struct Navigation *navi, struct Thi
         navi->first_colliding_block = stl_num;
         MapSubtlCoord stl_x = slab_subtile_center(subtile_slab(stl_num_decode_x(stl_num)));
         MapSubtlCoord stl_y = slab_subtile_center(subtile_slab(stl_num_decode_y(stl_num)));
-        find_approach_position_to_subtile(&creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
+        find_approach_position_to_subtile(creatng, &creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
         navi->angle = get_angle_xy_to(&creatng->mappos, &navi->pos_next);
         navi->navstate = NavS_WallhugDirectionCheck;
     }
@@ -1717,7 +1719,7 @@ long get_next_position_and_angle_required_to_tunnel_creature_to(struct Thing *cr
                 nav_radius = thing_nav_sizexy(creatng) / 2;
                 stl_x = slab_subtile_center(subtile_slab(stl_num_decode_x(stl_num)));
                 stl_y = slab_subtile_center(subtile_slab(stl_num_decode_y(stl_num)));
-                find_approach_position_to_subtile(&creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
+                find_approach_position_to_subtile(creatng, &creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
                 navi->angle = get_angle_xy_to(&creatng->mappos, &navi->pos_next);
                 navi->navstate = NavS_WallhugDirectionCheck;
                 return 1;
@@ -1774,7 +1776,7 @@ long get_next_position_and_angle_required_to_tunnel_creature_to(struct Thing *cr
         {
           tmpos.x.val = creatng->mappos.x.val + distance_with_angle_to_coord_x(speed, navi->angle);
           tmpos.y.val = creatng->mappos.y.val + distance_with_angle_to_coord_y(speed, navi->angle);
-          tmpos.z.val = get_thing_height_at(creatng, &tmpos);
+          tmpos.z.val = get_thing_height_at_xy(creatng, &tmpos);
           if (creature_cannot_move_directly_to_with_collide(creatng, &tmpos, SlbAtFlg_Filled|SlbAtFlg_Valuable, crt_owner_flags) == 4)
           {
               block_flags = get_hugging_blocked_flags(creatng, &tmpos, SlbAtFlg_Filled|SlbAtFlg_Valuable, crt_owner_flags);
@@ -1874,7 +1876,7 @@ long get_next_position_and_angle_required_to_tunnel_creature_to(struct Thing *cr
         nav_radius = thing_nav_sizexy(creatng) / 2;
         stl_x = slab_subtile_center(subtile_slab(stl_num_decode_x(stl_num)));
         stl_y = slab_subtile_center(subtile_slab(stl_num_decode_y(stl_num)));
-        find_approach_position_to_subtile(&creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
+        find_approach_position_to_subtile(creatng, &creatng->mappos, stl_x, stl_y, nav_radius + 385, &navi->pos_next);
         navi->angle = get_angle_xy_to(&creatng->mappos, &navi->pos_next);
         navi->wallhug_retry_counter = 0;
         navi->wallhug_state = WallhugCurrentState_None;
@@ -1946,7 +1948,7 @@ long get_next_position_and_angle_required_to_tunnel_creature_to(struct Thing *cr
         navi->first_colliding_block = stl_num;
         navi->second_colliding_block = stl_num;
         mapblk = get_map_block_at_pos(navi->first_colliding_block);
-        if ((mapblk->flags & SlbAtFlg_Blocking) != 0) {
+        if ((mapblk->flags & SlbAtFlg_Blocking) != 0 || !thing_can_traverse_abyss_at(creatng, stl_x, stl_y)) {
           return 2;
         }
         nav_radius = thing_nav_sizexy(creatng) / 2;
@@ -1975,7 +1977,7 @@ long get_next_position_and_angle_required_to_tunnel_creature_to(struct Thing *cr
         navi->first_colliding_block = stl_num;
         navi->second_colliding_block = stl_num;
         mapblk = get_map_block_at_pos(navi->first_colliding_block);
-        if ((mapblk->flags & SlbAtFlg_Blocking) != 0) {
+        if ((mapblk->flags & SlbAtFlg_Blocking) != 0 || !thing_can_traverse_abyss_at(creatng, stl_x, stl_y)) {
             return 2;
         }
         navi->navstate = NavS_WallhugInProgress;
@@ -2128,6 +2130,18 @@ short get_hug_side_options(MapSubtlCoord src_stl_x, MapSubtlCoord src_stl_y, Map
     *ostlb_y = stl_b_y;
     return 2;
 }
+
+void initialise_wallhugging_path_from_to(struct Navigation *navi, struct Coord3d *mvstart, struct Coord3d *mvend)
+{
+    navi->navstate = NavS_WallhugInProgress;
+    navi->pos_final.x.val = mvend->x.val;
+    navi->pos_final.y.val = mvend->y.val;
+    navi->pos_final.z.val = mvend->z.val;
+    navi->wallhug_state = WallhugCurrentState_None;
+    navi->wallhug_retry_counter = 0;
+    navi->push_counter = 0;
+}
+
 /******************************************************************************/
 #ifdef __cplusplus
 }

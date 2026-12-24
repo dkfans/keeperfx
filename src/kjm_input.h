@@ -20,6 +20,7 @@
 #define DK_KJMINPUT_H
 
 #include "bflib_basics.h"
+#include "gui_frontmenu.h"
 #include "globals.h"
 
 #include "bflib_keybrd.h"
@@ -79,8 +80,8 @@ extern TbBool wheel_scrolled_down;
 
 TbBool poll_inputs(void);
 
-long GetMouseX(void);
-long GetMouseY(void);
+int32_t GetMouseX(void);
+int32_t GetMouseY(void);
 short is_mouse_pressed_lrbutton(void);
 void clear_mouse_pressed_lrbutton(void);
 void update_mouse(void);
@@ -93,6 +94,7 @@ void define_key_input(void);
 void init_key_to_strings(void);
 TbBool add_input_text_to_message(char *message, int max_message_length, struct TbSpriteSheet *font, int max_width);
 
+TbBool mouse_is_over_menu(MenuID menu);
 TbBool mouse_is_over_panel_map(ScreenCoord x, ScreenCoord y);
 TbBool mouse_is_over_side_panel_bottom();
 

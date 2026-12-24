@@ -17,6 +17,8 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "observer.h"
+#include "kfx/renderer/RendererManager.h"
 #include "gui_tooltips.h"
 #include "globals.h"
 #include <stdarg.h>
@@ -29,6 +31,7 @@
 #include "gui_frontmenu.h"
 #include "frontend.h"
 #include "front_input.h"
+#include "frontmenu_ingame_evnt.h"
 #include "thing_objects.h"
 #include "thing_traps.h"
 #include "dungeon_data.h"
@@ -58,13 +61,14 @@ const char jtytext[] = "Jonty here   : ...I am writing this at 4am on Keepers la
     "and the little one, Crofty, Scooper, Jason Stanton [a cup of coffee], Aaron Senna, Mike Dorell, Ian Howie, Helen Thain, Alex Forest-Hay, Lee Hazelwood, Vicky Arnold, Guy Simmons, Shin, Val Taylor.... If I forgot you I am sorry... but sleep is due to me... and I have a dream to live...";
 
 /******************************************************************************/
-
-float render_tooltip_scroll_offset; // Rendering float
-float render_tooltip_scroll_timer; // Rendering float
 struct ToolTipBox tool_tip_box;
-
-
 struct TooltipDebugInfo tool_tip_dbg = {0};
+/******************************************************************************/
+
+static float render_tooltip_scroll_offset; // Rendering float
+static float render_tooltip_scroll_timer; // Rendering float
+static unsigned short tool_tip_time;
+static unsigned short help_tip_time;
 
 /******************************************************************************/
 static inline void reset_scrolling_tooltip(void)
@@ -128,9 +132,10 @@ static inline void clear_gui_tooltip_button(void)
     tool_tip_box.gbutton = NULL;
 }
 
-TbBool cursor_moved_to_new_subtile(struct PlayerInfo *player)
+TbBool cursor_moved_to_new_subtile(NetUserId user)
 {
-    return ((player->cursor_subtile_x != player->previous_cursor_subtile_x) || (player->cursor_subtile_y != player->previous_cursor_subtile_y));
+    const struct UserState* ustate = get_user_state(user);
+    return ((ustate->cursor_subtile_x != ustate->previous_cursor_subtile_x) || (ustate->cursor_subtile_y != ustate->previous_cursor_subtile_y));
 }
 
 TbBool setup_trap_tooltips(struct Coord3d *pos)
@@ -140,11 +145,12 @@ TbBool setup_trap_tooltips(struct Coord3d *pos)
     struct Thing* thing = get_trap_at_subtile_of_model_and_owned_by(pos->x.stl.num, pos->y.stl.num, -1, -1);
     //thing = get_trap_for_slab_position(subtile_slab(pos->x.stl.num),subtile_slab(pos->y.stl.num));
     if (thing_is_invalid(thing)) return false;
-    struct PlayerInfo* player = get_my_player();
+    const struct PlayerInfo *player = get_displayed_player();
+    const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
     if ((thing->trap.revealed == 0) && (player->id_number != thing->owner))
         return false;
     update_gui_tooltip_target(thing);
-    if ((help_tip_time > 20) || (player->work_state == PSt_CreatrQuery))
+    if ((help_tip_time > 20) || (ustate->work_state == PSt_CreatrQuery))
     {
         struct TrapConfigStats* trapst = get_trap_model_stats(thing->model);
         set_gui_tooltip_box_fmt(4,"%s",get_string(trapst->name_stridx));
@@ -159,8 +165,8 @@ TbBool setup_object_tooltips(struct Coord3d *pos)
 {
     long i;
     SYNCDBG(18,"Starting");
-    struct PlayerInfo* player = get_my_player();
-    struct Thing* thing = thing_get(player->thing_under_hand);
+    const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
+    struct Thing* thing = thing_get(get_user_thing_under_hand(get_displayed_user()));
     if (!thing_is_object(thing))
     {
         thing = get_nearest_object_with_tooltip_at_position(pos->x.stl.num, pos->y.stl.num,0);
@@ -178,9 +184,9 @@ TbBool setup_object_tooltips(struct Coord3d *pos)
     {
         update_gui_tooltip_target(thing);
         objst = get_object_model_stats(thing->model);
-        if ((objst->tooltip_stridx >= 0) && (objst->tooltip_stridx != GUIStr_Empty))
+        if ((objst->tooltip_stridx >= 0) && (!string_idx_is_empty(objst->tooltip_stridx)))
         {
-            if ((help_tip_time > 20) || (player->work_state == PSt_CreatrQuery))
+            if ((help_tip_time > 20) || (ustate->work_state == PSt_CreatrQuery))
             {
                 set_gui_tooltip_box_fmt(5, "%s", get_string(objst->tooltip_stridx));
             }
@@ -208,7 +214,7 @@ TbBool setup_object_tooltips(struct Coord3d *pos)
                     {
                         i = box_thing_to_special(thing);
                         int32_t strngindex = get_special_description_strindex(i);
-                        if (strngindex != GUIStr_Empty)
+                        if (!string_idx_is_empty(strngindex))
                         {
                             set_gui_tooltip_box_fmt(5, "%s", get_string(strngindex));
                         }
@@ -243,20 +249,25 @@ TbBool setup_object_tooltips(struct Coord3d *pos)
                 return true;
             }
             else
-            if (objst->related_creatr_model)
             {
-                update_gui_tooltip_target(thing);
-                if ((help_tip_time > 20) || (player->work_state == PSt_CreatrQuery))
-                {
-                    struct CreatureModelConfig* crconf = creature_stats_get(objst->related_creatr_model);
-                    const struct RoomConfigStats* roomst = get_room_kind_stats(RoK_LAIR);     //TODO use a separate string for creature lair object than for lair room
-                    set_gui_tooltip_box_fmt(5, "%s %s", get_string(crconf->namestr_idx), get_string(roomst->name_stridx)); // (creature) Lair
+                ThingModel crmodel = objst->related_creatr_model;
+                if (thing_is_lair_totem(thing)) {
+                    struct Thing* creatng = thing_get(thing->lair.belongs_to);
+                    if (thing_is_creature(creatng)) {
+                        crmodel = creatng->model;
+                    }
                 }
-                else
-                {
-                    help_tip_time++;
+                if (crmodel != 0) {
+                    update_gui_tooltip_target(thing);
+                    if ((help_tip_time > 20) || (ustate->work_state == PSt_CreatrQuery)) {
+                        struct CreatureModelConfig* crconf = creature_stats_get(crmodel);
+                        const struct RoomConfigStats* roomst = get_room_kind_stats(RoK_LAIR);     //TODO use a separate string for creature lair object than for lair room
+                        set_gui_tooltip_box_fmt(5, "%s %s", get_string(crconf->namestr_idx), get_string(roomst->name_stridx)); // (creature) Lair
+                    } else {
+                        help_tip_time++;
+                    }
+                    return true;
                 }
-                return true;
             }
         }
     }
@@ -271,14 +282,14 @@ short setup_land_tooltips(struct Coord3d *pos)
   struct SlabMap* slb = get_slabmap_for_subtile(pos->x.stl.num, pos->y.stl.num);
   long skind = slb->kind;
   struct SlabConfigStats* slabst = get_slab_kind_stats(skind);
-  if (slabst->tooltip_stridx == GUIStr_Empty)
+  if (string_idx_is_empty(slabst->tooltip_stridx))
     return false;
   update_gui_tooltip_target((void *)(uintptr_t)skind);
-  struct PlayerInfo* player = get_my_player();
-  struct Thing *handthing = thing_get(player->thing_under_hand);
-  TbBool in_query_mode = (player->work_state == PSt_CreatrQuery || player->work_state == PSt_QueryAll);
+  const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
+  struct Thing *handthing = thing_get(get_user_thing_under_hand(get_displayed_user()));
+  TbBool in_query_mode = (ustate->work_state == PSt_CreatrQuery || ustate->work_state == PSt_QueryAll);
   if (in_query_mode == false) {
-      if (cursor_moved_to_new_subtile(player) || thing_exists(handthing)) {
+      if (cursor_moved_to_new_subtile(get_displayed_user()) || thing_exists(handthing)) {
           return false;
       }
       unsigned short delay_time = tool_tip_dbg.land_coord ? 10 : 50;
@@ -306,15 +317,15 @@ short setup_room_tooltips(struct Coord3d *pos)
   if (room_is_invalid(room))
     return false;
   int stridx = roomst->name_stridx;
-  if (stridx == GUIStr_Empty)
+  if (string_idx_is_empty(stridx))
     return false;
   update_gui_tooltip_target(room);
-  struct PlayerInfo* player = get_my_player();
-  struct Thing *handthing = thing_get(player->thing_under_hand);
+  const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
+  struct Thing *handthing = thing_get(get_user_thing_under_hand(get_displayed_user()));
 
-  TbBool in_query_mode = (player->work_state == PSt_CreatrQuery || player->work_state == PSt_QueryAll);
+  TbBool in_query_mode = (ustate->work_state == PSt_CreatrQuery || ustate->work_state == PSt_QueryAll);
   if (in_query_mode == false) {
-      if (cursor_moved_to_new_subtile(player) || thing_exists(handthing)) {
+      if (cursor_moved_to_new_subtile(get_displayed_user()) || thing_exists(handthing)) {
           return false;
       }
       if (help_tip_time <= 50) {
@@ -348,7 +359,7 @@ short setup_scrolling_tooltips(struct Coord3d *mappos)
 void setup_gui_tooltip(struct GuiButton* gbtn)
 {
     long k;
-    if (gbtn->tooltip_stridx == GUIStr_Empty)
+    if (string_idx_is_empty(gbtn->tooltip_stridx))
         return;
     if (!settings.tooltips_on)
         return;
@@ -395,13 +406,17 @@ void setup_gui_tooltip(struct GuiButton* gbtn)
 
 TbBool gui_button_tooltip_update(int gbtn_idx)
 {
+  if (observer_get_view_packet() != NULL) {
+      clear_gui_tooltip_button();
+      return false;
+  }
   if ((gbtn_idx < 0) || (gbtn_idx >= ACTIVE_BUTTONS_COUNT))
   {
     clear_gui_tooltip_button();
     return false;
   }
   int tooltip_delay;
-  struct PlayerInfo* player = get_my_player();
+  const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
   struct GuiButton* gbtn = &active_buttons[gbtn_idx];
   if ((get_active_menu(gbtn->gmenu_idx)->visual_state == 2) && ((gbtn->btype_value & LbBFeF_NoTooltip) == 0))
   {
@@ -423,7 +438,7 @@ TbBool gui_button_tooltip_update(int gbtn_idx)
             }
         }
 
-        if ( (tool_tip_time > tooltip_delay) || (player->work_state == PSt_CreatrQuery) )
+        if ( (tool_tip_time > tooltip_delay) || (ustate->work_state == PSt_CreatrQuery) )
         {
           if (gbtn->has_shown_before == 0) {
             gbtn->has_shown_before = 1;
@@ -452,24 +467,49 @@ TbBool gui_button_tooltip_update(int gbtn_idx)
 
 TbBool input_gameplay_tooltips(TbBool gameplay_on)
 {
+    static PlayerNumber previous_player = PLAYER_NEUTRAL;
+    static MapCoord previous_x;
+    static MapCoord previous_y;
     SYNCDBG(17,"Starting");
     TbBool shown = false;
-    struct PlayerInfo* player = get_my_player();
-    if ((gameplay_on) && (tool_tip_time == 0) && (!busy_doing_gui))
-    {
-      struct Camera *camera = get_player_active_camera(player);
-      if (camera == NULL)
-        {
-            ERRORLOG("No active camera");
-            return false;
+    const struct PlayerInfo *player = get_displayed_player();
+    const struct Packet *watched = observer_get_view_packet();
+    TbBool over_gui = gameplay_cursor_is_over_gui();
+    PlayerNumber watched_player = PLAYER_NEUTRAL;
+    if (watched != NULL) {
+        watched_player = player->id_number;
+        if (previous_x != watched->pos_x || previous_y != watched->pos_y) {
+            clear_gui_tooltip_target();
         }
-        struct Coord3d mappos;
-      if (screen_to_map(get_local_camera(camera), GetMouseX(), GetMouseY(), &mappos))
-        {
-            if (subtile_revealed(mappos.x.stl.num,mappos.y.stl.num, player->id_number))
-            {
-                if (player->view_mode != PVM_CreatureView)
-                    shown = setup_scrolling_tooltips(&mappos);
+        previous_x = watched->pos_x;
+        previous_y = watched->pos_y;
+        if (over_gui || !flag_is_set(watched->control_flags, PCtr_MapCoordsValid)) {
+            clear_gui_tooltip_target();
+        }
+    }
+    if (previous_player != watched_player) {
+        clear_gui_tooltip_target();
+        previous_player = watched_player;
+    }
+    if (gameplay_on && tool_tip_time == 0 && !over_gui) {
+        struct Coord3d mappos = {0};
+        TbBool valid_position = false;
+        if (watched != NULL) {
+            valid_position = flag_is_set(watched->control_flags, PCtr_MapCoordsValid);
+            mappos.x.val = watched->pos_x;
+            mappos.y.val = watched->pos_y;
+        } else {
+            struct Camera *camera = get_local_active_camera();
+            if (camera == NULL) {
+                ERRORLOG("No active camera");
+                return false;
+            }
+            valid_position = screen_to_map(camera, GetMouseX(), GetMouseY(), &mappos);
+        }
+        if (valid_position && subtile_revealed(mappos.x.stl.num, mappos.y.stl.num, player->id_number)) {
+            const unsigned char view_type = get_displayed_view_type();
+            if (view_type != PVT_CreatureContrl && view_type != PVT_CreaturePasngr) {
+                shown = setup_scrolling_tooltips(&mappos);
             }
         }
     }
@@ -477,6 +517,21 @@ TbBool input_gameplay_tooltips(TbBool gameplay_on)
         reset_scrolling_tooltip();
     SYNCDBG(19,"Finished");
     return shown;
+}
+
+void update_paused_message_tooltip(void)
+{
+    static TbBool shown = false;
+    if (settings.tooltips_on && mouse_is_over_paused_message()) {
+        if (!shown) {
+            reset_scrolling_tooltip();
+        }
+        set_gui_tooltip_box_fmt(1, "%s", get_string(GUIStr_ClickToUnpause));
+        shown = true;
+    } else if (shown) {
+        clear_flag(tool_tip_box.flags, TTip_Visible);
+        shown = false;
+    }
 }
 
 void toggle_tooltips(void)
@@ -497,7 +552,7 @@ void toggle_tooltips(void)
 
 void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, long ttheight, long viswidth)
 {
-    unsigned int flg_mem = lbDisplay.DrawFlags;
+    unsigned int flg_mem = RendererGetDrawFlags();
     if (ttwidth > viswidth)
     {
         if (render_tooltip_scroll_timer <= 0)
@@ -505,10 +560,10 @@ void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, lo
             if (-ttwidth >= render_tooltip_scroll_offset)
               render_tooltip_scroll_offset = viswidth;
             else
-              render_tooltip_scroll_offset -= ((MyScreenHeight >= 400) ? 4.0 : 2.0) * game.delta_time;
+              render_tooltip_scroll_offset -= ((MyScreenHeight >= 400) ? 4.0 : 2.0) * local_state.delta_time;
         } else
         {
-            render_tooltip_scroll_timer -= 1.0 * game.delta_time;
+            render_tooltip_scroll_timer -= 1.0 * local_state.delta_time;
             if (render_tooltip_scroll_timer < 0)
               render_tooltip_scroll_offset = 0;
         }
@@ -516,7 +571,7 @@ void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, lo
     if (tttext != NULL)
     {
         long x = pos_x + scale_ui_value(26);
-        lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+        RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
         long y = pos_y - scale_ui_value(ttheight + 28);
         if (x > MyScreenWidth)
           x = MyScreenWidth;
@@ -533,7 +588,7 @@ void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, lo
         if (tttext[0] != '\0')
         {
             draw_slab64k(x, y, units_per_pixel_ui, scale_ui_value_lofi(viswidth), scale_ui_value_lofi(ttheight));
-            lbDisplay.DrawFlags = 0;
+            RendererSetDrawFlags(0);
             int tx_units_per_px, tx, ty;
             if ( (MyScreenHeight < 400) && (dbc_initialized && dbc_enabled) )
             {
@@ -552,8 +607,8 @@ void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, lo
             LbTextDrawResized(tx, ty, tx_units_per_px, tttext);
         }
     }
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenHeight/pixel_size, MyScreenWidth/pixel_size);
-    lbDisplay.DrawFlags = flg_mem;
+    LbTextSetWindow(0, 0, MyScreenHeight, MyScreenWidth);
+    RendererSetDrawFlags(flg_mem);
 }
 
 long find_string_length_to_first_character(char *str, char fch)
@@ -577,7 +632,7 @@ long find_string_width_to_first_character(char *str, char fch)
     len = sizeof(text)-1;
   }
   snprintf(text, len, "%s", str);
-  return pixel_size * LbTextStringWidth(text);
+  return LbTextStringWidth(text);
 }
 
 void move_characters_forward_and_fill_empty_space(char *str,long move_pos,long shift,long clear_pos,long dst_pos,char fill_ch)
@@ -599,7 +654,7 @@ long find_and_pad_string_width_to_first_character(char *str, char fch)
 {
     long len = find_string_length_to_first_character(str, fch);
     long fill_len = 10 - len;
-    if (fill_len > 0)
+    if ((fill_len > 0) && (str[len] != '\0'))
     {
         // Moving characters after fch beyond the tooltip box size
         move_characters_forward_and_fill_empty_space(str, 10, fill_len, len, strlen(str) + 9, ' ');
@@ -610,18 +665,17 @@ long find_and_pad_string_width_to_first_character(char *str, char fch)
 
 void draw_tooltip_at(long ttpos_x,long ttpos_y,char *tttext)
 {
-  if (tttext == NULL)
+  if ((tttext == NULL) || (tttext[0] == '\0'))
     return;
-  unsigned int flg_mem = lbDisplay.DrawFlags;
-  lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+  unsigned int flg_mem = RendererGetDrawFlags();
+  RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
   long hdwidth = find_and_pad_string_width_to_first_character(tttext, ':');
   long ttwidth = LbTextStringWidth(tttext);
   long ttheight = LbTextStringHeight(tttext);
-  lbDisplay.DrawFlags = flg_mem;
-  struct PlayerInfo* player = get_my_player();
+  RendererSetDrawFlags(flg_mem);
   long pos_x = ttpos_x;
   long pos_y = ttpos_y;
-  if (player->view_type == PVT_MapScreen)
+  if (get_displayed_view_type() == PVT_MapScreen)
   {
       pos_y = GetMouseY() + scale_ui_value(24);
       if (pos_y > MyScreenHeight - scale_ui_value(104))
@@ -635,17 +689,21 @@ void draw_tooltip_at(long ttpos_x,long ttpos_y,char *tttext)
 void draw_tooltip(void)
 {
     SYNCDBG(7,"Starting");
-    LbTextSetFont(winfont);
-    if ((tool_tip_box.flags & TTip_Visible) != 0)
-    {
-      if (tool_tip_box.box_type != 0) {
-          tool_tip_box.pos_x = GetMouseX();
-          long y_offset = scale_ui_value(86);
-          tool_tip_box.pos_y = GetMouseY() + y_offset;
+    if (tool_tip_box.box_type != 0 || observer_get_view_packet() != NULL) {
+        int32_t x;
+        int32_t y;
+        if (get_gameplay_cursor_position(&x, &y)) {
+            tool_tip_box.pos_x = x;
+            tool_tip_box.pos_y = y + scale_ui_value(86);
+        } else {
+            clear_flag(tool_tip_box.flags, TTip_Visible);
         }
+    }
+    LbTextSetFont(winfont);
+    if (flag_is_set(tool_tip_box.flags,TTip_Visible)) {
         draw_tooltip_at(tool_tip_box.pos_x,tool_tip_box.pos_y,tool_tip_box.text);
     }
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 /******************************************************************************/

@@ -17,6 +17,8 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
+#include "kfx/display/Display.h"
 #include "vidmode.h"
 
 #include "globals.h"
@@ -35,7 +37,6 @@
 #include "front_simple.h"
 #include "front_landview.h"
 #include "frontend.h"
-#include "game_heap.h"
 #include "gui_draw.h"
 #include "gui_parchment.h"
 #include "gui_topmsg.h"
@@ -55,20 +56,6 @@
 extern "C" {
 #endif
 /******************************************************************************/
-TbScreenMode switching_vidmodes[] = {
-  Lb_SCREEN_MODE_320_200_8,
-  Lb_SCREEN_MODE_640_480_8,
-  Lb_SCREEN_MODE_INVALID,
-  Lb_SCREEN_MODE_INVALID,
-  Lb_SCREEN_MODE_INVALID,
-  Lb_SCREEN_MODE_INVALID,
-  };
-
-
-static TbScreenMode failsafe_vidmode = Lb_SCREEN_MODE_320_200_8;
-static TbScreenMode movies_vidmode   = Lb_SCREEN_MODE_640_480_8;
-static TbScreenMode frontend_vidmode = Lb_SCREEN_MODE_640_480_8;
-
 //struct IPOINT_2D units_per_pixel;
 unsigned short units_per_pixel_min;
 unsigned short units_per_pixel_width;
@@ -87,13 +74,11 @@ unsigned long landview_frame_movement_scale_x;
 unsigned long landview_frame_movement_scale_y;
 long base_mouse_sensitivity = 256;
 
-static TbBool force_video_mode_reset = true;
 struct TbSpriteSheet * pointer_sprites = NULL;
 struct MapLevelInfo map_info;
 
-TbBool MinimalResolutionSetup;
-
 struct TbColorTables pixmap;
+TbBool fade_tables_ready = 0;
 struct TbAlphaTables alpha_sprite_table;
 unsigned char white_pal[256];
 unsigned char red_pal[256];
@@ -127,6 +112,9 @@ short LoadVRes256Data(long scrbuf_size)
     if (!winfont || !font_sprites || !button_sprites || !gui_panel_sprites || LbDataLoadAll(gui_load_files_640)) {
         return 0;
     }
+    // gui_slab was just (re)loaded by the LbDataLoadAll() call above --
+    // notify the active renderer so GL can (re)upload its cached slab texture.
+    RendererUpdateSlabTexture(gui_slab, GUI_SLAB_DIMENSION);
     return 1;
 }
 
@@ -137,11 +125,16 @@ void FreeVRes256Data(void)
     free_spritesheet(&button_sprites);
     free_spritesheet(&gui_panel_sprites);
     LbDataFreeAll(gui_load_files_640);
+    LbTextInvalidateFontGeneration();
 }
 
 short LoadVResMinimal(void)
 {
     button_sprites = load_spritesheet("data/gui1-32.dat", "data/gui1-32.tab");
+    // Land View runs with the minimal front-end resource set, but its standalone
+    // information box recreates the normal in-game panel and therefore needs the
+    // high-resolution GUI2 art instead of the reduced gui2-32 sheet.
+    gui_panel_sprites = load_spritesheet("data/gui2-64.dat", "data/gui2-64.tab");
 #ifdef SPRITE_FORMAT_V2
     frontend_font[0] = load_font("ldata/frontft1-64.dat", "ldata/frontft1-64.tab");
     frontend_font[1] = load_font("ldata/frontft2-64.dat", "ldata/frontft2-64.tab");
@@ -153,7 +146,7 @@ short LoadVResMinimal(void)
     frontend_font[2] = load_font("ldata/frontft3.dat", "ldata/frontft3.tab");
     frontend_font[3] = load_font("ldata/frontft4.dat", "ldata/frontft4.tab");
 #endif
-    return button_sprites && frontend_font[0] && frontend_font[1] && frontend_font[2] &&
+    return button_sprites && gui_panel_sprites && frontend_font[0] && frontend_font[1] && frontend_font[2] &&
         frontend_font[3] && LbDataLoadAll(front_load_files_minimal_640) == 0;
 }
 
@@ -163,7 +156,9 @@ void FreeVResMinimal(void)
         free_font(&frontend_font[i]);
     }
     free_spritesheet(&button_sprites);
+    free_spritesheet(&gui_panel_sprites);
     LbDataFreeAll(front_load_files_minimal_640);
+    LbTextInvalidateFontGeneration();
 }
 
 /**
@@ -199,6 +194,9 @@ short LoadMcgaData(void)
   winfont = load_font("data/font2-32.dat", "data/font2-32.tab");
   font_sprites = load_font("data/font1-32.dat", "data/font1-32.tab");
   gui_panel_sprites = load_spritesheet("data/gui2-32.dat", "data/gui2-32.tab");
+  // gui_slab was just (re)loaded by the LbDataLoad() loop above --
+  // notify the active renderer so GL can (re)upload its cached slab texture.
+  RendererUpdateSlabTexture(gui_slab, GUI_SLAB_DIMENSION);
   return button_sprites && winfont && font_sprites && gui_panel_sprites && (ferror == 0);
 }
 
@@ -209,57 +207,7 @@ void FreeMcgaData(void)
     free_font(&font_sprites);
     free_spritesheet(&button_sprites);
     free_spritesheet(&gui_panel_sprites);
-}
-
-void set_game_vidmode(uint i, TbScreenMode nmode)
-{
-  switching_vidmodes[i%MAX_GAME_VIDMODE_COUNT]=nmode;
-}
-
-TbScreenMode get_game_vidmode(uint i)
-{
-  return switching_vidmodes[i%MAX_GAME_VIDMODE_COUNT];
-}
-
-TbScreenMode try_failsafe_vidmode(void)
-{
-  // Check the failsafe mode
-  if (!LbScreenIsModeAvailable(failsafe_vidmode, display_id))
-  {
-      ERRORLOG("Failsafe video mode (mode %d) is invalid.",(int)failsafe_vidmode);
-      return Lb_SCREEN_MODE_INVALID;
-  }
-  return failsafe_vidmode;
-}
-
-TbScreenMode get_failsafe_vidmode(void)
-{
-  return failsafe_vidmode;
-}
-
-void set_failsafe_vidmode(TbScreenMode nmode)
-{
-  failsafe_vidmode=nmode;
-}
-
-TbScreenMode get_movies_vidmode(void)
-{
-  return movies_vidmode;
-}
-
-void set_movies_vidmode(TbScreenMode nmode)
-{
-  movies_vidmode=nmode;
-}
-
-TbScreenMode get_frontend_vidmode(void)
-{
-  return frontend_vidmode;
-}
-
-void set_frontend_vidmode(TbScreenMode nmode)
-{
-  frontend_vidmode=nmode;
+    LbTextInvalidateFontGeneration();
 }
 
 void load_pointer_file(short hi_res)
@@ -495,237 +443,11 @@ void unload_pointer_file(short hi_res)
     free_spritesheet(&pointer_sprites);
 }
 
-TbBool init_fades_table(void)
-{
-    char* fname = prepare_file_path(FGrp_StdData, "tables.dat");
-    SYNCDBG(0,"Reading fade table file \"%s\".",fname);
-    if (LbFileLoadAt(fname, &pixmap) != sizeof(struct TbColorTables))
-    {
-        compute_fade_tables(&pixmap,engine_palette,engine_palette);
-        LbFileSaveAt(fname, &pixmap, sizeof(struct TbColorTables));
-    }
-    lbDisplay.FadeTable = pixmap.fade_tables;
-    TbPixel cblack = 144;
-    // Update black color
-    for (long i = 0; i < 8192; i++)
-    {
-        if (pixmap.fade_tables[i] == 0) {
-            pixmap.fade_tables[i] = cblack;
-        }
-    }
-    return true;
-}
-
-TbBool init_alpha_table(void)
-{
-    char* fname = prepare_file_path(FGrp_StdData, "alpha.col");
-    SYNCDBG(0,"Reading alpha color table file \"%s\".",fname);
-    // Loading file data
-    if (LbFileLoadAt(fname, &alpha_sprite_table) != sizeof(struct TbAlphaTables))
-    {
-        compute_alpha_tables(&alpha_sprite_table,engine_palette,engine_palette);
-        LbFileSaveAt(fname, &alpha_sprite_table, sizeof(struct TbAlphaTables));
-    }
-    return true;
-}
-
-TbBool init_rgb2idx_table(void)
-{
-    char* fname = prepare_file_path(FGrp_StdData, "colours.col");
-    SYNCDBG(0,"Reading rgb-to-index color table file \"%s\".",fname);
-    // Loading file data
-    if (LbFileLoadAt(fname, &colours) != sizeof(TbRGBColorTable))
-    {
-        compute_rgb2idx_table(colours,engine_palette);
-        LbFileSaveAt(fname, &colours, sizeof(TbRGBColorTable));
-    }
-    return true;
-}
-
-TbBool init_redpal_table(void)
-{
-    char* fname = prepare_file_path(FGrp_StdData, "redpal.col");
-    SYNCDBG(0,"Reading red-blended color table file \"%s\".",fname);
-    // Loading file data
-    if (LbFileLoadAt(fname, &red_pal) != 256)
-    {
-        compute_shifted_palette_table(red_pal, engine_palette, engine_palette, 20, -10, -10);
-        LbFileSaveAt(fname, &red_pal, 256);
-    }
-    return true;
-}
-
-TbBool init_whitepal_table(void)
-{
-    char* fname = prepare_file_path(FGrp_StdData, "whitepal.col");
-    SYNCDBG(0,"Reading white-blended color table file \"%s\".",fname);
-    // Loading file data
-    if (LbFileLoadAt(fname, &white_pal) != 256)
-    {
-        compute_shifted_palette_table(white_pal, engine_palette, engine_palette, 48, 48, 48);
-        LbFileSaveAt(fname, &white_pal, 256);
-    }
-    return true;
-}
-
-void init_colours(void)
-{
-    init_rgb2idx_table();
-    init_redpal_table();
-    init_whitepal_table();
-}
-
-char *get_vidmode_name(TbScreenMode mode)
-{
-    TbScreenModeInfo* curr_mdinfo = LbScreenGetModeInfo(mode);
-    return curr_mdinfo->Desc;
-}
-
-/**
- * Set up a new screen mode suitable for playing the game.
- *
- * @param nmode The mode (index number) that we want to change to.
- * @param falisafe If TRUE the the failsafe resolution will be used if nmode is not available
- * @return Returns the mode that the screen was setup successfully with (or Lb_SCREEN_MODE_INVALID/false when the screen was not setup successfully).
- */
-TbScreenMode setup_screen_mode(TbScreenMode nmode, TbBool failsafe)
-{
-  SYNCDBG(4,"Setting up mode %d",(int)nmode);
-  TbScreenModeInfo* new_mdinfo = LbScreenGetModeInfo(nmode);
-  TbScreenMode old_mode = LbScreenActiveMode();
-  TbScreenModeInfo* old_mdinfo = LbScreenGetModeInfo(old_mode);
-  // we don't want to get the current display when using the "fill all" mode, we want to keep the old version
-  if (!(old_mdinfo->VideoFlags & Lb_VF_FILLALL))
-  {
-    display_id = LbGetCurrentDisplayIndex(); // get current display
-  }
-  // Check that the desired mode is available for the current display
-  if (!LbScreenIsModeAvailable(nmode, display_id))
-  {
-    if (failsafe)
-    {
-      ERRORLOG("Unable to setup screen resolution %s (mode %d), trying failsafe mode", new_mdinfo->Desc,(int)nmode);
-      nmode = try_failsafe_vidmode();
-      if (nmode == Lb_SCREEN_MODE_INVALID)
-      {
-        force_video_mode_reset = true;
-        return Lb_SCREEN_MODE_INVALID;
-      }
-    }
-    else
-    {
-      ERRORLOG("Unable to setup screen resolution %s (mode %d)", new_mdinfo->Desc,(int)nmode);
-      return Lb_SCREEN_MODE_INVALID;
-    }
-    new_mdinfo = LbScreenGetModeInfo(nmode);
-  }
-  if (!force_video_mode_reset)
-  {
-    if ((nmode == old_mode) && (!MinimalResolutionSetup))
-    {
-      SYNCDBG(6,"Mode %d already active, no changes.",(int)nmode);
-      return nmode;
-    }
-  }
-  TbBool hi_res = ((LbGraphicsScreenHeight() < 400) ? false : true);
-  long lens_mem = game.applied_lens_type;
-  unsigned int flg_mem = lbDisplay.DrawFlags;
-  TbBool was_minimal_res = (MinimalResolutionSetup || force_video_mode_reset);
-  set_pointer_graphic_none();
-  if (LbGraphicsScreenHeight() < 200)
-  {
-      WARNLOG("Unhandled previous Screen Mode %d, Reset skipped",(int)old_mode);
-  } else
-  {
-    if (!MinimalResolutionSetup)
-    {
-      reset_eye_lenses();
-      reset_heap_manager();
-      unload_pointer_file(hi_res);
-    }
-    if (nmode != old_mode)
-        LbScreenReset(false);
-    if (MinimalResolutionSetup) {
-      if (hi_res) {
-        FreeVResMinimal();
-      }
-    } else {
-      if (hi_res) {
-        FreeVRes256Data();
-      } else {
-        FreeMcgaData();
-      }
-    }
-    if (!hi_res) ERRORLOG("MCGA Minimal not allowed (Reset)");
-    MinimalResolutionSetup = false;
-  }
-  hi_res = ((new_mdinfo->Height < 400) ? false : true);
-  if (new_mdinfo->Height < 200)
-  {
-      ERRORLOG("Unhandled Screen Mode %d, setup failed",(int)nmode);
-      force_video_mode_reset = true;
-      return Lb_SCREEN_MODE_INVALID;
-  } else
-  {
-    SYNCDBG(6,"Entering %s mode %d, resolution %dx%d.",hi_res?"hi-res":"low-res",(int)nmode,(int)new_mdinfo->Width,(int)new_mdinfo->Height);
-    if (hi_res)
-    {
-      if (!LoadVRes256Data((long)new_mdinfo->Width*(long)new_mdinfo->Height))
-      {
-        ERRORLOG("Unable to load VRes256 data files");
-        force_video_mode_reset = true;
-        return Lb_SCREEN_MODE_INVALID;
-      }
-    }
-    else
-    {
-      if (!LoadMcgaData())
-      {
-        ERRORLOG("Loading Mcga files failed");
-        force_video_mode_reset = true;
-        return Lb_SCREEN_MODE_INVALID;
-      }
-    }
-    if ((nmode != old_mode) || (was_minimal_res))
-    {
-        if (LbScreenSetup(nmode, new_mdinfo->Width, new_mdinfo->Height, engine_palette, (hi_res ? 1 : 2), 0) < Lb_SUCCESS)
-        {
-          ERRORLOG("Unable to setup screen resolution %s (mode %d)", new_mdinfo->Desc,(int)nmode);
-          force_video_mode_reset = true;
-          return Lb_SCREEN_MODE_INVALID;
-        }
-    }
-    load_pointer_file(hi_res);
-  }
-  LbScreenClear(0);
-  LbScreenSwap();
-  update_screen_mode_data(new_mdinfo->Width, new_mdinfo->Height);
-  if (parchment_loaded)
-    reload_parchment_file(hi_res);
-  reinitialise_eye_lens(lens_mem);
-  lbDisplay.DrawFlags = flg_mem;
-  setup_heap_manager();
-  force_video_mode_reset = false;
-  SYNCDBG(8,"Finished");
-  return nmode;
-}
-
 TbBool update_screen_mode_data(long width, long height)
 {
-  // if ((width >= 640) && (height >= 400))
-  // {
-    pixel_size = 1;
-    /*
-  } else
-  {
-    pixel_size = 2;
-  }
-  */
-  long psize = pixel_size;
-
-  MyScreenWidth = width * psize;
-  MyScreenHeight = height * psize;
-  pixels_per_block = 16 * psize;
+  MyScreenWidth = width;
+  MyScreenHeight = height;
+  pixels_per_block = 16;
 
 
   // Adjust scaling factor (units per pixel) based on window resolution compared to the original DK resolutions
@@ -756,287 +478,184 @@ TbBool update_screen_mode_data(long width, long height)
 
   LbMouseChangeMoveRatio(base_mouse_sensitivity, base_mouse_sensitivity);
   LbMouseSetPointerHotspot(0, 0);
-  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
-  LbTextSetWindow(0, 0, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+  LbScreenSetGraphicsWindow(0, 0, MyScreenWidth, MyScreenHeight);
+  LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
   LbMouseSetup(NULL);
   return true;
 }
 
-/**
- * Set up a new screen mode suitable for the frontend or movie playback.
- *
- * @param nmode The mode (index number) that we want to change to.
- * @return Returns the mode that the screen was setup successfully with (or Lb_SCREEN_MODE_INVALID/false when the screen was not setup successfully).
- */
-TbScreenMode setup_screen_mode_minimal(TbScreenMode nmode)
+enum ScreenAssetSet { SAS_None = 0, SAS_Frontend, SAS_Game };
+static enum ScreenAssetSet screen_assets = SAS_None;
+static TbBool game_art_low_res = false;
+
+TbBool screen_uses_low_res_art(void)
 {
-  SYNCDBG(4,"Setting up mode %d",(int)nmode);
-  TbScreenModeInfo* new_mdinfo = LbScreenGetModeInfo(nmode);
-  // we don't want to get the current display when using the "fill all" mode, we want to keep the old version
-  TbScreenMode old_mode = LbScreenActiveMode();
-  TbScreenModeInfo* old_mdinfo = LbScreenGetModeInfo(old_mode);
-  if (!(old_mdinfo->VideoFlags & Lb_VF_FILLALL))
-  {
-    display_id = LbGetCurrentDisplayIndex(); // get current display
-  }
-  // Check that the desired mode is available for the current display
-  if (!LbScreenIsModeAvailable(nmode, display_id))
-  {
-      ERRORLOG("Unable to setup screen resolution %s (mode %d), trying failsafe mode", new_mdinfo->Desc,(int)nmode);
-      nmode = try_failsafe_vidmode();
-      if (nmode == Lb_SCREEN_MODE_INVALID)
-      {
-        force_video_mode_reset = true;
-        return Lb_SCREEN_MODE_INVALID;
-      }
-      new_mdinfo = LbScreenGetModeInfo(nmode);
-  }
-  if (!force_video_mode_reset)
-  {
-    if ((nmode == old_mode) && (MinimalResolutionSetup))
-    {
-      SYNCDBG(6,"Mode %d already active, no changes.",(int)nmode);
-      return nmode;
-    }
-  }
-  TbBool hi_res = ((LbGraphicsScreenHeight() < 400) ? false : true);
-  ushort flg_mem = lbDisplay.DrawFlags;
-  if (LbGraphicsScreenHeight() < 200)
-  {
-    WARNLOG("Unhandled previous Screen Mode %d, Reset skipped",(int)old_mode);
-  } else
-  {
-    if (!MinimalResolutionSetup)
-    {
-      reset_eye_lenses();
-      reset_heap_manager();
-    }
-    if ((!MinimalResolutionSetup && !hi_res) || (MinimalResolutionSetup && hi_res))
-      unload_pointer_file(hi_res);
-    if ((nmode != old_mode) || (force_video_mode_reset))
-      LbScreenReset(false);
-    if (hi_res)
-    {
-      if (MinimalResolutionSetup) {
+    return RendererPhysicalHeight() < 400;
+}
+
+static void release_current_assets(void)
+{
+    if (screen_assets == SAS_Game) {
+        reset_eye_lenses();
+        RendererReleaseLevelAssets();
+        if (game_art_low_res)
+            FreeMcgaData();
+        else
+            FreeVRes256Data();
+    } else if (screen_assets == SAS_Frontend) {
         FreeVResMinimal();
-      } else {
-        FreeVRes256Data();
-      }
     }
-    else
-    {
-      if (!MinimalResolutionSetup) FreeMcgaData();
+}
+
+static TbBool load_frontend_assets(TbBool force)
+{
+    if (!force && (screen_assets == SAS_Frontend))
+        return true;
+    const struct DisplayInfo *d = Display_Current();
+    const unsigned int flg_mem = RendererGetDrawFlags();
+    if (!Display_UseMenuSurface(true)) {
+        ERRORLOG("Unable to set up the menu draw surface");
+        FatalError = 1;
+        exit_keeper = 1;
+        return false;
     }
-    MinimalResolutionSetup = false;
-  }
-  hi_res = ((new_mdinfo->Height < 400) ? false : true);
-  if (new_mdinfo->Height < 200)
-  {
-      ERRORLOG("Unhandled Screen Mode %d, setup failed",(int)nmode);
-      force_video_mode_reset = true;
-      return Lb_SCREEN_MODE_INVALID;
-  } else
-  {
-    SYNCDBG(17,"Preparing minimal %s resolution mode",(hi_res ? "high" : "low"));
-    MinimalResolutionSetup = true;
-    if (hi_res)
-    {
-      frontend_load_data_from_cd();
-      if (!LoadVResMinimal())
-      {
+    // Coming from the game the pointer sheet stays loaded, as the old minimal setup did.
+    if (screen_assets != SAS_Game)
+        unload_pointer_file(true);
+    release_current_assets();
+    screen_assets = SAS_Frontend;
+    frontend_load_data_from_cd();
+    if (!LoadVResMinimal()) {
         ERRORLOG("Unable to load VRes256 front_load minimal files");
-        force_video_mode_reset = true;
-        return Lb_SCREEN_MODE_INVALID;
-      }
-      frontend_load_data_reset();
+        screen_assets = SAS_None;
+        FatalError = 1;
+        exit_keeper = 1;
+        return false;
     }
-
-    if ((nmode != old_mode) || (force_video_mode_reset))
-    {
-        if (LbScreenSetup(nmode, new_mdinfo->Width, new_mdinfo->Height, engine_palette, (hi_res ? 1 : 2), 0) < Lb_SUCCESS)
-        {
-          ERRORLOG("Unable to setup screen resolution %s (mode %d)", new_mdinfo->Desc,(int)nmode);
-          force_video_mode_reset = true;
-          return Lb_SCREEN_MODE_INVALID;
-        }
-    }
-  }
-  LbScreenClear(0);
-  LbScreenSwap();
-  update_screen_mode_data(new_mdinfo->Width, new_mdinfo->Height);
-  lbDisplay.DrawFlags = flg_mem;
-  force_video_mode_reset = false;
-  return nmode;
+    frontend_load_data_reset();
+    update_screen_mode_data(d->width, d->height);
+    RendererSetDrawFlags(flg_mem);
+    return true;
 }
 
-/**
- * Set up a new screen mode with a blank black screen.
- *
- * @param nmode The mode (index number) that we want to change to.
- * @return Returns the mode that the screen was setup successfully with (or Lb_SCREEN_MODE_INVALID/false when the screen was not setup successfully).
- */
-TbScreenMode setup_screen_mode_zero(TbScreenMode nmode)
+static TbBool load_game_assets(TbBool force)
 {
-  SYNCDBG(4,"Setting up mode %d",(int)nmode);
-  TbScreenModeInfo* new_mdinfo = LbScreenGetModeInfo(nmode);
-  // we don't want to get the current display when using the "fill all" mode, we want to keep the old version
-  TbScreenMode old_mode = LbScreenActiveMode();
-  TbScreenModeInfo* old_mdinfo = LbScreenGetModeInfo(old_mode);
-  if (!(old_mdinfo->VideoFlags & Lb_VF_FILLALL))
-  {
-    display_id = LbGetCurrentDisplayIndex(); // get current display
-  }
-  // Check that the desired mode is available for the current display
-  if (!LbScreenIsModeAvailable(nmode, display_id))
-  {
-      ERRORLOG("Unable to setup screen resolution %s (mode %d), trying failsafe mode", new_mdinfo->Desc,(int)nmode);
-      nmode = try_failsafe_vidmode();
-      if (nmode == Lb_SCREEN_MODE_INVALID)
-      {
-        return Lb_SCREEN_MODE_INVALID;
-      }
-      new_mdinfo = LbScreenGetModeInfo(nmode);
-  }
-  LbPaletteDataFillBlack(engine_palette);
-  if (LbScreenSetup(nmode, new_mdinfo->Width, new_mdinfo->Height, engine_palette, 2, 0) < Lb_SUCCESS)
-  {
-      ERRORLOG("Unable to setup screen resolution %s (mode %d)", new_mdinfo->Desc,(int)nmode);
-      return Lb_SCREEN_MODE_INVALID;
-  }
-  update_screen_mode_data(new_mdinfo->Width, new_mdinfo->Height);
-  force_video_mode_reset = true;
-  return nmode;
+    if (!force && (screen_assets == SAS_Game))
+        return true;
+    const struct DisplayInfo *d = Display_Current();
+    const unsigned int flg_mem = RendererGetDrawFlags();
+    set_pointer_graphic_none();
+    if (!Display_UseMenuSurface(false)) {
+        ERRORLOG("Unable to set up the level draw surface");
+        FatalError = 1;
+        exit_keeper = 1;
+        return false;
+    }
+    if (screen_assets == SAS_Game)
+        unload_pointer_file(true);
+    release_current_assets();
+    screen_assets = SAS_Game;
+    game_art_low_res = screen_uses_low_res_art();
+    if (!(game_art_low_res ? LoadMcgaData() : LoadVRes256Data((long)d->width * (long)d->height))) {
+        ERRORLOG("Unable to load %s data files", game_art_low_res ? "MCGA" : "VRes256");
+        screen_assets = SAS_None;
+        FatalError = 1;
+        exit_keeper = 1;
+        return false;
+    }
+    load_pointer_file(true);
+    update_screen_mode_data(d->width, d->height);
+    if (parchment_loaded)
+        reload_parchment_file(!game_art_low_res);
+    RendererSetDrawFlags(flg_mem);
+    return true;
 }
 
-/**
- * Set up a the screen using the mode saved in settings (video_scrnmode).
- *
- * @return Returns the mode that the screen was setup successfully with (or Lb_SCREEN_MODE_INVALID/false when the screen was not setup successfully).
- */
-TbScreenMode reenter_video_mode(void)
+TbBool frontend_assets_enter(void)
 {
-  TbScreenMode scrmode = get_game_vidmode(settings.switching_vidmodes_index);
-  scrmode = setup_screen_mode(scrmode, false);
-  if (scrmode == Lb_SCREEN_MODE_INVALID)
-  {
-    // try all of the other switchable video modes before eventually trying the failsafe
-    if (!switch_to_next_video_mode())
-    {
-      return Lb_SCREEN_MODE_INVALID;
-    }
-  }
-  else
-  {
-    SYNCLOG("set in-game video as %s (mode %d)", get_vidmode_name(scrmode),(int)scrmode);
-  }
-  return scrmode;
+    return load_frontend_assets(false);
 }
 
-/**
- * Switch to the next mode in the list set by the INGAME_RES config setting (these are stored in switching_vidmodes[]).
- *
- * @return Returns the mode that the screen was setup successfully with (or Lb_SCREEN_MODE_INVALID/false when the screen was not setup successfully).
- */
-TbBool switch_to_next_video_mode(void)
+TbBool game_assets_enter(void)
 {
-  uint current = settings.switching_vidmodes_index;
-  uint i = current;
-  TbBool failsafe = false;
-  TbScreenMode scrmode;
-  do
-  {
-    if ((features_enabled & Ft_HiResVideo) == 0)
-    {
-      // Do not allow user enter higher modes on low memory systems
-      scrmode = setup_screen_mode(Lb_SCREEN_MODE_320_200_8, true);
-      failsafe = ((scrmode == Lb_SCREEN_MODE_320_200_8) ? false : true);
-      break;
-    }
-    i++;
-    if (i>=MAX_GAME_VIDMODE_COUNT)
-    {
-      i=0;
-    }
-    if (i == current)
-    {
-      // we have done a full loop of switching_vidmodes[]
-      if (get_game_vidmode(i) == LbScreenActiveMode())
-      {
-        SYNCLOG("No new mode to switch to; staying with %s (mode %d).", get_vidmode_name(scrmode),(int)scrmode);
-        return true; // only 1 valid video mode, and we are already in it
-      }
-      // else there are no valid modes in the array, try the failsafe
-      scrmode = setup_screen_mode(get_failsafe_vidmode(), false);
-      failsafe = true;
-      break;
-    }
-    scrmode = get_game_vidmode(i);
-    if (scrmode != Lb_SCREEN_MODE_INVALID)
-    {
-      // try the next vidmode in switching_vidmodes[]
-      scrmode = setup_screen_mode(scrmode, false);
-    }
-  } while (scrmode == Lb_SCREEN_MODE_INVALID);
+    return load_game_assets(false);
+}
 
-  if (scrmode > Lb_SCREEN_MODE_INVALID)
-  {
-    if (failsafe)
-    {
-      show_onscreen_msg(turns_per_second * 6, "%s", get_string(856));
+static void assets_after_display_change(const struct DisplayInfo *info, TbBool startup)
+{
+    if (startup) {
+        update_screen_mode_data(info->width, info->height);
+        return;
     }
+    if (screen_assets == SAS_Game)
+        load_game_assets(true);
+    else if (screen_assets == SAS_Frontend)
+        load_frontend_assets(true);
     else
-    {
-      // we managed to switch to a new mode
-      show_onscreen_msg(turns_per_second * 6, "%s", get_vidmode_name(scrmode));
-      settings.switching_vidmodes_index = i;
-      save_settings();
-    }
-  }
-  else
-  {
-    FatalError = 1;
-    exit_keeper = 1;
-    return false;
-  }
-  SYNCLOG("Switched video to %s (mode %d)", get_vidmode_name(scrmode),(int)scrmode);
-  return true;
+        update_screen_mode_data(info->width, info->height);
 }
 
-/** Needed until its contents are refactored, then we can just call switch_to_next_video_mode from PckA_SwitchScrnRes. */
-void switch_to_next_video_mode_wrapper(void)
+static char display_ui_percent_x, display_ui_percent_y;
+
+static void ui_before_display_change(const struct DisplayInfo *info, TbBool startup)
 {
-  char percent_x = ((float)lbDisplay.MMouseX / (float)(lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth)) * 100;
-  char percent_y = ((float)lbDisplay.MMouseY / (float)(lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight)) * 100;
+    display_ui_percent_x = ((float)lbDisplay.MMouseX / (float)(lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth)) * 100;
+    display_ui_percent_y = ((float)lbDisplay.MMouseY / (float)(lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight)) * 100;
+}
 
-  if (switch_to_next_video_mode() == Lb_SCREEN_MODE_INVALID)
-  {
-    return;
-  }
+static void ui_after_display_change(const struct DisplayInfo *info, TbBool startup)
+{
+    if (startup)
+        return;
+    if (screen_assets == SAS_None)
+        return;
+    TbBool reload_video = (menu_is_active(GMnu_VIDEO));
+    if (menu_is_active(GMnu_CREATURE_QUERY1))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY1;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY2))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY2;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY3))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY3;
+    }
+    else if (menu_is_active(GMnu_CREATURE_QUERY4))
+    {
+        vid_change_query_menu = GMnu_CREATURE_QUERY4;
+    }
+    reinit_all_menus();
+    if (reload_video)
+    {
+        turn_on_menu(GMnu_VIDEO);
+    }
+    LbMouseSetPosition(((lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth) / 100) * display_ui_percent_x, ((lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight) / 100) * display_ui_percent_y);
+    char desc[64];
+    Display_Describe(desc, sizeof(desc));
+    show_onscreen_msg(turns_per_second * 6, "%s", desc);
+}
 
-  TbBool reload_video = (menu_is_active(GMnu_VIDEO));
-  if (menu_is_active(GMnu_CREATURE_QUERY1))
-  {
-    vid_change_query_menu = GMnu_CREATURE_QUERY1;
-  }
-  else if (menu_is_active(GMnu_CREATURE_QUERY2))
-  {
-    vid_change_query_menu = GMnu_CREATURE_QUERY2;
-  }
-  else if (menu_is_active(GMnu_CREATURE_QUERY3))
-  {
-    vid_change_query_menu = GMnu_CREATURE_QUERY3;
-  }
-  else if (menu_is_active(GMnu_CREATURE_QUERY4))
-  {
-    vid_change_query_menu = GMnu_CREATURE_QUERY4;
-  }
-  reinit_all_menus();
-  if (reload_video)
-  {
-    turn_on_menu(GMnu_VIDEO);
-  }
-  LbMouseSetPosition(((lbDisplay.MouseWindowX + lbDisplay.MouseWindowWidth) / 100) * percent_x, ((lbDisplay.MouseWindowY + lbDisplay.MouseWindowHeight) / 100) * percent_y);
-  return;
+void cycle_resolution_with_hint(void)
+{
+    switch (Display_CycleResolution()) {
+        case DCR_NotInThisMode:
+            show_onscreen_msg(turns_per_second * 6, "%s", "Set DISPLAY_MODE to WINDOWED or FULLSCREEN to change resolution");
+            break;
+        case DCR_NoOtherSize:
+            show_onscreen_msg(turns_per_second * 6, "%s", "No other resolution available");
+            break;
+        case DCR_Changed:
+            break;
+    }
+}
+
+void screen_assets_register_listeners(void)
+{
+    Display_Subscribe(DS_Before, ui_before_display_change);
+    Display_Subscribe(DS_After, assets_after_display_change);
+    Display_Subscribe(DS_After, ui_after_display_change);
 }
 
 #if (BFDEBUG_LEVEL > 0)

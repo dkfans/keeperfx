@@ -200,7 +200,17 @@ enum GUIButtonSprite {
     GBS_borders_frame_thck_mr = 213,
     GBS_creature_portrait_avatr = 214,
 
-    GUI_BUTTON_SPRITES_COUNT = 239,
+    // In-game Load/Save vertical scrollbar. The two caps carry their arrow and its base;
+    // the _act ones are the lit (moused-over) variants. The track is one tileable segment:
+    // it is vertically uniform, so it fits any track length with the last tile clipped.
+    GBS_vscroll_cap_top_std = 239,
+    GBS_vscroll_cap_top_act = 240,
+    GBS_vscroll_track = 241,
+    GBS_vscroll_cap_bottom_std = 242,
+    GBS_vscroll_cap_bottom_act = 243,
+    GBS_vscroll_thumb = 244,
+
+    GUI_BUTTON_SPRITES_COUNT = 245,
 };
 
 // Based on gui2-64/filelist_gui2.txt
@@ -730,8 +740,16 @@ enum GUIPanelSprite {
     GPS_plyrsym_symbol_player_white_good_dead = 540,
     GPS_plyrsym_symbol_player_any_dead = 541,
     GPS_plyrsym_symbol_room_white_std = 542,
+    GPS_room_portal_std_l = 543,
+    GPS_room_portal_dis_l = 544,
+    GPS_room_portal_std_s = 545,
+    GPS_room_portal_dis_s = 546,
 
     GPS_rpanel_rpanel_extra = 547,
+    GPS_crspell_timer_std_s = 548,
+    GPS_crspell_timer_dis_s = 549,
+    GPS_crspell_timer_std_l = 554,
+    GPS_crspell_timer_dis_l = 555,
 
     GPS_keepower_timebomb_std_s = 550,
     GPS_keepower_timebomb_dis_s = 551,
@@ -752,8 +770,13 @@ enum GUIPanelSprite {
     GPS_rpanel_manufacture_dis = 838,
     GPS_rpanel_manufacture_cant = 839,
     GPS_portrt_qmark = 840,
+    GPS_message_rpanel_msg_blank_std = 920,
+    GPS_symbols_symbol_map = 921,
+    GPS_symbols_symbol_sell = 922,
+    GPS_symbols_symbol_idle = 923,
+    GPS_symbols_symbol_typing = 924,
 
-    GUI_PANEL_SPRITES_COUNT = 900,
+    GUI_PANEL_SPRITES_COUNT = 950,
     GUI_PANEL_SPRITES_NEW = 512,
 };
 
@@ -854,6 +877,24 @@ enum GUIFrontendSprite {
     GFS_slider_horiz_c = 93,
     GFS_slider_horiz_r = 94,
     GFS_specicon_voice = 95,
+    GFS_bullfrog_purple_lrg = 96,
+    GFS_bullfrog_black_lrg = 97,
+    GFS_bullfrog_orange_lrg = 98,
+    GFS_bullfrog_white_lrg = 99,
+    GFS_bullfrog_purple_med = 100,
+    GFS_bullfrog_black_med = 101,
+    GFS_bullfrog_orange_med = 102,
+    GFS_bullfrog_white_med = 103,
+    GFS_random_colour = 104,
+    GFS_random_team = 105,
+    GFS_team_1 = 106,
+    GFS_team_2 = 107,
+    GFS_team_3 = 108,
+    GFS_team_4 = 109,
+    GFS_team_5 = 110,
+    GFS_team_6 = 111,
+    GFS_team_7 = 112,
+    GFS_team_8 = 113,
 };
 
 #endif

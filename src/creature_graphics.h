@@ -61,6 +61,7 @@ enum CreatureGraphicsInstances {
 #pragma pack(1)
 
 struct Thing;
+struct CreatureControl;
 
 /**
  * Enhanced TbSprite structure, with additional fields for thing animation sprites.
@@ -88,24 +89,8 @@ struct KeeperSprite {
   short frame_flags;
 };
 
-struct KeeperSpriteDisk {
-    uint32_t DataOffset;
-    unsigned char SWidth;
-    unsigned char SHeight;
-    unsigned char FrameWidth;
-    unsigned char FrameHeight;
-    unsigned char Rotable;
-    unsigned char FramesCount;
-    unsigned char FrameOffsW;
-    unsigned char FrameOffsH;
-    short offset_x;
-    short offset_y;
-};
-
 /******************************************************************************/
 //extern unsigned short creature_graphics[][22];
-extern struct KeeperSprite *creature_table;
-extern struct KeeperSprite creature_table_add[];
 /******************************************************************************/
 
 #pragma pack()
@@ -118,14 +103,13 @@ unsigned char keepersprite_frames(unsigned short n); // This returns number of f
 unsigned char keepersprite_rotable(unsigned short n);
 void get_keepsprite_unscaled_dimensions(long kspr_anim, long angle, long frame, short *orig_w, short *orig_h, short *unsc_w, short *unsc_h);
 long get_lifespan_of_animation(long ani, long speed);
-short get_creature_anim(struct Thing *thing, unsigned short frame);
-short get_creature_model_graphics(long crmodel, unsigned short frame);
+int32_t get_creature_anim(struct Thing *thing, unsigned short frame);
+int32_t get_creature_model_graphics(long crmodel, unsigned short frame);
 void set_creature_model_graphics(long crmodel, unsigned short frame, unsigned long val);
 void set_creature_graphic(struct Thing *thing);
+void update_creature_graphic_anim(struct Thing *thing, const struct CreatureControl *cctrl);
 void update_creature_rendering_flags(struct Thing *thing);
 
-size_t creature_table_load_get_size(size_t disk_size);
-void creature_table_load_unpack(unsigned char *src, size_t disk_size);
 /******************************************************************************/
 #ifdef __cplusplus
 }

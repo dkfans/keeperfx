@@ -48,18 +48,19 @@
 #include "player_utils.h"
 #include "room_jobs.h"
 #include "room_workshop.h"
+#include "spdigger_stack.h"
 
 #include "dungeon_data.h"
 #include "map_blocks.h"
 #include "map_data.h"
 #include "map_utils.h"
-#include "ariadne_wallhug.h"
 #include "slab_data.h"
 #include "power_hand.h"
 #include "power_process.h"
 #include "game_legacy.h"
 #include "cursor_tag.h"
 #include "gui_msgs.h"
+#include "lua_triggers.h"
 
 #include "keeperfx.hpp"
 #include "post_inc.h"
@@ -105,6 +106,7 @@ long task_sell_traps_and_doors(struct Computer2 *comp, struct ComputerTask *ctas
 long task_move_gold_to_treasury(struct Computer2 *comp, struct ComputerTask *ctask);
 TbBool find_next_gold(struct Computer2 *comp, struct ComputerTask *ctask);
 long check_for_gold(MapSubtlCoord basestl_x, MapSubtlCoord basestl_y, long plyr_idx);
+long task_sacrifice_diggers(struct Computer2 *comp, struct ComputerTask *ctask);
 /******************************************************************************/
 /**
  * Computer tasks definition array.
@@ -131,6 +133,7 @@ const struct TaskFunctions task_function[] = {
     {"COMPUTER_ATTACK_MAGIC",     task_attack_magic},
     {"COMPUTER_SELL_TRAPS_AND_DOORS", task_sell_traps_and_doors},
     {"COMPUTER_MOVE_GOLD_TO_TREASURY", task_move_gold_to_treasury},
+    {"COMPUTER_SACRIFICE_DIGGERS", task_sacrifice_diggers},
 };
 
 const struct TrapDoorSelling trapdoor_sell[] = {
@@ -311,25 +314,25 @@ TbResult game_action(PlayerNumber plyr_idx, unsigned short gaction, KeepPwrLevel
         break;
     case GA_UsePwrHandPick:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_HAND, 0,thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_HAND, 0,thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, PwMod_Default);
     case GA_UsePwrHandDrop:
         // Note that we can drop things even if we have no hand power
-        if (!dump_first_held_thing_on_map(plyr_idx, stl_x, stl_y, 0))
+        if (!dump_first_held_thing_on_map(plyr_idx, NO_USER, stl_x, stl_y, 0))
             return Lb_FAIL;
         return Lb_SUCCESS;
     case GA_UseMkDigger:
-        return magic_use_available_power_on_subtile(plyr_idx, PwrK_MKDIGGER, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
+        return magic_use_available_power_on_subtile(plyr_idx, NO_USER,PwrK_MKDIGGER, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
     case GA_UsePwrSight:
-        return magic_use_available_power_on_subtile(plyr_idx, PwrK_SIGHT, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
+        return magic_use_available_power_on_subtile(plyr_idx, NO_USER,PwrK_SIGHT, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
     case GA_UsePwrObey:
-        return magic_use_available_power_on_level(plyr_idx, PwrK_OBEY, power_level, PwMod_Default);
+        return magic_use_available_power_on_level(plyr_idx, NO_USER,PwrK_OBEY, power_level, PwMod_Default);
     case GA_UsePwrHealCrtr:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_HEALCRTR, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_HEALCRTR, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrCall2Arms:
-        return magic_use_available_power_on_subtile(plyr_idx, PwrK_CALL2ARMS, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
+        return magic_use_available_power_on_subtile(plyr_idx, NO_USER,PwrK_CALL2ARMS, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
     case GA_UsePwrCaveIn:
-        return magic_use_available_power_on_subtile(plyr_idx, PwrK_CAVEIN, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
+        return magic_use_available_power_on_subtile(plyr_idx, NO_USER,PwrK_CAVEIN, power_level, stl_x, stl_y, PwCast_Unrevealed, PwMod_Default);
     case GA_StopPwrCall2Arms:
         turn_off_power_call_to_arms(plyr_idx);
         return Lb_SUCCESS;
@@ -351,9 +354,7 @@ TbResult game_action(PlayerNumber plyr_idx, unsigned short gaction, KeepPwrLevel
             const MapSubtlCoord stl_cx = slab_subtile(slb_x,0);
             const MapSubtlCoord stl_cy = slab_subtile(slb_y,0);
             if (tag_blocks_for_digging_in_area(stl_cx & ((stl_cx < 0) - 1), stl_cy & ((stl_cy < 0) - 1), plyr_idx)) {
-                if (is_my_player_number(plyr_idx)) {
-                    play_non_3d_sample(snd_tile_dig);
-                }
+                play_player_sample(plyr_idx, snd_tile_dig);
                 return Lb_SUCCESS;
             }
         }
@@ -361,7 +362,7 @@ TbResult game_action(PlayerNumber plyr_idx, unsigned short gaction, KeepPwrLevel
     }
     case GA_Unk15:
     case GA_PlaceRoom:
-        room = player_build_room_at(stl_x, stl_y, plyr_idx, param2);
+        room = player_build_room_at(stl_x, stl_y, plyr_idx, NO_USER, param2, 1);
         if (room_is_invalid(room))
             break;
         return Lb_SUCCESS;
@@ -369,59 +370,59 @@ TbResult game_action(PlayerNumber plyr_idx, unsigned short gaction, KeepPwrLevel
         dungeon->creature_tendencies = param1;
         return Lb_SUCCESS;
     case GA_PlaceTrap:
-        if (!player_place_trap_at(stl_x, stl_y, plyr_idx, param1))
+        if (!player_place_trap_at(stl_x, stl_y, plyr_idx, NO_USER, param1))
             break;
         return Lb_SUCCESS;
     case GA_PlaceDoor: {
-        k = tag_cursor_blocks_place_door(plyr_idx, stl_x, stl_y);
-        if (packet_place_door(stl_x, stl_y, plyr_idx, param1, k)) {
+        k = tag_cursor_blocks_place_door(plyr_idx, -1, stl_x, stl_y);
+        if (packet_place_door(stl_x, stl_y, plyr_idx, NO_USER, param1, k)) {
             return Lb_SUCCESS;
         } else {
             return Lb_FAIL;
         }
     }
     case GA_SellTrap:
-        return player_sell_trap_at_subtile(plyr_idx, stl_x, stl_y);
+        return player_sell_trap_at_subtile(plyr_idx, NO_USER, stl_x, stl_y, false);
     case GA_SellDoor:
-        return player_sell_door_at_subtile(plyr_idx, stl_x, stl_y);
+        return player_sell_door_at_subtile(plyr_idx, NO_USER, stl_x, stl_y);
     case GA_UsePwrLightning:
-        return magic_use_available_power_on_subtile(plyr_idx, PwrK_LIGHTNING, power_level, stl_x, stl_y, PwCast_None, PwMod_Default);
+        return magic_use_available_power_on_subtile(plyr_idx, NO_USER,PwrK_LIGHTNING, power_level, stl_x, stl_y, PwCast_None, PwMod_Default);
     case GA_UsePwrSpeedUp:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_SPEEDCRTR, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_SPEEDCRTR, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrArmour:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_PROTECT, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_PROTECT, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrRebound:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_REBOUND, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_REBOUND, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrConceal:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_CONCEAL, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_CONCEAL, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrFlight:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_FLIGHT, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_FLIGHT, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrVision:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_VISION, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_VISION, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrHoldAudnc:
-        return magic_use_available_power_on_level(plyr_idx, PwrK_HOLDAUDNC, power_level, PwMod_Default);
+        return magic_use_available_power_on_level(plyr_idx, NO_USER,PwrK_HOLDAUDNC, power_level, PwMod_Default);
     case GA_UsePwrDisease:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_DISEASE, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_DISEASE, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrChicken:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_CHICKEN, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_CHICKEN, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrFreeze:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_FREEZE, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_FREEZE, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UsePwrSlow:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_SLOW, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_SLOW, power_level, stl_x, stl_y, thing, PwMod_Default);
     case GA_UseSlap:
     case GA_UsePwrSlap:
         thing = thing_get(param1);
-        return magic_use_available_power_on_thing(plyr_idx, PwrK_SLAP, power_level, stl_x, stl_y, thing, PwMod_Default);
+        return magic_use_available_power_on_thing(plyr_idx, NO_USER,PwrK_SLAP, power_level, stl_x, stl_y, thing, PwMod_Default);
     default:
         ERRORLOG("Unknown game action %d", (int)gaction);
         break;
@@ -588,6 +589,129 @@ static struct ComputerTask *get_free_task(struct Computer2 *comp, TbBool use_com
     return task_result;
 }
 
+/**
+ * Returns whether special diggers in given dungeon are actually digging indestructible valuables.
+ * In standard configuration, indestructible valuables are simply slabs with gems.
+ * @param dungeon
+ * @return
+ */
+static TbBool any_digger_is_digging_indestructible_valuables(struct Dungeon *dungeon)
+{
+    unsigned long k = 0;
+    long i = dungeon->digger_list_start;
+    while (i != 0)
+    {
+        struct Thing* thing = thing_get(i);
+        struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+        if (thing_is_invalid(thing) || creature_control_invalid(cctrl))
+        {
+            ERRORLOG("Jump to invalid creature detected");
+            break;
+        }
+        i = cctrl->players_next_creature_idx;
+        // Thing list loop body
+        if (cctrl->combat_flags == 0)
+        {
+            long state_type = get_creature_state_type(thing);
+
+            if (((state_type == CrStTyp_Work) || (state_type == CrStTyp_DeepWork))
+                && (cctrl->digger.last_did_job == SDLstJob_DigOrMine)
+                && is_digging_indestructible_place(thing))
+            {
+                SYNCDBG(18, "Indestructible valuables being dug by player %d", (int)dungeon->owner);
+                return true;
+            }
+        }
+        // Thing list loop body ends
+        k++;
+        if (k > CREATURES_COUNT)
+        {
+            ERRORLOG("Infinite loop detected when sweeping creatures list");
+            return false;
+        }
+    }
+    SYNCDBG(18, "Indestructible valuables NOT being dug by player %d", (int)dungeon->owner);
+    return false;
+}
+
+/**
+ * Filter function for selecting creature which is best candidate for being sacrificed.
+ * A specific thing can be selected either by class, model and owner.
+ *
+ * @param thing Creature thing to be filtered.
+ * @param param Struct with specific thing which is dragged.
+ * @param maximizer Previous max value.
+ * @return If returned value is greater than maximizer, then the filtering result should be updated.
+ */
+long player_list_creature_filter_best_for_sacrifice(const struct Thing *thing, MaxTngFilterParam param, long maximizer)
+{
+    struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+
+    if ((cctrl->combat_flags == 0) && (param->secondary_number || thing->creature.gold_carried == 0)) //no gold carried if no gem access
+    {
+        if (creature_is_being_unconscious(thing) || creature_under_spell_effect(thing, CSAfF_Chicken))
+            return -1;
+        if (creature_is_being_dropped(thing) || !can_thing_be_picked_up_by_player(thing, param->plyr_idx))
+            return -1;
+        if ((param->plyr_idx >= 0) && (thing->owner != param->plyr_idx))
+            return -1;
+        if (!thing_matches_model(thing, param->model_id))
+            return -1;
+        if ((param->class_id > 0) && (thing->class_id != param->class_id))
+            return -1;
+        struct CreatureModelConfig* crconf = creature_stats_get_from_thing(thing);
+        // Let us estimate value of the creature in gold
+        long priority = thing->creature.gold_carried;             // base value
+        priority += param->primary_number * thing->health / crconf->health; // full health valued at this many gold
+        priority += 10000 * cctrl->exp_level; // experience earned by the creature has a big value
+        if (get_creature_state_type(thing) == CrStTyp_Work)
+            priority += 500; // aborted work valued at this many gold
+        else if (get_creature_state_type(thing) == CrStTyp_DeepWork)
+            priority += 2000; // aborted important work valued at this many gold
+        if (anger_is_creature_angry(thing))
+            priority /= 2; // angry creatures have lower value
+        if (anger_is_creature_livid(thing))
+            priority /= 3; // livid creatures have minimal value
+         // Return maximizer based on our evaluated gold value
+        return INT32_MAX - priority;
+    }
+    // If conditions are not met, return -1 to be sure thing will not be returned.
+    return -1;
+}
+
+static struct Thing *find_creature_for_sacrifice(struct Computer2 *comp, ThingModel crmodel, int max_level)
+{
+    struct Dungeon* dungeon = comp->dungeon;
+
+    struct CompoundTngFilterParam param;
+    param.plyr_idx = dungeon->owner;
+    param.class_id = TCls_Creature;
+    param.model_id = crmodel;
+    param.primary_number = compute_lowest_power_price(dungeon->owner, PwrK_MKDIGGER, 0);
+    param.secondary_number = any_digger_is_digging_indestructible_valuables(dungeon);
+    Thing_Maximizer_Filter filter = player_list_creature_filter_best_for_sacrifice;
+    TbBool is_spec_digger = (crmodel > 0) && creature_kind_is_for_dungeon_diggers_list(dungeon->owner, crmodel);
+    struct Thing* thing = INVALID_THING;
+    if (is_spec_digger)
+    {
+        thing = get_player_list_creature_with_filter(dungeon->digger_list_start, filter, &param);
+    }
+    if ((!is_spec_digger) && thing_is_invalid(thing))
+    {
+        thing = get_player_list_creature_with_filter(dungeon->creatr_list_start, filter, &param);
+    }    
+    struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
+    if (!thing_is_invalid(thing) && (cctrl->exp_level < max_level))
+    {
+        if (creature_can_do_job_for_player(thing, dungeon->owner, Job_TEMPLE_SACRIFICE, JobChk_None))
+        {
+            return thing;
+        }
+    }
+    return INVALID_THING;
+}
+
+
 TbBool is_task_in_progress_using_hand(struct Computer2 *comp)
 {
     return is_task_in_progress(comp, CTT_PickupForAttack) ||
@@ -612,19 +736,6 @@ void computer_pick_thing_by_hand(struct Computer2 *comp, struct Thing *thing)
     }
     thing->holding_player = comp->dungeon->owner;
     place_thing_in_limbo(thing);
-}
-
-/** Checks if given thing is placed in power hand of given player.
- *
- * @param thing
- * @param plyr_idx
- * @return
- */
-TbBool thing_is_in_computer_power_hand_list(const struct Thing *thing, PlayerNumber plyr_idx)
-{
-    struct Computer2 *comp;
-    comp = get_computer_player(plyr_idx);
-    return (comp->held_thing_idx == thing->index);
 }
 
 /**
@@ -669,6 +780,12 @@ short computer_dump_held_things_on_map(struct Computer2 *comp, struct Thing *dro
         ERRORLOG("Ceiling is too low to drop %s at (%d,%d)", thing_model_name(droptng),(int)locpos.x.stl.num,(int)locpos.y.stl.num);
         return 0;
     }
+    if (!lua_on_creature_drop(droptng, comp->dungeon->owner, &locpos)) {
+        return 0;
+    }
+    if (!thing_exists(droptng) || (comp->held_thing_idx != droptng->index)) {
+        return 0;
+    }
     int i;
     i = max_height - height;
     if (i < 0) {
@@ -680,14 +797,12 @@ short computer_dump_held_things_on_map(struct Computer2 *comp, struct Thing *dro
     locpos.z.val += i;
     if (object_is_gold_pile(droptng))
     {
-        drop_gold_coins(pos, droptng->valuable.gold_stored, comp->dungeon->owner);
-        if (is_my_player_number(comp->dungeon->owner)) {
-            play_non_3d_sample(88);
-        }
+        drop_gold_coins(pos, droptng->valuable.gold_stored, comp->dungeon->owner, NO_USER);
+        play_player_sample(comp->dungeon->owner, 88);
         destroy_object(droptng);
     } else
     {
-        drop_held_thing_on_ground(comp->dungeon, droptng, &locpos);
+        drop_held_thing_on_ground(comp->dungeon, NO_USER, droptng, &locpos);
     }
     comp->held_thing_idx = 0;
     comp->tasks_did--;
@@ -711,6 +826,14 @@ long computer_place_thing_in_power_hand(struct Computer2 *comp, struct Thing *th
     }
     if (!can_place_thing_here(thing, pos->x.stl.num, pos->y.stl.num, comp->dungeon->owner)) {
         SYNCDBG(7,"Computer tries to pick up %s index %d which cannot be dropped at given place", thing_model_name(thing),(int)thing->index);
+        return 0;
+    }
+    if (!lua_on_pick_up(thing, comp->dungeon->owner)) {
+        SYNCDBG(7,"Computer tries to pick up %s index %d which is denied by script", thing_model_name(thing),(int)thing->index);
+        return 0;
+    }
+    // The handler may have removed the thing
+    if (!thing_exists(thing)) {
         return 0;
     }
     computer_pick_thing_by_hand(comp, thing);
@@ -740,23 +863,9 @@ TbBool computer_force_dump_held_things_on_map(struct Computer2 *comp, const stru
     locpos.x.val = subtile_coord_center(pos->x.stl.num);
     locpos.y.val = subtile_coord_center(pos->y.stl.num);
     locpos.z.val = get_thing_height_at(thing, &locpos);
-    drop_held_thing_on_ground(comp->dungeon, thing, &locpos);
+    drop_held_thing_on_ground(comp->dungeon, NO_USER, thing, &locpos);
     comp->held_thing_idx = 0;
-    return true;
-}
-
-TbBool computer_force_dump_specific_held_thing(struct Computer2 *comp, struct Thing *thing, const struct Coord3d *pos)
-{
-    if (comp->held_thing_idx != thing->index) {
-        return false;
-    }
-    struct Coord3d locpos;
-    locpos.z.val = 0;
-    locpos.x.val = subtile_coord_center(pos->x.stl.num);
-    locpos.y.val = subtile_coord_center(pos->y.stl.num);
-    locpos.z.val = get_thing_height_at(thing, &locpos);
-    drop_held_thing_on_ground(comp->dungeon, thing, &locpos);
-    comp->held_thing_idx = 0;
+    lua_on_creature_drop(thing, comp->dungeon->owner, &locpos);
     return true;
 }
 
@@ -1060,7 +1169,7 @@ void count_slabs_where_room_cannot_be_built(PlayerNumber plyr_idx, MapSubtlCoord
             slb = get_slabmap_for_subtile(stl_x, stl_y);
             if (!slabmap_block_invalid(slb))
             {
-                if (slab_kind_is_liquid(slb->kind) || slab_kind_is_indestructible(slb->kind)) {
+                if (slab_kind_is_bridgeable(slb->kind) || slab_kind_is_indestructible(slb->kind)) {
                     nwrong++;
                 } else
                 if ((slb->kind != room_slbkind) && slab_kind_is_room(slb->kind)) {
@@ -1165,7 +1274,8 @@ long task_place_room(struct Computer2 *comp, struct ComputerTask *ctask)
     {
         if (ctask->dig.room.spiral.steps_remaining_before_turn > 0)
         {
-            if (slab_has_trap_on(subtile_slab(stl_x), subtile_slab(stl_y))) {
+            if (player_can_sell_trap_on_slab(dungeon->owner,subtile_slab(stl_x), subtile_slab(stl_y)))
+            {
                 try_game_action(comp, dungeon->owner, GA_SellTrap, 0, stl_x, stl_y, 1, 0);
             }
             if (can_build_room_at_slab(dungeon->owner, rkind, subtile_slab(stl_x), subtile_slab(stl_y)))
@@ -1287,12 +1397,12 @@ ItemAvailability computer_check_room_available(const struct Computer2 * comp, Ro
  * @param rkind Room kind.
  * @return Gives IAvail_Never if the room isn't available, IAvail_Now if it's available and IAvail_Later if it's researchable.
  */
-ItemAvailability computer_check_room_of_role_available(const struct Computer2 * comp, RoomRole rrole)
+static ItemAvailability computer_check_bridge_for_slab_available(const struct Computer2 *comp, SlabKind slbkind)
 {
     ItemAvailability result = IAvail_Never;
     for (RoomKind rkind = 0; rkind < game.conf.slab_conf.room_types_count; rkind++)
     {
-        if(room_role_matches(rkind,rrole))
+        if (room_can_build_on_bridge_slab(rkind, slbkind))
         {
             ItemAvailability current = computer_check_room_available(comp,rkind);
             if (current == IAvail_Now)
@@ -1349,7 +1459,7 @@ long check_for_perfect_buildable(MapSubtlCoord stl_x, MapSubtlCoord stl_y, long 
     if (flag_is_set(slabst->block_flags, SlbAtFlg_Valuable)) {
         return -1;
     }
-    if (slab_kind_is_liquid(slb->kind)) {
+    if (slab_kind_is_bridgeable(slb->kind)) {
         return 1;
     }
     if ( (slabst->is_diggable == 0) || (slb->kind == SlbT_GEMS) ) {
@@ -1376,7 +1486,7 @@ long check_for_buildable(MapSubtlCoord stl_x, MapSubtlCoord stl_y, long plyr_idx
     if (slb->kind == SlbT_GEMS) {
         return 1;
     }
-    if (slab_kind_is_liquid(slb->kind)) {
+    if (slab_kind_is_bridgeable(slb->kind)) {
         return 1;
     }
     if (!slab_good_for_computer_dig_path(slb) || (slb->kind == SlbT_WATER)) {
@@ -1618,16 +1728,13 @@ ToolDigResult tool_dig_to_pos2_skip_slabs_which_dont_need_digging_f(const struct
                 break;
             }
         }
-        if (slab_kind_is_liquid(slb->kind))
+        if (slab_kind_is_bridgeable(slb->kind))
         {
             // We've reached liquid slab - act accordingly
             if ((digflags & ToolDig_AllowLiquidWBridge) != 0) {
                 break;
             }
-            if ( slb->kind == SlbT_WATER &&  computer_check_room_of_role_available(comp, RoRoF_PassWater) != IAvail_Now) {
-                break;
-            }
-            if ( slb->kind == SlbT_LAVA &&  computer_check_room_of_role_available(comp, RoRoF_PassLava) != IAvail_Now) {
+            if (computer_check_bridge_for_slab_available(comp, slb->kind) != IAvail_Now) {
                 break;
             }
         }
@@ -1793,8 +1900,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
         }
         // Being here means we didn't reached the destination - we must do some kind of action
         struct SlabMap* action_slb = get_slabmap_block(subtile_slab(gldstl_x), subtile_slab(gldstl_y));
-        if ( (action_slb->kind == SlbT_WATER &&  computer_check_room_of_role_available(comp, RoRoF_PassWater) == IAvail_Now)||
-             (action_slb->kind == SlbT_LAVA  &&  computer_check_room_of_role_available(comp, RoRoF_PassLava)  == IAvail_Now))
+        if (computer_check_bridge_for_slab_available(comp, action_slb->kind) == IAvail_Now)
         {
             cdig->pos_next.x.stl.num = gldstl_x;
             cdig->pos_next.y.stl.num = gldstl_y;
@@ -1860,8 +1966,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
         digslb_x = subtile_slab(digstl_x);
         digslb_y = subtile_slab(digstl_y);
         action_slb = get_slabmap_block(digslb_x, digslb_y);
-        if (((action_slb->kind == SlbT_WATER &&  computer_check_room_of_role_available(comp, RoRoF_PassWater) == IAvail_Now)||
-             (action_slb->kind == SlbT_LAVA  &&  computer_check_room_of_role_available(comp, RoRoF_PassLava)  == IAvail_Now)))
+        if (computer_check_bridge_for_slab_available(comp, action_slb->kind) == IAvail_Now)
         {
             cdig->pos_next.y.stl.num = digstl_y;
             cdig->pos_next.x.stl.num = digstl_x;
@@ -1899,7 +2004,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
                     slbw = get_slabmap_block(digslb_x, digslb_y-1);
                     if(((mapblkw->flags & SlbAtFlg_Filled) >= 1) && (slabmap_owner(slbw) != dungeon->owner))
                     {
-                        magic_use_available_power_on_subtile(dungeon->owner, PwrK_DESTRWALLS, 3, digstl_x, digstl_y-3, PwCast_Unrevealed, PwMod_Default);
+                        magic_use_available_power_on_subtile(dungeon->owner, NO_USER,PwrK_DESTRWALLS, 3, digstl_x, digstl_y-3, PwCast_Unrevealed, PwMod_Default);
                         return TDR_BuildBridgeOnSlab;
                     }
                     else
@@ -1908,7 +2013,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
                         slbw = get_slabmap_block(digslb_x, digslb_y+1);
                         if(((mapblkw->flags & SlbAtFlg_Filled) >= 1) && (slabmap_owner(slbw) != dungeon->owner))
                         {
-                            magic_use_available_power_on_subtile(dungeon->owner, PwrK_DESTRWALLS, 3, digstl_x, digstl_y+3, PwCast_Unrevealed, PwMod_Default);
+                            magic_use_available_power_on_subtile(dungeon->owner, NO_USER,PwrK_DESTRWALLS, 3, digstl_x, digstl_y+3, PwCast_Unrevealed, PwMod_Default);
                             return TDR_BuildBridgeOnSlab;
                         }
                         else
@@ -1917,7 +2022,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
                             slbw = get_slabmap_block(digslb_x-1, digslb_y);
                             if(((mapblkw->flags & SlbAtFlg_Filled) >= 1) && (slabmap_owner(slbw) != dungeon->owner))
                             {
-                                magic_use_available_power_on_subtile(dungeon->owner, PwrK_DESTRWALLS, 3, digstl_x-3, digstl_y, PwCast_Unrevealed, PwMod_Default);
+                                magic_use_available_power_on_subtile(dungeon->owner, NO_USER,PwrK_DESTRWALLS, 3, digstl_x-3, digstl_y, PwCast_Unrevealed, PwMod_Default);
                                 return TDR_BuildBridgeOnSlab;
                             }
                             else
@@ -1926,7 +2031,7 @@ ToolDigResult tool_dig_to_pos2_f(struct Computer2 * comp, struct ComputerDig * c
                                 slbw = get_slabmap_block(digslb_x+1, digslb_y);
                                 if(((mapblkw->flags & SlbAtFlg_Filled) >= 1) && (slabmap_owner(slbw) != dungeon->owner))
                                 {
-                                    magic_use_available_power_on_subtile(dungeon->owner, PwrK_DESTRWALLS, 3, digstl_x+3, digstl_y, PwCast_Unrevealed, PwMod_Default);
+                                    magic_use_available_power_on_subtile(dungeon->owner, NO_USER,PwrK_DESTRWALLS, 3, digstl_x+3, digstl_y, PwCast_Unrevealed, PwMod_Default);
                                     return TDR_BuildBridgeOnSlab;
                                 }
                             }
@@ -2087,7 +2192,7 @@ TbBool find_next_gold(struct Computer2 *comp, struct ComputerTask *ctask)
     do
     {
         dig_result = tool_dig_to_pos2(comp, &cdig, true, ToolDig_BasicOnly); // actions are simulated
-        SYNCDBG(5,"retval=%d, dig.distance=%ld, dig.calls_count=%ld",
+        SYNCDBG(5,"retval=%d, dig.distance=%" PRId32 ", dig.calls_count=%" PRId32,
             dig_result, cdig.distance, cdig.calls_count);
     } while (dig_result == TDR_DigSlab); // loop until we have reached our destination, or an error has occurred
 
@@ -2559,7 +2664,8 @@ struct Thing *find_creature_for_pickup(struct Computer2 *comp, struct Coord3d *p
                     }
                 } else
                 {
-                    if (grid_distance(thing->mappos.x.stl.num, thing->mappos.y.stl.num, stl_x, stl_y) >= 2)
+                    if ((grid_distance(thing->mappos.x.stl.num, thing->mappos.y.stl.num, stl_x, stl_y) >= 2)
+                      && ((cctrl->dropped_turn + COMPUTER_REDROP_DELAY) < get_gameturn()))
                     {
                         if (best_score) {
                             score = get_creature_thing_score(thing);
@@ -3054,7 +3160,7 @@ long task_slap_imps(struct Computer2 *comp, struct ComputerTask *ctask)
             if (!thing_is_picked_up(thing) && !creature_affected_by_slap(thing) && !(creature_under_spell_effect(thing, CSAfF_Speed) && ctask->slap_imps.skip_speed))
             {
                 // Check if we really can use the spell on that creature, considering its position and state
-                if (can_cast_spell(dungeon->owner, PwrK_SLAP, thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, CastChk_Default))
+                if (can_cast_spell(dungeon->owner, NO_USER, PwrK_SLAP, thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, CastChk_Default))
                 {
                     struct CreatureModelConfig *crconf;
                     crconf = creature_stats_get_from_thing(thing);
@@ -3398,10 +3504,7 @@ long task_sell_traps_and_doors(struct Computer2 *comp, struct ComputerTask *ctas
                         dungeon->doors_sold++;
                         dungeon->manufacture_gold += value;
                         destroy_door(doortng);
-                        if (is_my_player_number(dungeon->owner))
-                        {
-                            play_non_3d_sample(snd_tile_sell);
-                        }
+                        play_player_sample(dungeon->owner, snd_tile_sell);
                         dungeon->camera_deviate_jump = 192;
                         if (value != 0)
                         {
@@ -3439,10 +3542,7 @@ long task_sell_traps_and_doors(struct Computer2 *comp, struct ComputerTask *ctas
                         stl_y = stl_slab_center_subtile(traptng->mappos.y.stl.num);
                         dungeon->traps_sold += remove_traps_around_subtile(stl_x, stl_y, &value);
                         dungeon->manufacture_gold += value;
-                        if (is_my_player_number(dungeon->owner))
-                        {
-                            play_non_3d_sample(snd_tile_sell);
-                        }
+                        play_player_sample(dungeon->owner, snd_tile_sell);
                         dungeon->camera_deviate_jump = 192;
                         if (value != 0)
                         {
@@ -3483,6 +3583,76 @@ long task_sell_traps_and_doors(struct Computer2 *comp, struct ComputerTask *ctas
     remove_task(comp, ctask);
     return CTaskRet_Unk0;
 }
+
+long task_sacrifice_diggers(struct Computer2 *comp, struct ComputerTask *ctask)
+{
+    SYNCDBG(19,"Starting");
+    struct Dungeon *dungeon;
+    dungeon = comp->dungeon;
+    struct Thing *thing;
+    struct Coord3d pos;
+    thing = thing_get(comp->held_thing_idx);
+    // If the heart is just being destroyed - dump held thing and finish task
+    if (player_cannot_win(dungeon->owner))
+    {
+        if (!thing_is_invalid(thing)) {
+            computer_force_dump_held_things_on_map(comp, &ctask->move_to_defend.target_pos);
+        }
+        SYNCDBG(8,"No reason to bother, player %d can no longer win",(int)dungeon->owner);
+        remove_task(comp, ctask);
+        return CTaskRet_Unk0;
+    }
+    // If everything is fine and we're keeping the thing to move in "fake hand"
+    if (thing_exists(thing))
+    {       
+        if (thing_is_creature(thing))
+        {
+            if (get_drop_position_for_creature_job_in_dungeon(&pos, dungeon, thing, Job_TEMPLE_SACRIFICE, JoKF_AssignHumanDrop))
+            {
+                if (computer_dump_held_things_on_map(comp, thing, &pos, CrSt_CreatureSacrifice))
+                {
+                    return CTaskRet_Unk2;            
+                }
+            }     
+            ERRORLOG("Could not dump player %d %s into (%d,%d)",(int)dungeon->owner,
+                thing_model_name(thing),(int)pos.x.stl.num,(int)pos.y.stl.num);
+        } else
+        {
+            WARNLOG("%s computer hand holds %s instead of creature",player_code_name(dungeon->owner), thing_model_name(thing));
+        }
+        computer_force_dump_held_things_on_map(comp, &dungeon->essential_pos);
+        remove_task(comp, ctask);
+        return CTaskRet_Unk0;
+    }   
+    if (get_gameturn() - ctask->lastrun_turn < ctask->delay) {
+        return CTaskRet_Unk4;
+    }
+    /*
+     should probably be game.conf.rules[dungeon->owner] but sacrifice recipes seem to be global at the moment!
+    */
+   
+    GoldAmount power_price = compute_power_price(comp->dungeon->owner, PwrK_MKDIGGER, 0);
+    GoldAmount lowest_price = compute_lowest_power_price(comp->dungeon->owner, PwrK_MKDIGGER, 0);
+    thing = find_creature_for_sacrifice(comp, ctask->sacrifice_imp.digger_model_id, ctask->sacrifice_imp.max_level);
+    if (!thing_is_invalid(thing) && power_price > lowest_price)
+    {
+        // Let's pretend a human does the drop here; computers normally should not be allowed to sacrifice
+        if (get_drop_position_for_creature_job_in_dungeon(&pos, dungeon, thing, Job_TEMPLE_SACRIFICE, JoKF_AssignHumanDrop))
+        {
+            if (!computer_place_thing_in_power_hand(comp, thing, &pos))
+            {
+                remove_task(comp, ctask);
+                return CTaskRet_Unk0;
+            }
+            SYNCDBG(9,"Player %d picked %s index %d to sacrifice (%d,%d)",(int)dungeon->owner,thing_model_name(thing),(int)thing->index,
+                (int)pos.x.stl.num, (int)pos.y.stl.num);
+            return CTaskRet_Unk2;
+        }        
+    }
+    remove_task(comp, ctask);
+    return CTaskRet_Unk1;
+}
+
 
 void setup_dig_to(struct ComputerDig *cdig, const struct Coord3d startpos, const struct Coord3d endpos)
 {
@@ -3540,7 +3710,10 @@ TbBool create_task_move_creature_to_pos(struct Computer2 *comp, const struct Thi
             message_add_fmt(MsgType_Player, comp->dungeon->owner, "This %s should stop doing that.",get_string(crconf->namestr_idx));
             break;
         case CrSt_CreatureSacrifice:
-            if (thing->model == game.conf.rules[comp->dungeon->owner].sacrifices.cheaper_diggers_sacrifice_model) {
+            /*
+            should probably be game.conf.rules[dungeon->owner] but sacrifice recipes seem to be global at the moment!
+            */
+            if (thing->model == game.conf.rules[0].sacrifices.cheaper_diggers_sacrifice_model) {
                 struct PowerConfigStats *powerst;
                 powerst = get_power_model_stats(PwrK_MKDIGGER);
                 message_add_fmt(MsgType_Player, comp->dungeon->owner, "Sacrificing %s to reduce %s price.",get_string(crconf->namestr_idx),get_string(powerst->name_stridx));
@@ -3920,6 +4093,27 @@ TbBool create_task_attack_magic(struct Computer2 *comp, const struct Thing *crea
     ctask->created_turn = get_gameturn();
     return true;
 }
+
+TbBool create_task_sacrifice_diggers(struct Computer2 *comp, int max_level, int digger_model_id)
+{
+    struct ComputerTask *ctask;
+    SYNCDBG(7,"Starting");
+    ctask = get_free_task(comp, 1);
+    if (computer_task_invalid(ctask)) {
+        return false;
+    }
+    if (flag_is_set(game.computer_chat_flags, CChat_TasksScarce)) {
+        message_add_fmt(MsgType_Player, comp->dungeon->owner, "Imps cost too much, time to die!");
+    }
+    ctask->ttype = CTT_SacrificeDiggers;
+    ctask->sacrifice_imp.max_level = max_level;
+    ctask->sacrifice_imp.digger_model_id = digger_model_id;
+    ctask->created_turn = get_gameturn();
+    ctask->lastrun_turn = get_gameturn();
+    ctask->delay = comp->task_delay;
+    return true;
+}
+
 
 long process_tasks(struct Computer2 *comp)
 {

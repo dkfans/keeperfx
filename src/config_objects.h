@@ -61,6 +61,12 @@ enum ObjectModelFlags {
     OMF_Slappable            = 0x0200, // Object can be slapped
 };
 
+enum ThingCollisionFlags {
+    TCF_BlockCreatures = 0x01,
+    TCF_BlockShots     = 0x02,
+    TCF_BlockSight     = 0x04,
+};
+
 
 /******************************************************************************/
 struct Effects {
@@ -87,6 +93,7 @@ struct FlameProperties {
 struct ObjectConfigStats {
     char code_name[COMMAND_WORD_LEN];
     uint32_t model_flags;
+    uint32_t collision_flags;
     int32_t genre;
     int32_t map_icon;
     int32_t hand_icon;
@@ -94,12 +101,16 @@ struct ObjectConfigStats {
     short tooltip_stridx;
     TbBool tooltip_optional;
     HitPoints health;
-    char fall_acceleration;
-    char light_unaffected;
-    char immobile;
+    int8_t destructible;
+    EffectOrEffElModel destroyed_effect;
+    int8_t fall_acceleration;
+    int16_t inertia_floor;
+    int16_t inertia_air;
+    int8_t light_unaffected;
+    int8_t immobile;
     struct InitLight ilght;
-    short sprite_anim_idx;
-    short sprite_anim_idx_in_hand;
+    unsigned short sprite_anim_idx;
+    unsigned short sprite_anim_idx_in_hand;
     short anim_speed;
     short size_xy;
     short size_z;
@@ -134,6 +145,7 @@ struct ObjectsConfig {
 extern const struct ConfigFileData keeper_objects_file_data;
 extern struct NamedCommand object_desc[OBJECT_TYPES_MAX];
 extern const struct NamedCommand objects_genres_desc[];
+extern const struct NamedCommand collision_flags_commands[];
 
 extern const struct NamedFieldSet objects_named_fields_set;
 /******************************************************************************/

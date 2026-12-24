@@ -21,26 +21,23 @@
 
 #include "globals.h"
 #include "bflib_basics.h"
-#include "bflib_sound.h"
 
 #include "slab_data.h"
+#include "ariadne_update.h"
 #include "room_data.h"
 #include "map_utils.h"
 #include "thing_effects.h"
 #include "thing_objects.h"
 #include "thing_physics.h"
 #include "config_terrain.h"
-#include "config_settings.h"
+#include "config_textures.h"
 #include "config_creature.h"
 #include "creature_senses.h"
 #include "player_utils.h"
-#include "ariadne_wallhug.h"
 #include "spdigger_stack.h"
 #include "frontmenu_ingame_map.h"
 #include "game_legacy.h"
-#include "engine_render.h"
 #include "thing_navigate.h"
-#include "thing_physics.h"
 #include "config_spritecolors.h"
 #include "lua_triggers.h"
 #include "post_inc.h"
@@ -109,6 +106,15 @@ int block_count_diggable_sides(MapSlabCoord slb_x, MapSlabCoord slb_y)
     return num_sides;
 }
 
+unsigned char path_tileset_id_at_pos(struct Coord3d pos)
+{
+    unsigned char ext_txtr = game.slab_ext_data[get_slab_number(subtile_slab(pos.x.stl.num), subtile_slab(pos.y.stl.num))];
+    int texture = ext_txtr ? ext_txtr : game.texture_id + 1;
+    if ((texture <= 0) || (texture >= TEXTURE_VARIATIONS_COUNT))
+        return 0;
+    return (unsigned char)texture;
+}
+
 /**
  * Creates gold rubble effects when a gold block is destroyed.
  * @param stl_x
@@ -125,12 +131,116 @@ void create_gold_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
     pos.y.val = subtile_coord_center(stl_y);
     pos.z.val = subtile_coord_center(1);
     maxpos_z = subtile_coord(stl_height,0);
+    EffectOrEffElModel rubble = 0;
     while (pos.z.val < maxpos_z)
     {
-        create_effect(&pos, TngEff_DirtRubble, owner);
+        rubble = tileset_rubble[path_tileset_id_at_pos(pos)];
+        if (rubble != TngEffElm_None)
+        {
+            create_used_effect_or_element(&pos, rubble, owner,0);
+        }
         create_effect(&pos, TngEff_GoldRubble2, owner);
         pos.z.val += COORD_PER_STL;
     }
+}
+
+/**
+ * Determines the target subtile for a digging shot based on its collision direction.
+ * Checks whether the target can be dug at a diagonal angle.
+ * @param thing shot or creature angle
+ * @param blocked_flags
+ * @param can_dig Output indicating whether the target can be dug.
+ * @return Encoded coordinates of the target subtile.
+ */
+SubtlCodedCoords get_dig_target_subtile(struct Thing* thing, uint32_t blocked_flags, TbBool* can_dig)
+{
+    MapSubtlCoord stl_x;
+    MapSubtlCoord stl_y;
+    unsigned short k;
+    switch (blocked_flags)
+    {
+    case SlbBloF_WalledX:
+    {
+        k = thing->move_angle_xy & 0xFC00;
+        if (k != 0)
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num;
+        }
+        else
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num;
+        }
+        *can_dig = true;
+        break;
+    }
+    case SlbBloF_WalledY:
+    {
+        k = thing->move_angle_xy & 0xFE00;
+        if ((k != ANGLE_NORTH) && (k != ANGLE_WEST))
+        {
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num + 1;
+        }
+        else
+        {
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num - 1;
+        }
+        *can_dig = true;
+        break;
+    }
+    case SlbBloF_WalledX | SlbBloF_WalledY:
+    case SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ:
+    {
+        k = (thing->move_angle_xy & DEGREES_315) | DEGREES_45;
+        switch (k)
+        {
+        case ANGLE_NORTHEAST:
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num - 1;
+            break;
+        }
+        case ANGLE_SOUTHEAST:
+        {
+            stl_x = thing->mappos.x.stl.num + 1;
+            stl_y = thing->mappos.y.stl.num + 1;
+            break;
+        }
+        case ANGLE_SOUTHWEST:
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num + 1;
+            break;
+        }
+        case ANGLE_NORTHWEST:
+        {
+            stl_x = thing->mappos.x.stl.num - 1;
+            stl_y = thing->mappos.y.stl.num - 1;
+            break;
+        }
+        default:
+        {
+            ERRORLOG("Tried to dig from subtile (%d, %d) diagonally, but angle was not diagonal: thing move angle was %d, and got a digging angle of %d.", thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing->move_angle_xy, k);
+            stl_x = thing->mappos.x.stl.num;
+            stl_y = thing->mappos.y.stl.num;
+            break;
+        }
+        }
+        *can_dig = subtile_is_diggable_at_diagonal_angle(thing, k, stl_x, stl_y);
+        break;
+    }
+    default:
+    {
+        stl_x = thing->mappos.x.stl.num;
+        stl_y = thing->mappos.y.stl.num;
+        *can_dig = true;
+        break;
+    }
+    }
+    return get_subtile_number(stl_x, stl_y);
 }
 
 /**
@@ -152,6 +262,26 @@ void create_dirt_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
     while (pos.z.val < maxpos_z)
     {
         create_effect(&pos, TngEff_DirtRubble, owner);
+        pos.z.val += COORD_PER_STL;
+    }
+}
+
+void create_tileset_rubble_for_dug_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, MapSubtlCoord stl_height, PlayerNumber owner)
+{
+    struct Coord3d pos;
+    MapCoord maxpos_z;
+    pos.x.val = subtile_coord_center(stl_x);
+    pos.y.val = subtile_coord_center(stl_y);
+    pos.z.val = subtile_coord_center(1);
+    maxpos_z = subtile_coord(stl_height, 0);
+    EffectOrEffElModel rubble = TngEffElm_None;
+    while (pos.z.val < maxpos_z)
+    {
+        rubble = tileset_rubble[path_tileset_id_at_pos(pos)];
+        if (rubble != TngEffElm_None)
+        {
+            create_effect(&pos, rubble, owner);
+        }
         pos.z.val += COORD_PER_STL;
     }
 }
@@ -195,8 +325,7 @@ TbBool tag_blocks_for_digging_in_area(MapSubtlCoord stl_x, MapSubtlCoord stl_y, 
           add_task_list_entry(plyr_idx, SDDigTask_DigEarth, i);
           task_added = true;
       }
-      if (is_my_player_number(plyr_idx))
-      {
+      if (is_my_player_number(plyr_idx)) {
           long dx;
           long dy;
           for (dy=0; dy < STL_PER_SLB; dy++)
@@ -248,8 +377,7 @@ TbBool untag_blocks_for_digging_in_area(MapSubtlCoord stl_x, MapSubtlCoord stl_y
         remove_from_task_list(plyr_idx, task_idx);
     }
     num_untagged = 0;
-    if (is_my_player_number(plyr_idx))
-    {
+    if (is_my_player_number(plyr_idx)) {
         long dx;
         long dy;
         for (dy=0; dy < STL_PER_SLB; dy++)
@@ -344,18 +472,11 @@ void neutralise_enemy_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, PlayerNumb
     slb_x = subtile_slab(stl_x);
     slb_y = subtile_slab(stl_y);
     slb = get_slabmap_block(slb_x, slb_y);
-    switch (slabmap_wlb(slb))
-    {
-    case 1:
-        place_slab_type_on_map(SlbT_LAVA,  slab_subtile(slb_x,0), slab_subtile(slb_y,0), game.neutral_player_num, 0);
-        break;
-    case 2:
-        place_slab_type_on_map(SlbT_WATER, slab_subtile(slb_x,0), slab_subtile(slb_y,0), game.neutral_player_num, 0);
-        break;
-    default:
-        place_slab_type_on_map(SlbT_PATH,  slab_subtile(slb_x,0), slab_subtile(slb_y,0), game.neutral_player_num, 1);
-        break;
+    int slbkind = slab_kind_from_wlb_type(slabmap_wlb(slb));
+    if (slbkind < 0) {
+        slbkind = SlbT_PATH;
     }
+    place_slab_type_on_map(slbkind, slab_subtile(slb_x,0), slab_subtile(slb_y,0), game.neutral_player_num, slbkind == SlbT_PATH);
     do_slab_efficiency_alteration(slb_x, slb_y);
 }
 
@@ -720,10 +841,16 @@ void copy_block_with_cube_groups(short itm_idx, MapSubtlCoord stl_x, MapSubtlCoo
         {
             struct CubeConfigStats* cubed = get_cube_model_stats(col.cubes[i]);
             if (cubed->ownershipGroup > 0) {
-                found = true;
                 struct SlabMap *slb;
                 slb = get_slabmap_for_subtile(stl_x, stl_y);
-                col.cubes[i] = game.conf.cube_conf.cube_bits[cubed->ownershipGroup][get_player_color_idx(slabmap_owner(slb))];
+                unsigned short new_cube = game.conf.cube_conf.cube_bits[cubed->ownershipGroup][get_player_color_idx(slabmap_owner(slb))];
+                if (new_cube > 0) {
+                    found = true;
+                    col.cubes[i] = new_cube;
+                }
+                // else: no cube for this player (e.g. neutral owner); keep original template
+                // cube so the map block stores the template index via the else branch below,
+                // preserving ownershipGroup for future ownership changes.
             }
         }
     }
@@ -737,57 +864,31 @@ void copy_block_with_cube_groups(short itm_idx, MapSubtlCoord stl_x, MapSubtlCoo
     }
 }
 
-void set_alt_bit_based_on_slab(SlabKind slbkind, MapSubtlCoord stl_x, MapSubtlCoord stl_y)
+void set_subtile_wibble(SlabKind slbkind, MapSubtlCoord stl_x, MapSubtlCoord stl_y)
 {
-    struct SlabConfigStats *slabst;
-    slabst = get_slab_kind_stats(slbkind);
-
-    unsigned short sibling_flags;
-    unsigned short edge_flags;
-    unsigned long wibble;
-
-    sibling_flags = 0;
-    edge_flags = 0;
-    wibble = slabst->wibble;
+    unsigned char wibble = get_slab_kind_stats(slbkind)->wibble;
     if (slab_kind_is_liquid(slbkind))
     {
-        if ((stl_x % 3) == 0)
-            edge_flags = 0x01;
-        if ((stl_y % 3) == 0)
-            edge_flags |= 0x02;
-        MapSlabCoord slb_x;
-        MapSlabCoord slb_y;
-        slb_x = subtile_slab(stl_x);
-        slb_y = subtile_slab(stl_y);
-        struct SlabMap *slb;
-        slb = get_slabmap_block(slb_x-1, slb_y);
-        if (slab_kind_is_liquid(slb->kind))
-            sibling_flags |= 0x01;
-        slb = get_slabmap_block(slb_x, slb_y-1);
-        if (slab_kind_is_liquid(slb->kind))
-            sibling_flags |= 0x02;
-        slb = get_slabmap_block(slb_x-1, slb_y-1);
-        if (slab_kind_is_liquid(slb->kind))
-            sibling_flags |= 0x04;
+        MapSlabCoord slb_x = subtile_slab(stl_x);
+        MapSlabCoord slb_y = subtile_slab(stl_y);
+        MapSlabCoord start_slb_x = slb_x;
+        MapSlabCoord start_slb_y = slb_y;
 
-        if (edge_flags == 3)
-        {
-          if (sibling_flags == (0x01|0x02|0x04))
-              wibble = 2;
-        } else
-        if (edge_flags == 1)
-        {
-          if (sibling_flags & 0x01)
-              wibble = 2;
-        } else
-        if ((edge_flags != 2) || (sibling_flags & 0x02))
-        {
-            wibble = 2;
+        if ((stl_x % STL_PER_SLB) == 0) {
+            start_slb_x--;
+        }
+        if ((stl_y % STL_PER_SLB) == 0) {
+            start_slb_y--;
+        }
+        for (MapSlabCoord y = start_slb_y; y <= slb_y; y++) {
+            for (MapSlabCoord x = start_slb_x; x <= slb_x; x++) {
+                if (((x != slb_x) || (y != slb_y)) && !slab_kind_is_liquid(get_slabmap_block(x, y)->kind)) {
+                    wibble = 1;
+                }
+            }
         }
     }
-    struct Map *mapblk;
-    mapblk = get_map_block_at(stl_x, stl_y);
-    set_mapblk_wibble_value(mapblk, wibble);
+    set_mapblk_wibble_value(get_map_block_at(stl_x, stl_y), wibble);
 }
 
 void place_slab_columns(SlabKind slbkind, MapSubtlCoord stl_x, MapSubtlCoord stl_y, const ColumnIndex *col_idx)
@@ -815,7 +916,7 @@ void place_slab_columns(SlabKind slbkind, MapSubtlCoord stl_x, MapSubtlCoord stl
             if ( column_index_check < 0 )
               ERRORLOG("BBlocks instead of columns");
             update_map_collide(slbkind, stl_x+dx, stl_y+dy);
-            set_alt_bit_based_on_slab(slbkind, stl_x+dx, stl_y+dy);
+            set_subtile_wibble(slbkind, stl_x+dx, stl_y+dy);
             colid++;
         }
     }
@@ -965,6 +1066,7 @@ void place_slab_object(SlabCodedCoords slb_num, MapSubtlCoord stl_x,MapSubtlCoor
                         ERRORLOG("Cannot create object type %d", tngmodel);
                         continue;
                     }
+                    objtng->move_angle_xy = sobj->orientation;
                     if (thing_is_dungeon_heart(objtng))
                     {
                         struct Dungeon* dungeon = get_dungeon(objtng->owner);
@@ -1467,7 +1569,7 @@ static void shuffle_unattached_things_on_slab(MapSlabCoord slb_x, MapSlabCoord s
     }
 }
 
-void set_alt_bit_on_slabs_around(MapSlabCoord slb_x, MapSlabCoord slb_y)
+void update_wibble_on_surrounding_slabs(MapSlabCoord slb_x, MapSlabCoord slb_y)
 {
     for (int i = 0; i < AROUND_EIGHT_LENGTH; i++)
     {
@@ -1490,7 +1592,7 @@ void set_alt_bit_on_slabs_around(MapSlabCoord slb_x, MapSlabCoord slb_y)
                 MapSubtlCoord sstl_y;
                 sstl_x = slab_subtile(sslb_x, ssub_x);
                 sstl_y = slab_subtile(sslb_y, ssub_y);
-                set_alt_bit_based_on_slab(slb->kind, sstl_x, sstl_y);
+                set_subtile_wibble(slb->kind, sstl_x, sstl_y);
             }
         }
     }
@@ -1619,7 +1721,7 @@ void place_animating_slab_type_on_map(SlabKind slbkind, char ani_frame, MapSubtl
     delete_attached_things_on_slab(slb_x, slb_y);
     dump_slab_on_map(slbkind, SLABSETS_PER_SLAB * slbkind + ani_frame, stl_x, stl_y, owner);
     shuffle_unattached_things_on_slab(slb_x, slb_y);
-    set_alt_bit_on_slabs_around(slb_x, slb_y);
+    update_wibble_on_surrounding_slabs(slb_x, slb_y);
     if (slbkind == SlbT_GEMS)
     {
         remove_unwanted_things_from_wall_slab(slb_x, slb_y);
@@ -1788,6 +1890,9 @@ void place_slab_type_on_map_f(SlabKind nslab, MapSubtlCoord stl_x, MapSubtlCoord
 
     if (!keep_blocks_around)
       update_blocks_around_slab(slb_x,slb_y);
+    else
+      update_navigation_triangulation(slab_subtile(slb_x,0) - STL_PER_SLB, slab_subtile(slb_y,0) - STL_PER_SLB,
+          slab_subtile(slb_x,0) + STL_PER_SLB + 2, slab_subtile(slb_y,0) + STL_PER_SLB + 2);
     switch (nslab)
     {
         case SlbT_ROCK:
@@ -1838,20 +1943,11 @@ void place_slab_type_on_map_f(SlabKind nslab, MapSubtlCoord stl_x, MapSubtlCoord
 
 void replace_map_slab_when_destroyed(MapSlabCoord slb_x, MapSlabCoord slb_y)
 {
-    SlabKind nslab;
     struct SlabMap *slb;
     slb = get_slabmap_block(slb_x, slb_y);
-    switch (slabmap_wlb(slb))
-    {
-    case 1:
-        nslab = SlbT_LAVA;
-        break;
-    case 2:
-        nslab = SlbT_WATER;
-        break;
-    default:
+    int nslab = slab_kind_from_wlb_type(slabmap_wlb(slb));
+    if (nslab < 0) {
         nslab = SlbT_PATH;
-        break;
     }
     place_slab_type_on_map(nslab, slab_subtile(slb_x,0), slab_subtile(slb_y,0), game.neutral_player_num, 0);
 }
@@ -2011,6 +2107,28 @@ void create_dirt_rubble_for_dug_slab(MapSlabCoord slb_x, MapSlabCoord slb_y)
     }
 }
 
+void create_tileset_rubble_for_dug_slab(MapSlabCoord slb_x, MapSlabCoord slb_y)
+{
+    MapSubtlCoord stl_x;
+    MapSubtlCoord stl_y;
+    long x;
+    long y;
+    long z;
+    stl_x = STL_PER_SLB * slb_x;
+    stl_y = STL_PER_SLB * slb_y;
+    for (y = stl_y; y < stl_y + STL_PER_SLB; y++)
+    {
+        for (x = stl_x; x < stl_x + STL_PER_SLB; x++)
+        {
+            z = get_floor_filled_subtiles_at(x, y);
+            if (z > 0)
+            {
+                create_tileset_rubble_for_dug_block(x, y, z, game.neutral_player_num);
+            }
+        }
+    }
+}
+
 /**
  * Destroys a tall dirt or wall slab, replacing it with neutral ground.
  * @param stl_x Slab subtile digged out, X coordinate.
@@ -2028,7 +2146,7 @@ void dig_out_block(MapSubtlCoord stl_x, MapSubtlCoord stl_y, PlayerNumber plyr_i
     }
     slb_x = subtile_slab(stl_x);
     slb_y = subtile_slab(stl_y);
-    create_dirt_rubble_for_dug_slab(slb_x, slb_y);
+    create_tileset_rubble_for_dug_slab(slb_x, slb_y);
     all_players_untag_blocks_for_digging_in_area(slb_x, slb_y);
     replace_map_slab_when_destroyed(slb_x, slb_y);
     do_slab_efficiency_alteration(slb_x, slb_y);
@@ -2491,15 +2609,12 @@ long element_top_face_texture(struct Map *mapblk)
             cubed = get_cube_model_stats(col->cubes[COLUMN_STACK_HEIGHT-get_column_ceiling_filled_subtiles(col)-1]);
             return cubed->texture_id[4];
         }
-        else if ((col->bitfields & CLF_FLOOR_MASK) != 0)
-        {
-            cubed = get_cube_model_stats(col->cubes[get_column_floor_filled_subtiles(col) - 1]);
-            return cubed->texture_id[4];
+        for (int i = COLUMN_STACK_HEIGHT - 1; i >= 0; i--) {
+            if (col->cubes[i] != 0) {
+                return get_cube_model_stats(col->cubes[i])->texture_id[4];
+            }
         }
-        else
-        {
-            return col->floor_texture;
-        }
+        return col->floor_texture;
     }
     return result;
 }
@@ -2681,8 +2796,9 @@ void pretty_map_remove_flags_and_update(MapSlabCoord slb_x, MapSlabCoord slb_y)
     long m;
     MapSubtlCoord stl_x;
     MapSubtlCoord stl_y;
-    stl_x = slab_subtile_center(slb_x);
-    stl_y = slab_subtile_center(slb_y);
+    // The slab's first subtile: the loop below walks its 3x3 from there.
+    stl_x = slab_subtile(slb_x, 0);
+    stl_y = slab_subtile(slb_y, 0);
     for (m=0; m < STL_PER_SLB*STL_PER_SLB; m++)
     {
         MapSubtlCoord x;

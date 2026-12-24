@@ -1929,7 +1929,7 @@ msgstr ""
 
 #: guitext:328
 msgctxt "Slab description"
-msgid "Water: Creatures move more slowly through water. Build the Bridge to make new land on the water."
+msgid "Water: Creatures move freely through water. Build a Bridge to connect to remote territory."
 msgstr ""
 
 #: guitext:329
@@ -2048,8 +2048,8 @@ msgid "Speed"
 msgstr ""
 
 #: guitext:353
-msgctxt "Menu interface item"
-msgid "COM Port"
+msgctxt "Slab description"
+msgid "Abyss: A bottomless pit your creatures would do well to avoid."
 msgstr ""
 
 #: guitext:354
@@ -5059,12 +5059,12 @@ msgstr ""
 
 #: guitext:941
 msgctxt "Menu interface, Main Menu item"
-msgid "Free Play levels"
+msgid "Free Play Levels"
 msgstr ""
 
 #: guitext:942
 msgctxt "Menu interface item"
-msgid "Land selection"
+msgid "Land Selection"
 msgstr ""
 
 #: guitext:943
@@ -5372,11 +5372,6 @@ msgctxt "Dungeon special description"
 msgid "Mysterious Box: There's no telling what this will do."
 msgstr ""
 
-#: guitext:1006
-msgctxt "Network game message"
-msgid "Joined player has different map version from host."
-msgstr ""
-
 #: guitext:1007
 msgctxt "In-game interface description"
 msgid "Display Resolution: Switch to the next configured display resolution. LMB toggle. RMB display current resolution."
@@ -5464,7 +5459,7 @@ msgstr ""
 
 #: guitext:1024
 msgctxt "Menu interface item"
-msgid "Good Campaign"
+msgid "The Good Guys"
 msgstr ""
 
 #: guitext:1025
@@ -5887,16 +5882,6 @@ msgctxt "In-game message"
 msgid "You have been defeated. As host, keep the game running until the match concludes."
 msgstr ""
 
-#: guitext:1113
-msgctxt "Network game message"
-msgid "Verify /fxdata/ is the same across all PCs."
-msgstr ""
-
-#: guitext:1114
-msgctxt "Network game message"
-msgid "WARNING: Custom sprite mismatch with %s!"
-msgstr ""
-
 #: guitext:1115
 msgctxt "Network game message"
 msgid "I am the computer now!"
@@ -5908,8 +5893,8 @@ msgid "%s has left the game."
 msgstr ""
 
 #: guitext:1117
-msgctxt "Network game message"
-msgid "%s has disconnected."
+msgctxt "Unused"
+msgid "unused"
 msgstr ""
 
 #: guitext:1118
@@ -5918,8 +5903,8 @@ msgid "unused"
 msgstr ""
 
 #: guitext:1119
-msgctxt "Network game message"
-msgid "Network connection to host lost"
+msgctxt "Unused"
+msgid "unused"
 msgstr ""
 
 #: guitext:1120
@@ -5933,11 +5918,272 @@ msgid "Please install it as a mod inside the /mods/ folder."
 msgstr ""
 
 #: guitext:1122
+msgctxt "Network game message"
+msgid "Lost connection to server"
+msgstr ""
+
+#: guitext:1123
+msgctxt "Network game message"
+msgid "Multiplayer is out of sync."
+msgstr ""
+
+#: guitext:1124
+msgctxt "Menu interface, Main Menu item"
+msgid "Campaigns"
+msgstr ""
+
+#: guitext:1125
+msgctxt "Menu interface item"
+msgid "Continue Campaign"
+msgstr ""
+
+#: guitext:1126
+msgctxt "Network game interface"
+msgid "State"
+msgstr ""
+
+#: guitext:1127
+msgctxt "Network game interface"
+msgid "Version"
+msgstr ""
+
+#: guitext:1128
+msgctxt "Network game interface"
+msgid "Unknown"
+msgstr ""
+
+#: guitext:1129
+msgctxt "Network game interface"
+msgid "Lobby"
+msgstr ""
+
+#: guitext:1130
+msgctxt "Network game interface"
+msgid "In-game"
+msgstr ""
+
+#: guitext:1131
+msgctxt "Network game interface"
+msgid "Map"
+msgstr ""
+
+#: guitext:1132
+msgctxt "Network game interface"
+msgid "Player list unavailable"
+msgstr ""
+
+#: guitext:1133
+msgctxt "Network game interface"
+msgid "Maximum players"
+msgstr ""
+
+#: guitext:1134
+msgctxt "Network game interface"
+msgid "Allow spectators"
+msgstr ""
+
+#: guitext:1135
+msgctxt "Network game interface"
+msgid "Settings"
+msgstr ""
+
+#: guitext:1136
+msgctxt "Network game interface"
+msgid "Confirm"
+msgstr ""
+
+#: guitext:1137
+msgctxt "Network game interface"
+msgid "Game has already started."
+msgstr ""
+
+#: guitext:1138
+msgctxt "Network game interface"
+msgid "Joining is temporarily locked."
+msgstr ""
+
+#: guitext:1139
+msgctxt "Network game interface"
+msgid "Lobby is full."
+msgstr ""
+
+#: guitext:1140
+msgctxt "Network game interface"
+msgid "The host is using a different game version."
+msgstr ""
+
+#: guitext:1141
+msgctxt "Network game interface"
+msgid "Lobby Name"
+msgstr ""
+
+#: guitext:1142
+#, c-format
+msgctxt "In-game message"
+msgid "Fast Forward %s"
+msgstr ""
+
+#: guitext:1143
+msgctxt "Game speed"
+msgid "normal"
+msgstr ""
+
+#: guitext:1144
+msgctxt "Network game interface"
+msgid "Loading"
+msgstr ""
+
+#: guitext:1145
+msgctxt "Network game interface"
+msgid "Show spectator chat"
+msgstr ""
+
+#: guitext:1146
+msgctxt "Network game interface"
+msgid "Spectators can only join a running game."
+msgstr ""
+
+#: guitext:1147
+msgctxt "Network game interface"
+msgid "The host has disabled spectating."
+msgstr ""
+
+#: guitext:1148
+msgctxt "Network game interface"
+msgid "All spectator connections are occupied."
+msgstr ""
+
+#: guitext:1149
+msgctxt "Network game message"
+msgid "Players cannot see the spectator chat."
+msgstr ""
+
+#: guitext:1150
+msgctxt "Network game message"
+msgid "You are spectating"
+msgstr ""
+
+#: guitext:1151
+#, c-format
+msgctxt "Network game message"
+msgid "%s has joined as a spectator."
+msgstr ""
+
+#: guitext:1152
+#, c-format
+msgctxt "Network game message"
+msgid "%s has stopped spectating."
+msgstr ""
+
+#: guitext:1153
+#, c-format
+msgctxt "Network game interface"
+msgid "Required map pack \"%s\" is missing."
+msgstr ""
+
+#: guitext:1154
+#, c-format
+msgctxt "Network game interface"
+msgid "Your map pack \"%s\" is missing level %d."
+msgstr ""
+
+#: guitext:1155
+msgctxt "Menu interface message"
+msgid "This save was made by an incompatible version and can't be loaded."
+msgstr ""
+
+#: guitext:1156
+msgctxt "Menu interface message"
+msgid "This save is damaged and can't be loaded."
+msgstr ""
+
+#: guitext:1157
+msgctxt "Menu interface message"
+msgid "The save couldn't be loaded."
+msgstr ""
+
+#: guitext:1158
+msgctxt "Network game interface"
+msgid "You were disconnected because your game went out of sync."
+msgstr ""
+
+#: guitext:1159
+#, c-format
+msgctxt "Network game message"
+msgid "%s lost connection (timed out)."
+msgstr ""
+
+#: guitext:1160
+#, c-format
+msgctxt "Network game message"
+msgid "%s has become a spectator."
+msgstr ""
+
+#: guitext:1161
+msgctxt "Network game interface"
+msgid "Team"
+msgstr ""
+
+#: guitext:1162
+msgctxt "Network game interface"
+msgid "Ping"
+msgstr ""
+
+#: guitext:1163
+msgctxt "Network game interface"
+msgid "Add computer players"
+msgstr ""
+
+#: guitext:1164
+msgctxt "Network game interface"
+msgid "Allow cheats"
+msgstr ""
+
+#: guitext:1165
+msgctxt "Network game interface"
+msgid "Allow computer assistant"
+msgstr ""
+
+#: guitext:1166
+#, c-format
+msgctxt "Network game message"
+msgid "%s has joined the game."
+msgstr ""
+
+#: guitext:1167
+msgctxt "In-game interface description"
+msgid "Click to unpause"
+msgstr ""
+
+#: guitext:1168
+#, c-format
+msgctxt "On-screen message"
+msgid "Waiting on %s: %d.%d"
+msgstr ""
+
+#: guitext:1169
+#, c-format
+msgctxt "On-screen message"
+msgid "Connection unstable: %d.%d"
+msgstr ""
+
+#: guitext:1170
+#, c-format
+msgctxt "Network game message"
+msgid "Files differ between %s and host"
+msgstr ""
+
+#: guitext:1171
+msgctxt "Network game interface"
+msgid "Single-Player Maps (co-op)..."
+msgstr ""
+
+#: guitext:1172
 msgctxt "Mouse"
 msgid "Scroll Wheel Left"
 msgstr ""
 
-#: guitext:1123
+#: guitext:1173
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr ""

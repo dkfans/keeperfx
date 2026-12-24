@@ -22,7 +22,6 @@
 
 #include <limits.h>
 
-#include "ariadne_wallhug.h"
 #include "bflib_basics.h"
 #include "bflib_dernc.h"
 #include "bflib_fileio.h"
@@ -45,6 +44,8 @@
 #include "power_hand.h"
 #include "room_data.h"
 #include "spdigger_stack.h"
+#include "thing_creature.h"
+#include "thing_list.h"
 #include "thing_navigate.h"
 #include "thing_traps.h"
 
@@ -102,9 +103,23 @@ GoldAmount get_computer_money_less_cost(const struct Computer2 *comp)
     return get_dungeon_money_less_cost(comp->dungeon);
 }
 
+int32_t get_computer_assist_model(uint8_t aptype)
+{
+    if (aptype < 1 || aptype > COMPUTER_ASSIST_TYPES_COUNT)
+        aptype = DEFAULT_COMPUTER_ASSIST;
+    return comp_player_conf.computer_assist_types[aptype-1];
+}
+
+int32_t get_random_skirmish_computer_model(void)
+{
+    int minSkirmishAI = comp_player_conf.skirmish_first;
+    int maxSkirmishAI = comp_player_conf.skirmish_last;
+    return GAME_RANDOM(maxSkirmishAI + 1 - minSkirmishAI) + minSkirmishAI;
+}
+
 long set_autopilot_type(PlayerNumber plyr_idx, long aptype)
 {
-    setup_a_computer_player(plyr_idx, comp_player_conf.computer_assist_types[aptype-1]);
+    setup_a_computer_player(plyr_idx, get_computer_assist_model(aptype));
     return 1;
 }
 
@@ -1329,7 +1344,6 @@ TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, lon
     }
     player->allocflags |= PlaF_Allocated;
     player->id_number = plyr_idx;
-    player->is_active = 1;
     player->allocflags |= PlaF_CompCtrl;
     init_player_start(player, false);
     if (!setup_a_computer_player(plyr_idx, comp_model)) {
@@ -1344,6 +1358,55 @@ TbBool script_support_setup_player_as_computer_keeper(PlayerNumber plyr_idx, lon
         check_map_for_gold();
     }
     return true;
+}
+
+TbBool script_parse_computer_player_mode(const char *mode, char *player_type, unsigned char *control)
+{
+    if (strcasecmp(mode, "ROAMING") == 0) {
+        *player_type = PT_Roaming;
+    } else if (strcasecmp(mode, "OFF") == 0) {
+        *control = SPCtrl_Off;
+    } else if (strcasecmp(mode, "HUMAN") == 0) {
+        *control = SPCtrl_Human;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void script_set_computer_player(PlayerNumber plyr_idx, char player_type, char model, unsigned char control)
+{
+    if (player_is_neutral(plyr_idx)) {
+        return;
+    }
+    struct PlayerInfo* player = get_player(plyr_idx);
+    if ((control == SPCtrl_Human) && (get_player_primary_user(player) < 0)) {
+        SCRPTWRNLOG("Tried to hand player %d back to a human, but no human is seated there", (int)plyr_idx);
+        return;
+    }
+    if (player_type == PT_Roaming) {
+        //kill the old computer first, in case he was already active.
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+        player->player_type = PT_Roaming;
+        player->allocflags |= PlaF_Allocated;
+        player->allocflags |= PlaF_CompCtrl;
+        player->id_number = plyr_idx;
+    } else if (control == SPCtrl_Off) {
+        script_support_setup_player_as_zombie_keeper(plyr_idx);
+    } else {
+        if (control == SPCtrl_Human) {
+            player->allocflags |= PlaF_Allocated | PlaF_Seat;
+            player->allocflags &= ~PlaF_CompCtrl;
+            player->player_type = PT_Keeper;
+        } else {
+            script_support_setup_player_as_computer_keeper(plyr_idx, model);
+        }
+        struct Dungeon* dungeon = get_dungeon(plyr_idx);
+        dungeon->turns_between_entrance_generation = player->generate_speed;
+        init_creature_states_for_player(plyr_idx);
+        post_init_player(player);
+    }
+    recalculate_player_creature_digger_lists(plyr_idx);
 }
 
 void computer_check_events(struct Computer2 *comp)
@@ -1410,7 +1473,7 @@ TbBool process_checks(struct Computer2 *comp)
             break;
         if ((ccheck->flags & ComChk_Unkn0001) == 0)
         {
-            long delta = (get_gameturn() - ccheck->last_run_turn);
+            GameTurnDelta delta = (GameTurnDelta)get_gameturn() - (GameTurnDelta)ccheck->last_run_turn;
             if ((delta > ccheck->turns_interval) && (computer_check_func_list[ccheck->func] != NULL))
             {
                 SYNCDBG(8,"Executing check %ld, \"%s\"",i,ccheck->name);
@@ -1560,7 +1623,7 @@ void process_computer_players2(void)
             continue;
         if (((player->allocflags & PlaF_CompCtrl) != 0) || ((dungeon->computer_enabled & 0x01) != 0))
         {
-          if (player->is_active == 1)
+          if (is_active_keeper(player))
           {
             process_computer_player2(i);
             if (computer_player_demands_gold_check(i))
@@ -1598,24 +1661,20 @@ void setup_computer_players2(void)
   for (i=0; i < PLAYERS_COUNT; i++)
   {
       player = get_player(i);
-      if (player_exists(player) && (player->is_active == 1))
+      if (is_active_keeper(player))
       {
-        // The range from which the computer model is selected
-        // is between minSkirmishAI and maxSkirmishAI, inclusive of both. User defined in keepcompp.cfg
-        int minSkirmishAI = comp_player_conf.skirmish_first;
-        int maxSkirmishAI = comp_player_conf.skirmish_last;
-
-        int skirmish_AI_type = GAME_RANDOM(maxSkirmishAI + 1 - minSkirmishAI) + minSkirmishAI;
-        if (i == game.local_plyr_idx)
+        int skirmish_AI_type = get_random_skirmish_computer_model();
+        const struct UserState *ustate = get_player_primary_user_state(player);
+        if (!user_state_invalid(ustate))
         {
-            skirmish_AI_type = comp_player_conf.player_assist_default;
+            skirmish_AI_type = get_computer_assist_model(ustate->prefs[UPref_StartingComputerAssistantKind]);
         }
         setup_a_computer_player(i, skirmish_AI_type);
         if ((game.computer_chat_flags & CChat_TasksScarce) != 0)
         {
             message_add_fmt(MsgType_Player, i, "Ai model %d", skirmish_AI_type);
         }
-        if (i != game.local_plyr_idx)
+        if (user_state_invalid(ustate))
         {
             JUSTMSG("No model defined for Player %d, assigned computer model %d", i, skirmish_AI_type);
         }
@@ -1639,7 +1698,7 @@ void restore_computer_player_after_load(void)
             comp->dungeon = INVALID_DUNGEON;
             continue;
         }
-        if (player->is_active != 1)
+        if (!is_active_keeper(player))
         {
             memset(comp, 0, sizeof(struct Computer2));
             comp->dungeon = get_players_dungeon(player);

@@ -1,0 +1,123 @@
+# [textureN] is tmapaNNN.dat, the number a script passes. WINTER is [texture2], tmapa002.dat.
+# Footprint is the effect element on a path slab. FootstepSound is [id, count] or ["NAME", count].
+# A map or campaign file replaces any block it lists.
+
+[texture0]
+Name = "STANDARD"
+# The effect or effect element that is created when a slab is destroyed
+Rubble = "EFFECT_DIRT_RUBBLE"
+# The effect or effect element that is created when you walk over a path.
+Footprint = "NULL"
+# The sounds footsteps make when you walk over path. On [0,0] takes the default footsteps.
+FootstepSound = [0,0]
+# The effect that is created when a digging shot hits a slab like this for damage
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+# The sound that is played when a digging shot hits a slab like this for damage
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH"
+
+[texture1]
+Name = "ANCIENT"
+Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH"
+
+[texture2]
+Name = "WINTER"
+Rubble = "EFFECT_WINTER_RUBBLE"
+Footprint = "EFFECTELEMENT_ICE_MELT3"
+FootstepSound = [182, 3]
+DigHitEffect = "EFFECT_WINTER_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_WINTER"
+
+[texture3]
+Name = "SNAKE_KEY"
+Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH"
+
+[texture4]
+Name = "STONE_FACE"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_GYPSUM_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_GYPSUM"
+
+[texture5]
+Name = "VOLUPTUOUS"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_GYPSUM_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_GYPSUM"
+
+[texture6]
+Name = "ROUGH_ANCIENT"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_GYPSUM_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_GYPSUM"
+
+[texture7]
+Name = "SKULL_RELIEF"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
+DigHitEffect = "EFFECT_GYPSUM_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_GYPSUM"
+
+[texture8]
+Name = "DESERT_TOMB"
+Rubble = "EFFECT_SAND_RUBBLE"
+Footprint = "EFFECTELEMENT_STEP_SAND"
+FootstepSound = [182, 3]
+DigHitEffect = "EFFECT_SAND_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_SAND"
+
+[texture9]
+Name = "GYPSUM"
+Rubble = "EFFECT_GYPSUM_RUBBLE"
+Footprint = "EFFECTELEMENT_STEP_GYPSUM"
+FootstepSound = [182, 3]
+DigHitEffect = "EFFECT_GYPSUM_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_GYPSUM"
+
+[texture10]
+Name = "LILAC_STONE"
+Rubble = "EFFECT_WINTER_RUBBLE"
+DigHitEffect = "EFFECT_WINTER_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_WINTER"
+
+[texture11]
+Name = "SWAMP_SERPENT"
+Rubble = "EFFECT_DIRT_RUBBLE"
+DigHitEffect = "EFFECT_DIRT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH"
+
+[texture12]
+Name = "LAVA_CAVERN"
+Rubble = "EFFECT_VOLCANIC_RUBBLE"
+DigHitEffect = "EFFECT_VOLCANIC_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_VOLCANIC"
+
+[texture13]
+Name = "LATERITE_CAVERN"
+Rubble = "EFFECT_LATERITE_RUBBLE"
+DigHitEffect = "EFFECT_LATERITE_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_LATERITE"
+
+[texture14]
+Name = "FLESH"
+Rubble = "EFFECT_MEAT_RUBBLE"
+Footprint = "EFFECTELEMENT_BLOOD4"
+FootstepSound = [1069, 4]
+DigHitEffect = "EFFECT_MEAT_RUBBLE_SMALL"
+DigHitSound = ["DIG_SPELL",3]
+CeilingBreachEffect =  "EFFECT_CEILING_BREACH_MEAT"

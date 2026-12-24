@@ -17,6 +17,8 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "observer.h"
+#include "kfx/renderer/RendererManager.h"
 #include "frontmenu_ingame_tabs.h"
 #include "globals.h"
 #include "bflib_basics.h"
@@ -53,19 +55,28 @@
 #include "gui_frontmenu.h"
 #include "gui_parchment.h"
 #include "gui_draw.h"
+#include "custom_sprites.h"
 #include "packets.h"
 #include "magic_powers.h"
 #include "player_computer.h"
 #include "player_instances.h"
+#include "player_utils.h"
 #include "config_players.h"
+#include "config_settings.h"
 #include "frontmenu_ingame_evnt.h"
 #include "frontmenu_ingame_opts.h"
 #include "frontmenu_ingame_map.h"
 #include "frontend.h"
 #include "front_input.h"
 #include "game_legacy.h"
+#include "local_camera.h"
+#include "local_hand.h"
+#include "local_possession.h"
+#include "net_game.h"
+#include "net_spectator.h"
 #include "keeperfx.hpp"
 #include "vidfade.h"
+#include "config_keeperfx.h"
 #include "kjm_input.h"
 #include "custom_sprites.h"
 #include "sprites.h"
@@ -142,8 +153,9 @@ static PlayerNumber info_panel_pos_to_player_number(int idx)
             continue;
 
         struct PlayerInfo* player = get_player(i);
-        if(player_exists(player))
+        if (player_exists(player) || player_is_seat(player)) {
             current_players_count++;
+        }
 
         if(idx == current_players_count)
           return i;
@@ -185,20 +197,23 @@ short get_pixels_scaled_and_zoomed(long basic_zoom)
     return pixels_needed[draw_pixels];
 }
 
+static void set_minimap_zoom(uint32_t zoom)
+{
+    if ((zoom < MINIMAP_ZOOM_MIN) || (zoom > MINIMAP_ZOOM_MAX))
+        return;
+    settings.minimap_zoom = zoom;
+    save_settings();
+    set_packet_action(get_local_packet(), PckA_SetUserPref, UPref_MinimapZoom, zoom, 0, 0);
+}
+
 void gui_zoom_in(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
-    if (player->minimap_zoom > 128) {
-        set_players_packet_action(player, PckA_SetMinimapConf, player->minimap_zoom >> 1, 0, 0, 0);
-    }
+    set_minimap_zoom(get_local_minimap_zoom() >> 1);
 }
 
 void gui_zoom_out(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
-    if (player->minimap_zoom < 2048) {
-        set_players_packet_action(player, PckA_SetMinimapConf, player->minimap_zoom << 1, 0, 0, 0);
-    }
+    set_minimap_zoom(get_local_minimap_zoom() << 1);
 }
 
 void gui_go_to_map(struct GuiButton *gbtn)
@@ -218,10 +233,11 @@ void gui_turn_on_autopilot(struct GuiButton *gbtn)
 void menu_tab_maintain(struct GuiButton *gbtn)
 {
     struct PlayerInfo* player = get_my_player();
-    if (player->victory_state != VicS_LostLevel)
+    if (player->victory_state != VicS_LostLevel || observer_is_active()) {
         gbtn->flags |= LbBtnF_Enabled;
-    else
+    } else {
         gbtn->flags &= ~LbBtnF_Enabled;
+    }
 }
 
 /**
@@ -363,14 +379,16 @@ void gui_area_autopilot_button(struct GuiButton *gbtn)
           spr_idx += 1;
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, spr_idx);
     }
-    else
-    {
-        draw_gui_panel_sprite_rmleft(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, spr_idx, 12);
-    }
 }
 
 void maintain_turn_on_autopilot(struct GuiButton *gbtn)
 {
+    if (!computer_assistant_allowed()) {
+        gbtn->flags &= ~LbBtnF_Enabled;
+        gbtn->tooltip_stridx = GUIStr_Empty;
+        return;
+    }
+    gbtn->flags |= LbBtnF_Enabled;
     struct PlayerInfo* player = get_my_player();
     struct Computer2* comp = get_computer_player(player->id_number);
     unsigned long cplr_model = comp->model;
@@ -390,23 +408,53 @@ void gui_choose_room(struct GuiButton *gbtn)
 
 void gui_area_event_button(struct GuiButton *gbtn)
 {
-    if ((gbtn->flags & LbBtnF_Enabled) != 0)
-    {
-        int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_message_rpanel_msg_questn_act, 100);
-        struct Dungeon* dungeon = get_players_num_dungeon(my_player_number);
-        unsigned long i = gbtn->content.lval;
-        if ((gbtn->button_state_left_pressed) || (gbtn->button_state_right_pressed))
-        {
-            draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx);
-        } else
-        if ((i <= EVENT_BUTTONS_COUNT) && (dungeon->event_button_index[i] == dungeon->visible_event_idx))
-        {
-            draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx);
-        } else
-        {
-            draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx+1);
+    EventIndex evidx = get_my_event_button_index(gbtn->content.lval);
+    if (evidx == 0) {
+        return;
+    }
+    struct Event* event = &game.event[evidx];
+    
+    int spr_idx = (event->icon_idx >= 0)
+    ? event->icon_idx
+    : event_button_info[event->kind].bttn_sprite;
+
+    if ((event->kind == EvKind_Objective || event->kind == EvKind_Information ||
+         event->kind == EvKind_QuickInformation) &&
+        is_custom_icon(event->icon_idx) &&
+        evidx == my_visible_event_idx) {
+        spr_idx++;
+    }
+
+    if (get_gameturn() % (2 * gui_blink_rate) >= gui_blink_rate) {
+        switch (event->kind) {
+        case EvKind_Information:
+        case EvKind_QuickInformation:
+            if (!(my_event_button_state[evidx] & EvBtnS_Read)) {
+                if (!is_custom_icon(event->icon_idx) || get_custom_icon_frame_count(event->icon_idx) >= 3) {
+                    spr_idx += 2;
+                }
+            }
+            break;
+        case EvKind_FriendlyFight:
+        case EvKind_EnemyFight:
+        case EvKind_HeartAttacked:
+            if (event->mappos_x != 0 || event->mappos_y != 0) {
+                spr_idx += 2;
+            }
+            break;
         }
     }
+    int32_t draw_y = gbtn->scr_pos_y;
+    if (flag_is_set(event->flags, EvF_BtnFalling)) {
+        draw_y = interpolate_synced(gbtn->scr_pos_y - gbtn->height, gbtn->scr_pos_y);
+    }
+    if (!gbtn->button_state_left_pressed && !gbtn->button_state_right_pressed && evidx != my_visible_event_idx) {
+        if (!is_custom_icon(event->icon_idx)) {
+            spr_idx++;
+        }
+    }
+    int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_message_rpanel_msg_questn_act, 100);
+    draw_gui_panel_sprite_left(gbtn->scr_pos_x, draw_y, ps_units_per_px, spr_idx);
 }
 
 #define BAR_FULL_WIDTH 32
@@ -526,7 +574,7 @@ void gui_remove_area_for_rooms(struct GuiButton *gbtn)
     game.chosen_room_kind = 0;
     game.chosen_room_spridx = 0;
     game.chosen_room_tooltip = 0;
-    struct Packet* pckt = get_packet(my_player_number);
+    struct Packet* pckt = get_local_packet();
     set_packet_action(pckt, PckA_SetPlyrState, PSt_Sell, 0, 0, 0);
 }
 
@@ -565,21 +613,22 @@ long find_room_type_capacity_total_percentage(PlayerNumber plyr_idx, RoomKind rk
 void gui_area_big_room_button(struct GuiButton *gbtn)
 {
     RoomKind rkind = gbtn->content.lval;
-    struct PlayerInfo* player = get_my_player();
+    const struct PlayerInfo *player = get_displayed_player();
+    const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
 
     struct Dungeon* dungeon = get_players_dungeon(player);
 
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    unsigned short flg_mem = RendererGetDrawFlags();
     int units_per_px = (gbtn->width * 16 + 126 / 2) / 126;
     int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, GPS_rpanel_frame_wide_empty, 100);
 
     if (rkind == RoK_NONE) {
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_wide_empty);
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_TRANSPAR4;
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_OUTLINE;
+    RendererClearDrawFlags(Lb_SPRITE_TRANSPAR4);
+    RendererClearDrawFlags(Lb_SPRITE_OUTLINE);
     int i = find_room_type_capacity_total_percentage(player->id_number, rkind);
     if ((rkind == RoK_ENTRANCE) || (rkind == RoK_DUNGHEART) || (i < 0))
     {
@@ -589,15 +638,15 @@ void gui_area_big_room_button(struct GuiButton *gbtn)
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_wide_wbar);
         gui_area_progress_bar_med1(gbtn, units_per_px, i, 256);
     }
-    lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+    RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
 
     struct RoomConfigStats* roomst = get_room_kind_stats(rkind);
-    unsigned char boxsize = player->boxsize;
+    unsigned char boxsize = ustate->boxsize;
     if (boxsize == 0)
     {
         boxsize = 1;
     }
-    if ((player->work_state == PSt_BuildRoom) && (boxsize > 1))
+    if ((ustate->work_state == PSt_BuildRoom) && (boxsize > 1))
     {
         snprintf(gui_textbuf, sizeof(gui_textbuf), "%ld", (long)roomst->cost * boxsize);
     }
@@ -605,9 +654,9 @@ void gui_area_big_room_button(struct GuiButton *gbtn)
     {
         snprintf(gui_textbuf, sizeof(gui_textbuf), "%ld", (long)roomst->cost);
     }
-    if (player->render_roomspace.total_roomspace_cost <= dungeon->total_money_owned)
+    if (ustate->render_roomspace.total_roomspace_cost <= dungeon->total_money_owned)
     {
-        if ((player->work_state == PSt_BuildRoom) && (player->chosen_room_kind == game.chosen_room_kind)
+        if ((ustate->work_state == PSt_BuildRoom) && (ustate->chosen_room_kind == game.chosen_room_kind)
           && ((get_gameturn() % (2 * gui_blink_rate)) < gui_blink_rate))
         {
             draw_gui_panel_sprite_rmleft(gbtn->scr_pos_x - 4*units_per_px/16, gbtn->scr_pos_y - 32*units_per_px/16, ps_units_per_px, gbtn->sprite_idx, 44);
@@ -628,7 +677,7 @@ void gui_area_big_room_button(struct GuiButton *gbtn)
     snprintf(gui_textbuf, sizeof(gui_textbuf), "@%ld", amount);
     draw_string64k(gbtn->scr_pos_x + 40*units_per_px/16, gbtn->scr_pos_y - (14 + 6)*units_per_px/16, tx_units_per_px, gui_textbuf);
     LbTextUseByteCoding(true);
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 /**
@@ -688,23 +737,23 @@ void gui_choose_spell(struct GuiButton *gbtn)
     choose_spell(gbtn->content.lval, gbtn->tooltip_stridx);
 }
 
-void go_to_next_spell_of_type(PowerKind pwkind, PlayerNumber plyr_idx)
+void go_to_next_spell_of_type(PowerKind pwkind)
 {
-    struct Packet* pckt = get_packet(plyr_idx);
-    set_packet_action(pckt, PckA_ZoomToSpell, pwkind, 0, 0, 0);
+    struct Coord3d pos;
+    if (find_power_cast_place(my_player_number, pwkind, &pos)) {
+        move_local_camera_to_position(pos.x.val, pos.y.val);
+    }
 }
 
 void gui_go_to_next_spell(struct GuiButton *gbtn)
 {
-    PowerKind pwkind = gbtn->content.lval;
-    struct PlayerInfo* player = get_my_player();
-    go_to_next_spell_of_type(pwkind, player->id_number);
-    set_chosen_power(pwkind, gbtn->tooltip_stridx);
+    go_to_next_spell_of_type(gbtn->content.lval);
+    gui_choose_spell(gbtn);
 }
 
 void gui_area_spell_button(struct GuiButton *gbtn)
 {
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    unsigned short flg_mem = RendererGetDrawFlags();
 
     int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_rpanel_frame_portrt_empty, 128);
 
@@ -720,7 +769,7 @@ void gui_area_spell_button(struct GuiButton *gbtn)
             int i = powerst->work_state;
             if (((i == PSt_CallToArms) && player_uses_power_call_to_arms(my_player_number))
              || ((i == PSt_SightOfEvil) && player_uses_power_sight(my_player_number))
-             || ((pwkind == PwrK_OBEY) && player_uses_power_obey(my_player_number))) {
+             || (player_uses_power_obey(my_player_number) && (pwkind == dungeon->must_obey_idx))) {
                 draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_portrt_light);
             }
             GoldAmount price = compute_power_price(dungeon->owner, pwkind, 0);
@@ -753,7 +802,7 @@ void gui_area_spell_button(struct GuiButton *gbtn)
             draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, spr_idx);
         }
     }
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void gui_choose_special_spell(struct GuiButton *gbtn)
@@ -765,7 +814,8 @@ void gui_choose_special_spell(struct GuiButton *gbtn)
 
 void gui_area_big_spell_button(struct GuiButton *gbtn)
 {
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
+    unsigned short flg_mem = RendererGetDrawFlags();
 
     int units_per_px = (gbtn->width * 16 + 126 / 2) / 126;
 
@@ -775,14 +825,14 @@ void gui_area_big_spell_button(struct GuiButton *gbtn)
     if (power_model_stats_invalid(powerst))
     {
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_wide_empty);
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
-    struct PlayerInfo* player = get_my_player();
+    const struct PlayerInfo *player = get_displayed_player();
     struct Dungeon* dungeon = get_players_dungeon(player);
 
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_TRANSPAR4;
-    lbDisplay.DrawFlags &= ~Lb_SPRITE_OUTLINE;
+    RendererClearDrawFlags(Lb_SPRITE_TRANSPAR4);
+    RendererClearDrawFlags(Lb_SPRITE_OUTLINE);
     int pwage = find_spell_age_percentage(player->id_number, pwkind);
     if (((powerst->config_flags & PwCF_HasProgress) != 0) && (pwage >= 0))
     {
@@ -796,14 +846,14 @@ void gui_area_big_spell_button(struct GuiButton *gbtn)
     {
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_wide_empty);
     }
-    lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+    RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
 
     GoldAmount price = compute_power_price(dungeon->owner, pwkind, 0);
     char text[32];
     snprintf(text, sizeof(text), "%ld", (long)price);
     if (dungeon->total_money_owned >= price)
     {
-        if ((player->work_state == powerst->work_state) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate)) {
+        if ((ustate->work_state == powerst->work_state) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate)) {
             draw_gui_panel_sprite_rmleft(gbtn->scr_pos_x - 4*units_per_px/16, gbtn->scr_pos_y - 32*units_per_px/16, ps_units_per_px, gbtn->sprite_idx, 44);
         } else {
             draw_gui_panel_sprite_left(gbtn->scr_pos_x - 4*units_per_px/16, gbtn->scr_pos_y - 32*units_per_px/16, ps_units_per_px, gbtn->sprite_idx);
@@ -817,7 +867,7 @@ void gui_area_big_spell_button(struct GuiButton *gbtn)
     int tx_units_per_px = (24 * units_per_pixel_ui) / LbTextLineHeight();
     draw_string64k(gbtn->scr_pos_x + 44*units_per_px/16, gbtn->scr_pos_y + (8 - 6)*units_per_px/16, tx_units_per_px, text);
     LbTextUseByteCoding(true);
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 /**
@@ -900,8 +950,8 @@ void go_to_next_trap_of_type(ThingModel tngmodel, PlayerNumber plyr_idx)
     }
     i = seltrap[tngmodel];
     if (i > 0) {
-        struct Packet* pckt = get_packet(plyr_idx);
-        set_packet_action(pckt, PckA_ZoomToTrap, i, 0, 0, 0);
+        thing = thing_get(i);
+        move_local_camera_to_position(thing->mappos.x.val, thing->mappos.y.val);
     }
 }
 
@@ -955,8 +1005,8 @@ void go_to_next_door_of_type(ThingModel tngmodel, PlayerNumber plyr_idx)
     }
     i = seldoor[tngmodel];
     if (i > 0) {
-        struct Packet* pckt = get_packet(plyr_idx);
-        set_packet_action(pckt, PckA_ZoomToDoor, i, 0, 0, 0);
+        thing = thing_get(i);
+        move_local_camera_to_position(thing->mappos.x.val, thing->mappos.y.val);
     }
 }
 
@@ -980,7 +1030,7 @@ void gui_over_trap_button(struct GuiButton *gbtn)
 
 void gui_area_trap_button(struct GuiButton *gbtn)
 {
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    unsigned short flg_mem = RendererGetDrawFlags();
 
     int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_rpanel_frame_portrt_empty, 128);
 
@@ -993,7 +1043,7 @@ void gui_area_trap_button(struct GuiButton *gbtn)
         if (!is_trap_buildable(my_player_number, manufctr->tngmodel)
           && !is_trap_placeable(my_player_number, manufctr->tngmodel)
           && !is_trap_built(my_player_number, manufctr->tngmodel)) {
-            lbDisplay.DrawFlags = flg_mem;
+            RendererSetDrawFlags(flg_mem);
             return;
         }
     } else
@@ -1002,13 +1052,13 @@ void gui_area_trap_button(struct GuiButton *gbtn)
         if (!is_door_buildable(my_player_number, manufctr->tngmodel)
           && !is_door_placeable(my_player_number, manufctr->tngmodel)
           && !is_door_built(my_player_number, manufctr->tngmodel)) {
-            lbDisplay.DrawFlags = flg_mem;
+            RendererSetDrawFlags(flg_mem);
             return;
         }
     } else
     {
         SYNCDBG(15,"Invalid manufacture index %d",(int)manufctr_idx);
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
     // We should draw; maybe just disabled button
@@ -1032,7 +1082,7 @@ void gui_area_trap_button(struct GuiButton *gbtn)
         {
             draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_portrt_qmark);
         }
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
     struct Dungeon* dungeon = get_players_num_dungeon(my_player_number);
@@ -1066,7 +1116,7 @@ void gui_area_trap_button(struct GuiButton *gbtn)
     {
         draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, i);
     }
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void gui_go_to_next_door(struct GuiButton *gbtn)
@@ -1120,17 +1170,18 @@ void gui_area_trap_build_info_button(struct GuiButton* gbtn)
 void gui_area_big_trap_button(struct GuiButton *gbtn)
 {
     int manufctr_idx = gbtn->content.lval;
-    struct PlayerInfo* player = get_my_player();
+    const struct PlayerInfo *player = get_displayed_player();
+    const struct UserState *ustate = get_user_state_prediction(get_displayed_user());
 
     struct Dungeon* dungeon = get_players_dungeon(player);
     struct ManufactureData* manufctr = get_manufacture_data(manufctr_idx);
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    unsigned short flg_mem = RendererGetDrawFlags();
     int units_per_px = (gbtn->width * 16 + 126 / 2) / 126;
     int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, GPS_rpanel_frame_wide_empty, 100);
 
     draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_wide_empty);
     if (manufctr_idx == 0) {
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
     if (((manufctr->tngclass == TCls_Door) &&
@@ -1142,7 +1193,7 @@ void gui_area_big_trap_button(struct GuiButton *gbtn)
      is_trap_placeable(my_player_number, manufctr->tngmodel) ||
      is_trap_built(my_player_number, manufctr->tngmodel))))
      {
-        lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+        RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
         unsigned int amount;
         switch (manufctr->tngclass)
         {
@@ -1168,8 +1219,8 @@ void gui_area_big_trap_button(struct GuiButton *gbtn)
         if (amount <= 0) {
             draw_gui_panel_sprite_left(gbtn->scr_pos_x - 4*units_per_px/16, gbtn->scr_pos_y - 32*units_per_px/16, ps_units_per_px, gbtn->sprite_idx + 1);
         } else
-        if ((((manufctr->tngclass == TCls_Trap) && (player->chosen_trap_kind == manufctr->tngmodel) && (player->work_state == PSt_PlaceTrap))
-        || ((manufctr->tngclass == TCls_Door) && (player->chosen_door_kind == manufctr->tngmodel) && (player->work_state == PSt_PlaceDoor)))
+        if ((((manufctr->tngclass == TCls_Trap) && (ustate->chosen_trap_kind == manufctr->tngmodel) && (ustate->work_state == PSt_PlaceTrap))
+        || ((manufctr->tngclass == TCls_Door) && (ustate->chosen_door_kind == manufctr->tngmodel) && (ustate->work_state == PSt_PlaceDoor)))
         && ((get_gameturn() % (2 * gui_blink_rate)) < gui_blink_rate) )
         {
             draw_gui_panel_sprite_rmleft(gbtn->scr_pos_x - 4*units_per_px/16, gbtn->scr_pos_y - 32*units_per_px/16, ps_units_per_px, gbtn->sprite_idx, 44);
@@ -1178,10 +1229,10 @@ void gui_area_big_trap_button(struct GuiButton *gbtn)
         }
         int tx_units_per_px = (24 * units_per_pixel_ui) / LbTextLineHeight();
         draw_string64k(gbtn->scr_pos_x + 44*units_per_px/16, gbtn->scr_pos_y + (8 - 6)*units_per_px/16, tx_units_per_px, gui_textbuf);
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
     } else
     {
-        lbDisplay.DrawFlags = flg_mem;
+        RendererSetDrawFlags(flg_mem);
         return;
     }
 }
@@ -1251,40 +1302,16 @@ void maintain_big_room(struct GuiButton *gbtn)
 void maintain_spell(struct GuiButton *gbtn)
 {
     struct PlayerInfo* player = get_my_player();
-    long i = gbtn->content.lval;
-    if (!is_power_available(player->id_number, i))
-    {
+    int32_t i = gbtn->content.lval;
+    if (!is_power_available(player->id_number, i)
+     || (i == PwrK_ARMAGEDDON && game.armageddon_cast_turn != 0)
+     || (i == PwrK_HOLDAUDNC && player_uses_power_hold_audience(my_player_number))) {
         gbtn->btype_value |= LbBFeF_NoTooltip;
         gbtn->flags &= ~LbBtnF_Enabled;
-  } else
-  if (i == PwrK_ARMAGEDDON)
-  {
-      if (game.armageddon_cast_turn != 0)
-      {
-        gbtn->btype_value |= LbBFeF_NoTooltip;
-        gbtn->flags &= ~LbBtnF_Enabled;
-      } else
-      {
+    } else {
         gbtn->btype_value &= LbBFeF_IntValueMask;
         gbtn->flags |= LbBtnF_Enabled;
-      }
-  } else
-  if (i == PwrK_HOLDAUDNC)
-  {
-      if (player_uses_power_hold_audience(my_player_number))
-      {
-        gbtn->btype_value |= LbBFeF_NoTooltip;
-        gbtn->flags &= ~LbBtnF_Enabled;
-      } else
-      {
-        gbtn->btype_value &= LbBFeF_IntValueMask;
-        gbtn->flags |= LbBtnF_Enabled;
-      }
-  } else
-  {
-    gbtn->btype_value &= LbBFeF_IntValueMask;
-    gbtn->flags |= LbBtnF_Enabled;
-  }
+    }
 }
 
 void maintain_trap(struct GuiButton *gbtn)
@@ -1439,20 +1466,20 @@ void maintain_buildable_info(struct GuiButton* gbtn)
 
 void draw_centred_string64k(const char *text, short x, short y, short base_w, short dst_w)
 {
-    unsigned long flg_mem = lbDisplay.DrawFlags;
-    lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+    unsigned long flg_mem = RendererGetDrawFlags();
+    RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
     LbTextSetJustifyWindow((x - (dst_w / 2)), y, dst_w);
     LbTextSetClipWindow( (x - (dst_w / 2)), y, dst_w, 16*dst_w/base_w);
-    lbDisplay.DrawFlags |= Lb_TEXT_HALIGN_CENTER;
+    RendererAddDrawFlags(Lb_TEXT_HALIGN_CENTER);
     int tx_units_per_px = (22 * units_per_pixel_ui) / LbTextLineHeight();
     int text_x = 0;
     int text_y = -6*dst_w/base_w;
     
     LbTextDrawResized(text_x, text_y, tx_units_per_px, text);
-    LbTextSetJustifyWindow(0, 0, LbGraphicsScreenWidth());
-    LbTextSetClipWindow(0, 0, LbGraphicsScreenWidth(), LbGraphicsScreenHeight());
+    LbTextSetJustifyWindow(0, 0, RendererScreenWidth());
+    LbTextSetClipWindow(0, 0, RendererScreenWidth(), RendererScreenHeight());
     LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void draw_name_box(long x, long y, int width, struct Thing *thing)
@@ -1466,8 +1493,7 @@ void draw_name_box(long x, long y, int width, struct Thing *thing)
     if (thing_is_creature(thing) && (thing->ccontrol_idx > 0))
     {
         // Draw health bar
-        struct PlayerInfo* player = get_my_player();
-        struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+        struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
         struct CreatureControl* cctrl = creature_control_get_from_thing(ctrltng);
         HitPoints maxhealth = cctrl->max_health;
         HitPoints curhealth = ctrltng->health;
@@ -1499,8 +1525,7 @@ void gui_creature_query_background1(struct GuiMenu *gmnu)
 {
     SYNCDBG(19,"Starting");
     int units_per_px = (gmnu->width * 16 + 140 / 2) / 140;
-    struct PlayerInfo* player = get_my_player();
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     draw_name_box(gmnu->pos_x + 4*units_per_px/16, gmnu->pos_y + 262*units_per_px/16, gmnu->width, ctrltng);
     int portrt_x = gmnu->pos_x + (4 * units_per_px + 8) / 16;
     int portrt_y = gmnu->pos_y + (188 * units_per_px + 8) / 16;
@@ -1525,8 +1550,7 @@ void gui_creature_query_background2(struct GuiMenu *gmnu)
 {
     SYNCDBG(19,"Starting");
     int units_per_px = (gmnu->width * 16 + 140 / 2) / 140;
-    struct PlayerInfo* player = get_my_player();
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     int nambox_x = gmnu->pos_x + 4 * units_per_px / 16;
     int nambox_y = gmnu->pos_y + 200 * units_per_px / 16;
     draw_name_box(nambox_x, nambox_y, gmnu->width, ctrltng);
@@ -1610,30 +1634,20 @@ RoomIndex find_next_room_of_type(PlayerNumber plyr_idx, RoomKind rkind)
     return next_room[rkind];
 }
 
-void go_to_my_next_room_of_type_and_select(RoomKind rkind)
-{
-    RoomIndex room_idx = find_my_next_room_of_type(rkind);
-    struct PlayerInfo* player = get_my_player();
-    if (room_idx > 0) {
-        set_players_packet_action(player, PckA_ZoomToRoom, room_idx, 0, 0, 0);
-    }
-}
-
 void go_to_my_next_room_of_type(RoomKind rkind)
 {
     //_DK_go_to_my_next_room_of_type(rkind); return;
     RoomIndex room_idx = find_my_next_room_of_type(rkind);
-    struct PlayerInfo* player = get_my_player();
     if (room_idx > 0) {
         struct Room* room = room_get(room_idx);
-        set_players_packet_action(player, PckA_ZoomToPosition, subtile_coord_center(room->central_stl_x), subtile_coord_center(room->central_stl_y), 0, 0);
+        move_local_camera_to_position(subtile_coord_center(room->central_stl_x), subtile_coord_center(room->central_stl_y));
     }
 }
 
 void gui_go_to_next_room(struct GuiButton *gbtn)
 {
-    unsigned long rkind = gbtn->content.lval;
-    go_to_my_next_room_of_type_and_select(rkind);
+    RoomKind rkind = gbtn->content.lval;
+    go_to_my_next_room_of_type(rkind);
     game.chosen_room_kind = rkind;
     struct RoomConfigStats* roomst = get_room_kind_stats(rkind);
     game.chosen_room_spridx = roomst->bigsym_sprite_idx;
@@ -1651,7 +1665,7 @@ void gui_over_room_button(struct GuiButton *gbtn)
 
 void gui_area_room_button(struct GuiButton *gbtn)
 {
-    unsigned short flg_mem = lbDisplay.DrawFlags;
+    unsigned short flg_mem = RendererGetDrawFlags();
 
     int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_rpanel_frame_portrt_empty, 128);
 
@@ -1680,7 +1694,7 @@ void gui_area_room_button(struct GuiButton *gbtn)
             draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_portrt_qmark);
         }
     }
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void pick_up_next_creature(struct GuiButton *gbtn)
@@ -1809,12 +1823,11 @@ long anger_get_creature_highest_anger_type_and_byte_percentage(struct Thing *cre
 
 void gui_area_smiley_anger_button(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
     // Get scale factor
     int units_per_px = (gbtn->width * 16 + 56 / 2) / 56;
     int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx, 100);
     draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, gbtn->sprite_idx);
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     TRACE_THING(ctrltng);
     if (thing_is_creature(ctrltng))
     {
@@ -1842,10 +1855,9 @@ void gui_area_smiley_anger_button(struct GuiButton *gbtn)
 
 void gui_area_experience_button(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
     int units_per_px = (gbtn->width * 16 + 56 / 2) / 56;
     int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, gbtn->sprite_idx, 100);
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     TRACE_THING(ctrltng);
     if (thing_is_creature(ctrltng))
     {
@@ -1870,10 +1882,9 @@ void gui_area_experience_button(struct GuiButton *gbtn)
 
 void gui_area_instance_button(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
     int units_per_px = (gbtn->width * 16 + 60 / 2) / 60;
-    int ps_units_per_px = simple_gui_panel_sprite_width_units_per_px(gbtn, GPS_rpanel_bar_with_pic_full_blue_down, 100);
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_rpanel_bar_with_pic_full_blue_down, 100);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     TRACE_THING(ctrltng);
     if (!thing_is_creature(ctrltng))
     {
@@ -1889,7 +1900,9 @@ void gui_area_instance_button(struct GuiButton *gbtn)
         gui_area_progress_bar_short(gbtn, units_per_px, 0, 32);
         return;
     }
-    struct CreatureControl* cctrl = creature_control_get_from_thing(ctrltng);
+    const struct CreatureControl* cctrl = get_local_creature_control(ctrltng);
+    const GameTurn turn = get_local_creature_turn(ctrltng);
+    const TbBool has_reset = creature_instance_has_reset_at(ctrltng, cctrl, curbtn_inst_id, turn);
     int spr_idx;
     if (cctrl->active_instance_id == curbtn_inst_id) {
       spr_idx = GPS_rpanel_bar_with_pic_full_blue_up;
@@ -1902,16 +1915,16 @@ void gui_area_instance_button(struct GuiButton *gbtn)
     {
         gui_area_progress_bar_short(gbtn, units_per_px, 0, 32);
     } else
-    if (!creature_instance_has_reset(ctrltng, curbtn_inst_id))
+    if (!has_reset)
     {
-        long turns_progress;
-        long turns_required;
+        int32_t turns_progress;
+        int32_t turns_required;
         if ((ctrltng->alloc_flags & TAlF_IsControlled) != 0) {
             turns_required = inst_inf->fp_reset_time;
         } else {
             turns_required = inst_inf->reset_time;
         }
-        turns_progress = (long)get_gameturn() - (long)cctrl->instance_use_turn[curbtn_inst_id] + cctrl->inst_action_turns - cctrl->inst_total_turns;
+        turns_progress = (GameTurnDelta)(turn - cctrl->instance_use_turn[curbtn_inst_id]) + cctrl->inst_action_turns - cctrl->inst_total_turns;
         gui_area_progress_bar_short(gbtn, units_per_px, turns_progress, turns_required);
     } else
     {
@@ -1926,8 +1939,9 @@ void gui_area_instance_button(struct GuiButton *gbtn)
     spr_idx = gbtn->sprite_idx;
     // Show disabled icon if instance is on cooldown or creature is frozen.
     TbBool disabled;
-    if (!creature_instance_has_reset(ctrltng, curbtn_inst_id))
+    if (!has_reset || thing_is_picked_up(ctrltng))
     {
+        // a co-user's hand holding the creature counts too
         disabled = true;
     }
     else if (creature_under_spell_effect(ctrltng, CSAfF_Freeze))
@@ -1957,8 +1971,7 @@ void gui_area_instance_button(struct GuiButton *gbtn)
 /** Callback function of maintaining creature skill button. */
 void maintain_instance(struct GuiButton *gbtn)
 {
-    struct PlayerInfo* player = get_my_player();
-    struct Thing* ctrltng = thing_get(player->controlled_thing_idx);
+    struct Thing* ctrltng = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     TRACE_THING(ctrltng);
     if (!thing_is_creature(ctrltng))
     {
@@ -1986,8 +1999,8 @@ void maintain_instance(struct GuiButton *gbtn)
 void gui_activity_background(struct GuiMenu *gmnu)
 {
     SYNCDBG(9,"Starting");
-    unsigned short flg_mem = lbDisplay.DrawFlags;
-    lbDisplay.DrawFlags &= ~Lb_TEXT_ONE_COLOR;
+    unsigned short flg_mem = RendererGetDrawFlags();
+    RendererClearDrawFlags(Lb_TEXT_ONE_COLOR);
     if (no_of_breeds_owned <= 6) {
         top_of_breed_list = 0;
     }
@@ -2027,11 +2040,12 @@ void gui_activity_background(struct GuiMenu *gmnu)
                 break;
             }
         }
+        apply_local_hand_to_activity_counts(crmodel, &activity_list[4*i]);
     }
-    lbDisplay.DrawFlags |= Lb_SPRITE_TRANSPAR4;
+    RendererAddDrawFlags(Lb_SPRITE_TRANSPAR4);
     LbDrawBox(gmnu->pos_x + scale_ui_value(2),gmnu->pos_y + scale_ui_value(218),scale_ui_value(134),scale_ui_value(24),colours[0][0][0]);
 
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void maintain_activity_up(struct GuiButton *gbtn)
@@ -2161,8 +2175,7 @@ void gui_area_stat_button(struct GuiButton *gbtn)
 {
     int ps_units_per_px = simple_gui_panel_sprite_height_units_per_px(gbtn, GPS_rpanel_frame_rect_wide_up, 100);
     draw_gui_panel_sprite_left(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_rect_wide_up);
-    struct PlayerInfo* player = get_my_player();
-    struct Thing* thing = thing_get(player->controlled_thing_idx);
+    struct Thing* thing = thing_get(get_user_state(get_displayed_user())->controlled_thing_idx);
     if (!thing_exists(thing))
         return;
     if (thing->class_id == TCls_Creature)
@@ -2181,23 +2194,14 @@ void gui_area_stat_button(struct GuiButton *gbtn)
 
 void maintain_event_button(struct GuiButton *gbtn)
 {
-    struct Dungeon* dungeon = get_players_num_dungeon(my_player_number);
-    EventIndex evidx;
-    unsigned long evbtn_idx = gbtn->content.lval;
-    if (evbtn_idx <= EVENT_BUTTONS_COUNT)
-    {
-        evidx = dungeon->event_button_index[evbtn_idx];
-    }
-    else
-    {
-        evidx = 0;
-    }
+    EventIndex evidx = get_my_event_button_index(gbtn->content.lval);
     struct Event* event = &game.event[evidx];
-    if ((dungeon->visible_event_idx != 0) && (evidx == dungeon->visible_event_idx))
+    struct UserState* ustate = get_local_user_state();
+    if ((my_visible_event_idx != 0) && (evidx == my_visible_event_idx))
     {
-        turn_on_event_info_panel_if_necessary(dungeon->visible_event_idx);
+        turn_on_event_info_panel_if_necessary(my_visible_event_idx);
         //TODO: that should be not here, Keys should be processed at one place
-        if (((get_player(my_player_number)->allocflags & PlaF_NewMPMessage) == 0) &&
+        if (((ustate->init_flags & UsrIF_NewMPMessage) == 0) &&
                 is_game_key_pressed(Gkey_ToggleMessage, true, false))
         {
             gui_kill_event(gbtn);
@@ -2205,14 +2209,14 @@ void maintain_event_button(struct GuiButton *gbtn)
     }
     else
     {
-        if (dungeon->visible_event_idx == 0)
+        if (my_visible_event_idx == 0)
         {
-            if (((get_player(my_player_number)->allocflags & PlaF_NewMPMessage) == 0) &&
+            if (((ustate->init_flags & UsrIF_NewMPMessage) == 0) &&
                 is_game_key_pressed(Gkey_ToggleMessage, true, false))
             {
                 for (int i = EVENT_BUTTONS_COUNT; i >= 0; i--)
                 {
-                    long k = dungeon->event_button_index[i];
+                    EventIndex k = get_my_event_button_index(i);
                     if (k != 0)
                     {
                         activate_event_box(k);
@@ -2226,7 +2230,6 @@ void maintain_event_button(struct GuiButton *gbtn)
     if (evidx == 0)
     {
       gbtn->btype_value |= LbBFeF_NoMouseOver;
-      gbtn->sprite_idx = 0;
       gbtn->flags &= ~LbBtnF_Enabled;
       gbtn->button_state_left_pressed = 0;
       gbtn->button_state_right_pressed = 0;
@@ -2237,15 +2240,11 @@ void maintain_event_button(struct GuiButton *gbtn)
     {
         activate_event_box(evidx);
     }
-    gbtn->sprite_idx = event_button_info[event->kind].bttn_sprite;
-    if (((event->kind == EvKind_FriendlyFight) || (event->kind == EvKind_EnemyFight))
-        && ((event->mappos_x != 0) || (event->mappos_y != 0)) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate))
+    if ((event->kind == EvKind_FriendlyFight || event->kind == EvKind_EnemyFight) && (event->mappos_x != 0 || event->mappos_y != 0) && get_gameturn() % (2 * gui_blink_rate) >= gui_blink_rate)
     {
-        // Fight icon flashes when there are fights to show
-        gbtn->sprite_idx += 2;
         if(is_game_key_pressed(Gkey_SpeedMod, false, true) && is_game_key_pressed(Gkey_ZoomToFight, true, true))
         {
-            if (evidx == dungeon->visible_event_idx)
+            if (evidx == my_visible_event_idx)
             {
             gui_close_objective(gbtn);
             }
@@ -2254,18 +2253,6 @@ void maintain_event_button(struct GuiButton *gbtn)
             activate_event_box(evidx);
             }
         }
-    } else
-    if (((event->kind == EvKind_Information) || (event->kind == EvKind_QuickInformation))
-      && (event->target < 0) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate))
-    {
-        // Unread information flashes
-        gbtn->sprite_idx += 2;
-    } else
-    if ((event->kind == EvKind_HeartAttacked)
-        && ((event->mappos_x != 0) || (event->mappos_y != 0)) && ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate))
-    {
-        // Heart alert icon flashes when heart is being attacked
-        gbtn->sprite_idx += 2;
     }
     gbtn->tooltip_stridx = event_button_info[event->kind].tooltip_stridx;
     gbtn->flags |= LbBtnF_Enabled;
@@ -2278,7 +2265,7 @@ void gui_toggle_ally(struct GuiButton *gbtn)
     if(plyr_idx == -1)
         return;
     if ((gbtn->flags & LbBtnF_Enabled) != 0) {
-        struct Packet* pckt = get_packet(my_player_number);
+        struct Packet* pckt = get_local_packet();
         set_packet_action(pckt, PckA_PlyrToggleAlly, plyr_idx, 0, 0, 0);
     }
 }
@@ -2289,8 +2276,9 @@ static unsigned char count_current_players_count()
     for (size_t i = 0; i < PLAYERS_COUNT; i++)
     {
         struct PlayerInfo* player = get_player(i);
-        if(player_exists(player) && player_is_keeper(i))
+        if ((player_exists(player) || player_is_seat(player)) && player_is_keeper(i)) {
             current_players_count++;
+        }
     }
     return current_players_count;
 }
@@ -2363,46 +2351,43 @@ void maintain_prison_bar(struct GuiButton *gbtn)
     }
 }
 
-void maintain_room_button(struct GuiButton *gbtn)
+void maintain_player_info_button(struct GuiButton *gbtn)
 {
-    PlayerNumber plyr_idx = gbtn->content.lval;
-    struct PlayerInfo* player = get_player(plyr_idx);
-    gbtn->sprite_idx = get_player_colored_icon_idx(GPS_plyrsym_symbol_room_red_std_a,plyr_idx);
-
-    if (player_exists(player))
-    {
-        gbtn->btype_value &= LbBFeF_IntValueMask;
-        gbtn->flags |= LbBtnF_Enabled;
-    } else
-    {
+    if (info_panel_pos_to_player_number(gbtn->content.lval) == -1) {
         gbtn->btype_value |= LbBFeF_NoMouseOver;
         gbtn->flags &= ~LbBtnF_Enabled;
         gbtn->tooltip_stridx = GUIStr_Empty;
+    } else {
+        gbtn->btype_value &= LbBFeF_IntValueMask;
+        gbtn->flags |= LbBtnF_Enabled;
     }
 }
-void maintain_creature_button(struct GuiButton* gbtn)
+
+static int get_active_computer_assist_slot(void)
 {
-    PlayerNumber plyr_idx = gbtn->content.lval;
-    struct PlayerInfo* player = get_player(plyr_idx);
-    if (player_exists(player))
+    struct PlayerInfo* player = get_my_player();
+    if (!player_exists(player))
+        return -1;
+
+    // return slot corresponding to the player's synced preference, or if that
+    // doesn't match the active kind, then go with the first slot that does.
+    // (matters only if the mod maps multiple slots to the same kind)
+    struct Computer2* comp = get_computer_player(player->id_number);
+    if (computer_player_invalid(comp) || dungeon_invalid(comp->dungeon))
+        return -1;
+    const struct UserState* ustate = get_local_user_state();
+    uint32_t preferred_kind = user_state_invalid(ustate) ? 0 : ustate->prefs[UPref_StartingComputerAssistantKind];
+    int first_match = -1;
+    for (int i = 0; i < COMPUTER_ASSIST_TYPES_COUNT; i++)
     {
-        if (player_has_heart(plyr_idx))
-        {
-            gbtn->sprite_idx = get_player_colored_icon_idx(GPS_plyrsym_symbol_player_red_std_a,plyr_idx);
-        }
-        else
-        {
-            gbtn->sprite_idx = get_player_colored_icon_idx(GPS_plyrsym_symbol_player_red_dead,plyr_idx);
-        }
-        gbtn->btype_value &= LbBFeF_IntValueMask;
-        gbtn->flags |= LbBtnF_Enabled;
+        if (comp_player_conf.computer_assist_types[i] != comp->model)
+            continue;
+        if (i + 1 == preferred_kind)
+            return i;
+        if (first_match < 0)
+            first_match = i;
     }
-    else
-    {
-        gbtn->btype_value |= LbBFeF_NoMouseOver;
-        gbtn->flags &= ~LbBtnF_Enabled;
-        gbtn->tooltip_stridx = GUIStr_Empty;
-    }
+    return first_match;
 }
 
 void maintain_compsetting_button(struct GuiButton* gbtn)
@@ -2410,6 +2395,7 @@ void maintain_compsetting_button(struct GuiButton* gbtn)
     struct ComputerType* cpt = get_computer_type_template(comp_player_conf.computer_assist_types[gbtn->btype_value]);
     gbtn->tooltip_stridx = cpt->tooltip_stridx;
     gbtn->sprite_idx = cpt->sprite_idx;
+    gbtn->button_state_left_pressed = gbtn->btype_value == get_active_computer_assist_slot();
 }
 
 void pick_up_next_wanderer(struct GuiButton *gbtn)
@@ -2515,9 +2501,11 @@ void gui_area_player_creature_info(struct GuiButton *gbtn)
     struct PlayerInfo* player = get_player(plyr_idx);
     draw_gui_panel_sprite_left_player(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_rect_wide_up, plyr_idx);
     struct Dungeon* dungeon = get_players_dungeon(player);
-    if (player_exists(player) && !dungeon_invalid(dungeon))
-    {
-        unsigned long spr_idx = get_player_colored_icon_idx(player_has_heart(plyr_idx) ? GPS_plyrsym_symbol_player_red_std_a : GPS_plyrsym_symbol_player_red_dead, plyr_idx);
+    if (!dungeon_invalid(dungeon)) {
+        int32_t spr_idx = get_player_colored_icon_idx(GPS_plyrsym_symbol_player_red_dead, plyr_idx);
+        if (player_has_heart(plyr_idx) && (player->victory_state != VicS_LostLevel)) {
+            spr_idx = get_player_colored_icon_idx(GPS_plyrsym_symbol_player_red_std_a, plyr_idx);
+        }
         if (((dungeon->num_active_creatrs < dungeon->max_creatures_attracted) && (!game.pool.is_empty))
             || ((get_gameturn() % (2 * gui_blink_rate)) >= gui_blink_rate))
         {
@@ -2548,8 +2536,7 @@ void gui_area_player_room_info(struct GuiButton *gbtn)
     draw_gui_panel_sprite_left_player(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_rpanel_frame_rect_wide_up, plyr_idx);
     struct Dungeon* dungeon = get_players_dungeon(player);
 
-    if (player_exists(player) && !dungeon_invalid(dungeon))
-    {
+    if (!dungeon_invalid(dungeon)) {
         draw_gui_panel_sprite_left_player(gbtn->scr_pos_x, gbtn->scr_pos_y, ps_units_per_px, GPS_plyrsym_symbol_room_red_std_a, plyr_idx);
         long i = dungeon->total_rooms;
         char text[16];
@@ -2600,7 +2587,7 @@ void gui_switch_players_visible(struct GuiButton *gbtn)
 void draw_gold_total(PlayerNumber plyr_idx, int32_t scr_x, int32_t scr_y, int32_t units_per_px, long long value)
 {
     long long i;
-    unsigned int flg_mem = lbDisplay.DrawFlags;
+    unsigned int flg_mem = RendererGetDrawFlags();
     int ndigits = 0;
     int val_width = 0;
     for (i = value; i > 0; i /= 10) {
@@ -2624,7 +2611,7 @@ void draw_gold_total(PlayerNumber plyr_idx, int32_t scr_x, int32_t scr_y, int32_
         spr = get_button_sprite(GBS_fontchars_number_dig0);
         LbSpriteDrawResized(scr_x, scr_y, units_per_px, spr);
     }
-    lbDisplay.DrawFlags = flg_mem;
+    RendererSetDrawFlags(flg_mem);
 }
 
 void draw_whole_status_panel(void)
@@ -2644,20 +2631,24 @@ void draw_whole_status_panel(void)
             mm_units_per_px = 1;
         fs_units_per_px = (gmnu->height * 16 + 8) / LbTiledSpriteHeight(&status_panel);
     }
-    lbDisplay.DrawColour = colours[15][15][15];
-    lbDisplay.DrawFlags = 0;
+    RendererSetDrawColour(colours[15][15][15]);
+    RendererSetDrawFlags(0);
+    // The world view runs under the sidebar; hide it below the panel art too.
+    if (viewport_mode == VpMode_FullLetterbox)
+        LbDrawBox(0, 0, gmnu->pos_x + gmnu->width, MyScreenHeight, colours[0][0][0]);
     LbTiledSpriteDraw(0, 0, fs_units_per_px, &status_panel);
     // Draws gold amount; note that button_sprite[] is used instead of full font
     draw_gold_total(player->id_number, gmnu->pos_x + gmnu->width/2, gmnu->pos_y + gmnu->height*67/200, fs_units_per_px, dungeon->total_money_owned);
+    int32_t basic_zoom = get_local_minimap_zoom();
     if (16/mm_units_per_px < 3)
-        mmzoom = (player->minimap_zoom) / scale_value_for_resolution_with_upp(2,mm_units_per_px);
+        mmzoom = basic_zoom / scale_value_for_resolution_with_upp(2,mm_units_per_px);
     else
-        mmzoom = player->minimap_zoom;
-    panel_map_draw_slabs(player->minimap_pos_x, player->minimap_pos_y, mm_units_per_px, mmzoom);
-    long basic_zoom = player->minimap_zoom;
+        mmzoom = basic_zoom;
+    panel_map_draw_slabs(local_state.minimap_pos_x, local_state.minimap_pos_y, mm_units_per_px, mmzoom);
     panel_map_draw_overlay_things(mm_units_per_px, mmzoom, basic_zoom);
-    unsigned char placefill_threshold = (LbScreenHeight() >= 400) ? 80 : 40;
-    if (LbScreenHeight() - gmnu->height >= placefill_threshold)
+    panel_map_submit_to_renderer();
+    unsigned char placefill_threshold = (RendererPhysicalHeight() >= 400) ? 80 : 40;
+    if (RendererPhysicalHeight() - gmnu->height >= placefill_threshold)
     {
         draw_placefiller(0, gmnu->pos_y + gmnu->height, fs_units_per_px);
     }
@@ -2694,6 +2685,19 @@ void update_room_tab_to_config(void)
         ibtn->ptover_event = NULL;
         ibtn->draw_call = gui_area_new_null_button;
     }
+    // Restore the "sell" button
+    struct GuiButtonInit* sell_btns[] = { &room_menu.buttons[15], &room_menu2.buttons[15] };
+    for (i=0; i < 2; i++)
+    {
+        ibtn = sell_btns[i];
+        ibtn->sprite_idx = GPS_rpanel_frame_portrt_sell;
+        ibtn->tooltip_stridx = GUIStr_SellRoomDesc;
+        ibtn->content.lval = RoK_NONE;
+        ibtn->click_event = gui_remove_area_for_rooms;
+        ibtn->rclick_event = NULL;
+        ibtn->ptover_event = NULL;
+        ibtn->draw_call = gui_area_new_no_anim_button;
+    }
     for (i=0; i < game.conf.slab_conf.room_types_count; i++)
     {
         struct RoomConfigStats* roomst = get_room_kind_stats(i);
@@ -2720,8 +2724,7 @@ void update_room_tab_to_config(void)
         ibtn->draw_call = gui_area_room_button;
     }
     // Update active menu
-    struct PlayerInfo *player = get_my_player();
-    if (player->view_type == PVT_DungeonTop)
+    if (get_user_view_type(get_my_user()) == PVT_DungeonTop)
     {
         if (menu_is_active(GMnu_ROOM))
         {
@@ -2762,6 +2765,20 @@ void update_trap_tab_to_config(void)
         ibtn->rclick_event = NULL;
         ibtn->ptover_event = NULL;
         ibtn->draw_call = gui_area_new_null_button;
+        ibtn->maintain_call = NULL;
+    }
+    // Restore the "sell" button at the end
+    struct GuiButtonInit* sell_btns[] = { &trap_menu.buttons[15], &trap_menu2.buttons[15] };
+    for (i=0; i < 2; i++)
+    {
+        ibtn = sell_btns[i];
+        ibtn->sprite_idx = GPS_rpanel_frame_portrt_sell;
+        ibtn->tooltip_stridx = GUIStr_SellItemDesc;
+        ibtn->content.lval = 0;
+        ibtn->click_event = gui_remove_area_for_traps;
+        ibtn->rclick_event = NULL;
+        ibtn->ptover_event = NULL;
+        ibtn->draw_call = gui_area_new_no_anim_button;
         ibtn->maintain_call = NULL;
     }
     for (i=0; i < game.conf.trapdoor_conf.manufacture_types_count; i++)
@@ -2805,8 +2822,7 @@ void update_trap_tab_to_config(void)
         }
     }
     // Update active menu
-    struct PlayerInfo *player = get_my_player();
-    if (player->view_type == PVT_DungeonTop)
+    if (get_user_view_type(get_my_user()) == PVT_DungeonTop)
     {
         if ( menu_is_active(GMnu_TRAP) )
         {
@@ -2888,30 +2904,29 @@ void draw_placefiller(long scr_x, long scr_y, long units_per_px)
     LbSpriteDrawResized(scr_x, scr_y, units_per_px, spr);
 }
 
-void gui_query_next_creature_of_owner_and_model(struct GuiButton *gbtn)
+static void query_next_creature_of_owner(TbBool same_model)
 {
-    struct PlayerInfo *player = get_my_player();
-    struct Thing *creatng = thing_get(player->influenced_thing_idx);
-    ThingIndex next_creature = get_index_of_next_creature_of_owner_and_model(creatng, creatng->owner, creatng->model, player);
-    if (next_creature != player->influenced_thing_idx)
-    {
-        struct Packet* pckt = get_packet(player->id_number);
-        set_packet_action(pckt, PckA_PlyrQueryCreature, next_creature, 0, 1, 0);
+    ThingIndex queried_creature = get_local_user_state_prediction()->influenced_thing_idx;
+    struct Thing *creatng = thing_get(queried_creature);
+    ThingModel crmodel = 0;
+    if (same_model) {
+        crmodel = creatng->model;
+    }
+    ThingIndex next_creature = get_index_of_next_creature_of_owner_and_model(creatng, creatng->owner, crmodel, get_my_user());
+    if (next_creature != queried_creature) {
+        set_packet_action(get_local_packet(), PckA_PlyrQueryCreature, next_creature, 0x02, 0, 0);
         play_non_3d_sample(snd_tab_click);
     }
 }
 
+void gui_query_next_creature_of_owner_and_model(struct GuiButton *gbtn)
+{
+    query_next_creature_of_owner(true);
+}
+
 void gui_query_next_creature_of_owner(struct GuiButton *gbtn)
 {
-    struct PlayerInfo *player = get_my_player();
-    struct Thing *creatng = thing_get(player->influenced_thing_idx);
-    ThingIndex next_creature = get_index_of_next_creature_of_owner_and_model(creatng, creatng->owner, 0, player);
-    if (next_creature != player->influenced_thing_idx)
-    {
-        struct Packet* pckt = get_packet(player->id_number);
-        set_packet_action(pckt, PckA_PlyrQueryCreature, next_creature, 0, 1, 0);
-        play_non_3d_sample(snd_tab_click);
-    }
+    query_next_creature_of_owner(false);
 }
 
 void maintain_spell_next_page_button(struct GuiButton *gbtn)

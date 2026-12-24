@@ -25,6 +25,7 @@
 #include "sound_manager.h"
 #include "bflib_sndlib.h"
 #include "gui_soundmsgs.h"
+#include "kfx/audio/AudioFormats.h"
 #include "globals.h"
 #include "game_legacy.h"
 #include <ctype.h>
@@ -57,14 +58,14 @@ int            snd_door_place_count = 0;
 int            snd_tunnel_dig_count = 0;
 int            snd_dig_spell_count  = 0;
 int            snd_dig_impact_count = 0;
-int            snd_foot_spur_count = 0;
+int            snd_steal_room_hit_count = 0;
 int            snd_foot_wet_count  = 0;
-int            snd_foot_snow_count = 0;
 int            snd_chicken_cluck_count = 0;
 int            snd_strike_wall_count = 0;
 int            snd_reinforce_hit_count = 0;
+int            snd_lobby_player_leave_count = 0;
 
-SoundSmplTblID snd_foot_spur       = 0;
+SoundSmplTblID snd_steal_room_hit       = 0;
 SoundSmplTblID snd_foot_wet        = 0;
 SoundSmplTblID snd_insect_fly      = 0;
 
@@ -109,12 +110,13 @@ SoundSmplTblID snd_heart_beat_up   = 0;
 SoundSmplTblID snd_scavenge        = 0;
 SoundSmplTblID snd_cheat_activated = 0;
 SoundSmplTblID snd_tab_hit         = 0;
-SoundSmplTblID snd_foot_snow       = 0;
 
 SoundSmplTblID snd_larg_tile_up    = 0;
 SoundSmplTblID snd_larg_tile_down  = 0;
 
 SoundSmplTblID snd_tab_fall        = 0;
+SoundSmplTblID snd_chat_message[2] = { 0 };
+SoundSmplTblID snd_lobby_player_leave = 0;
 SoundSmplTblID snd_reinforce_hit   = 0;
 
 // Trap trigger sounds
@@ -431,14 +433,83 @@ static TbBool parse_speech_section(char* buf, long len, const char* config_textn
     return true;
 }
 
+enum StackTokenResult
+{
+    StackToken_NotAStackToken = 0, // tok doesn't start with "STACK=" — caller should try other meanings
+    StackToken_Valid          = 1, // tok is a valid STACK=mode[:max] token (out_mode/out_max filled)
+    StackToken_Malformed      = 2, // tok starts with "STACK=" but mode/value is invalid — a warning
+                                    // has already been logged; caller must NOT fall back to treating
+                                    // it as an alias or other value, or the config error goes silent.
+};
+
+/**
+ * @brief Parse an optional trailing "STACK=<mode>[:<max>]" token that sets the
+ * cross-emitter concurrency policy for the sound(s) being registered on this line.
+ *
+ * mode is "limit" (drop triggers beyond max, default max 1) or "duck" (scale down
+ * the gain of all concurrent instances as more start; max optionally also caps count).
+ */
+static enum StackTokenResult parse_stack_token(const char* tok, unsigned char* out_mode, short* out_max,
+    const char* config_textname)
+{
+    if (strncasecmp(tok, "STACK=", 6) != 0)
+    {
+        return StackToken_NotAStackToken;
+    }
+    const char* value = tok + 6;
+    const char* colon = strchr(value, ':');
+    char mode_buf[16];
+    size_t mode_len = colon ? (size_t)(colon - value) : strlen(value);
+    if (mode_len == 0 || mode_len >= sizeof(mode_buf))
+    {
+        WARNLOG("Malformed STACK token '%s' in %s; ignoring", tok, config_textname);
+        return StackToken_Malformed;
+    }
+    memcpy(mode_buf, value, mode_len);
+    mode_buf[mode_len] = '\0';
+    for (size_t i = 0; mode_buf[i] != '\0'; i++)
+        mode_buf[i] = (char)tolower((unsigned char)mode_buf[i]);
+
+    int max_val = colon ? atoi(colon + 1) : 0;
+    if (strcmp(mode_buf, "limit") == 0)
+    {
+        *out_mode = SStack_Limit;
+        *out_max = (short)(max_val > 0 ? max_val : 1);
+    }
+    else if (strcmp(mode_buf, "duck") == 0)
+    {
+        *out_mode = SStack_Duck;
+        *out_max = (short)(max_val > 0 ? max_val : 0);
+    }
+    else
+    {
+        WARNLOG("Unknown STACK mode '%s' in %s; expected 'limit' or 'duck'; ignoring", mode_buf, config_textname);
+        return StackToken_Malformed;
+    }
+    return StackToken_Valid;
+}
+
+/**
+ * @brief Register a stacking policy across a contiguous range of unified sample IDs
+ * (used for "count" > 1, e.g. several sequential variant files registered under one name).
+ */
+static void register_stack_policy_range(SoundSmplTblID first_id, int count, unsigned char mode, short max_instances)
+{
+    for (int i = 0; i < count; i++)
+        sound_register_stack_policy((SoundSmplTblID)(first_id + i), mode, max_instances);
+}
+
 /**
  * @brief Parse a single line.
  *
  * Handles three formats:
- *   NAME = id [count]            — register a named alias for a sound.dat ID
- *   NAME = filepath [count]      — load a custom file and register it under NAME
- *   id   = filepath [count] [ALIAS] — redirect a raw sound.dat ID to a custom file;
+ *   NAME = id [count] [STACK=mode[:max]]            — register a named alias for a sound.dat ID
+ *   NAME = filepath [count] [STACK=mode[:max]]      — load a custom file and register it under NAME
+ *   id   = filepath [count] [ALIAS] [STACK=mode[:max]] — redirect a raw sound.dat ID to a custom file;
  *                                     optionally also register ALIAS in the name registry
+ *
+ * STACK is optional; if omitted, the sound defaults to {Limit, 1} (at most one
+ * concurrent instance across all emitters), matching pre-Custom-Sounds behaviour.
  */
 static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const char* config_textname)
 {
@@ -515,16 +586,30 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
         // Optional alias token — must start with a letter or underscore
         char alias_buf[COMMAND_WORD_LEN] = {0};
         char next_buf[COMMAND_WORD_LEN];
+        unsigned char stack_mode = SStack_Limit;
+        short stack_max = 1;
+        TbBool has_stack = false;
         if (get_conf_parameter_single(buf, pos, len, next_buf, sizeof(next_buf)) > 0)
         {
-            if (isalpha((unsigned char)next_buf[0]) || next_buf[0] == '_')
+            enum StackTokenResult stack_result = parse_stack_token(next_buf, &stack_mode, &stack_max, config_textname);
+            if (stack_result == StackToken_Valid)
+            {
+                has_stack = true;
+            }
+            else if (stack_result == StackToken_NotAStackToken && (isalpha((unsigned char)next_buf[0]) || next_buf[0] == '_'))
             {
                 // Normalize alias to uppercase
                 for (int i = 0; next_buf[i] != '\0'; i++)
                     next_buf[i] = (char)toupper((unsigned char)next_buf[i]);
                 snprintf(alias_buf, sizeof(alias_buf), "%s", next_buf);
             }
-            // If it wasn't an alpha token it was likely a stray comment — ignore it
+            // If it wasn't an alpha token or a STACK= token, it was likely a stray comment — ignore it.
+            // A malformed STACK= token was already warned about above and must not fall through here.
+        }
+        // A STACK= token may follow the alias too
+        if (!has_stack && get_conf_parameter_single(buf, pos, len, next_buf, sizeof(next_buf)) > 0)
+        {
+            has_stack = (parse_stack_token(next_buf, &stack_mode, &stack_max, config_textname) == StackToken_Valid);
         }
 
         // Build the internal name: use alias if given, else synthesise __RAW_<id>
@@ -546,6 +631,11 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
         for (int i = 0; i < count; i++)
             sound_register_id_redirect((SoundSmplTblID)(raw_id + i), (SoundSmplTblID)(first_custom_id + i));
 
+        // Stacking policy is keyed by the resolved custom ID, since that's what
+        // play_sample() looks up after applying the redirect.
+        if (has_stack)
+            register_stack_policy_range(first_custom_id, count, stack_mode, stack_max);
+
         if (alias_buf[0] != '\0') {
             SYNCDBG(5, "Raw-ID redirect: %ld..%ld -> custom IDs %d..%d (alias '%s')",
                     raw_id, raw_id + count - 1, first_custom_id, first_custom_id + count - 1, alias_buf);
@@ -558,10 +648,20 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
     }
 
     // -----------------------------------------------------------------------
-    // Named-key path: NAME = id [count]  OR  NAME = filepath [count]
+    // Named-key path: NAME = id [count] [STACK=...]  OR  NAME = filepath [count] [STACK=...]
     // -----------------------------------------------------------------------
     char* endptr;
     long id_value = strtol(value_buf, &endptr, 10);
+
+    // Optional trailing STACK=mode[:max] token
+    char stack_buf[COMMAND_WORD_LEN];
+    unsigned char stack_mode = SStack_Limit;
+    short stack_max = 1;
+    TbBool has_stack = false;
+    if (get_conf_parameter_single(buf, pos, len, stack_buf, sizeof(stack_buf)) > 0)
+    {
+        has_stack = (parse_stack_token(stack_buf, &stack_mode, &stack_max, config_textname) == StackToken_Valid);
+    }
 
     if (*endptr == '\0' && id_value > 0)
     {
@@ -573,6 +673,8 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
                     name_buf, sample_id, config_textname);
             return false;
         }
+        if (has_stack)
+            register_stack_policy_range(sample_id, count, stack_mode, stack_max);
         SYNCDBG(8, "Registered sound '%s' -> ID %d (count %d)", name_buf, sample_id, count);
     }
     else
@@ -585,6 +687,8 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
                     name_buf, value_buf, config_textname);
             return false;
         }
+        if (has_stack)
+            register_stack_policy_range(id, count, stack_mode, stack_max);
         SYNCDBG(8, "Registered custom sound '%s' -> ID %d (file '%s', count %d)",
                 name_buf, id, value_buf, count);
     }
@@ -921,10 +1025,9 @@ TbBool cache_common_sound_ids(void)
     CACHE_SND_COUNT(snd_door_place,  snd_door_place_count,  "DOOR_PLACE")
     CACHE_SND_COUNT(snd_dig_impact,  snd_dig_impact_count,  "DIG_IMPACT")
     CACHE_SND(snd_dig_dirt,        "DIG_DIRT")
+    CACHE_SND_COUNT(snd_steal_room_hit,   snd_steal_room_hit_count,   "CLAIM_ROOM_HIT")
 
-    CACHE_SND_COUNT(snd_foot_spur,   snd_foot_spur_count,   "FOOT_SPUR")
     CACHE_SND_COUNT(snd_foot_wet,    snd_foot_wet_count,    "FOOT_WET")
-    CACHE_SND_COUNT(snd_foot_snow,   snd_foot_snow_count,   "FOOT_SNOW")
     CACHE_SND(snd_insect_fly,      "INSECT_FLY")
     CACHE_SND_COUNT(snd_chicken_cluck, snd_chicken_cluck_count, "CHICKEN_CLUCK")
     CACHE_SND(snd_splash,          "SPLASH")
@@ -940,6 +1043,9 @@ TbBool cache_common_sound_ids(void)
     CACHE_SND(snd_button_click,   "BUTTON_CLICK2")
     CACHE_SND(snd_buzzer,          "BUZZER")
     CACHE_SND(snd_tab_fall,        "TAB_FALL")
+    CACHE_SND(snd_chat_message[0], "RECEIVE_CHAT_MESSAGE")
+    CACHE_SND(snd_chat_message[1], "SEND_CHAT_MESSAGE")
+    CACHE_SND_COUNT(snd_lobby_player_leave, snd_lobby_player_leave_count, "LOBBY_PLAYER_LEAVE")
     CACHE_SND(snd_heart_engine,    "HEART_ENGINE")
     CACHE_SND(snd_scavenge,        "SCAVENGE")
     CACHE_SND(snd_tile_place,      "ROOM_BUILD")
@@ -1025,27 +1131,46 @@ TbBool cache_common_sound_ids(void)
 
 static TbBool value_is_sound_filepath(const char* text)
 {
-    const char* dot = strrchr(text, '.');
-    if (dot == NULL) return false;
-    char ext[8]; int i;
-    for (i = 0; i < 7 && dot[i]; i++)
-        ext[i] = (char)tolower((unsigned char)dot[i]);
-    ext[i] = '\0';
-    return strcmp(ext, ".wav") == 0 || strcmp(ext, ".mp3") == 0 || strcmp(ext, ".flac") == 0 || strcmp(ext, ".ogg") == 0;
+    return kfx_audio_path_supported(text) != 0;
+}
+
+/** Warns when text has a file extension that is not a supported audio format. */
+static TbBool warn_unsupported_audio_format(const char* text)
+{
+    if (!kfx_audio_path_has_extension(text))
+        return false;
+    WARNLOG("unsupported audio format '%s', supported: %s", text, kfx_audio_format_list_text());
+    return true;
+}
+
+int sound_id_from_text_count(const char* text, int count)
+{
+    TbBool is_path = value_is_sound_filepath(text);
+    if (!is_path || count <= 1)
+    {
+        int id = sound_manager_get_id(text);
+        if (id > 0)
+            return id;
+    }
+    if (!is_path)
+        return 0;
+    if (count <= 1)
+    {
+        SoundSmplTblID loaded_id = sound_manager_load_named_sound(text, text, 1);
+        return (loaded_id > 0) ? (int)loaded_id : 0;
+    }
+    char key[512];
+    snprintf(key, sizeof(key), "%s#%d", text, count);
+    int id = sound_manager_get_id(key);
+    if (id > 0)
+        return id;
+    SoundSmplTblID loaded_id = sound_manager_load_named_sound(key, text, count);
+    return (loaded_id > 0) ? (int)loaded_id : 0;
 }
 
 int sound_id_from_text(const char* text)
 {
-    int id = sound_manager_get_id(text);
-    if (id > 0)
-        return id;
-    if (value_is_sound_filepath(text))
-    {
-        SoundSmplTblID loaded_id = sound_manager_load_named_sound(text, text, 1);
-        if (loaded_id > 0)
-            return (int)loaded_id;
-    }
-    return 0;
+    return sound_id_from_text_count(text, 1);
 }
 
 int64_t value_sound_id(const struct NamedField* named_field, const char* value_text,
@@ -1063,7 +1188,8 @@ int64_t value_sound_id(const struct NamedField* named_field, const char* value_t
     }
     if (!value_is_sound_filepath(value_text))
     {
-        NAMFIELDWRNLOG("Unrecognized sound name for field '%s', got '%s'", named_field->name, value_text);
+        if (!warn_unsupported_audio_format(value_text))
+            NAMFIELDWRNLOG("Unrecognized sound name for field '%s', got '%s'", named_field->name, value_text);
     }
     return 0;
 }
@@ -1103,7 +1229,8 @@ void speech_ref_parse(SpeechRef* ref, const char* text)
         return;
     }
     if (!value_is_sound_filepath(text)) {
-        WARNLOG("Unrecognized speech value '%s': not a number, known name, or audio file path", text);
+        if (!warn_unsupported_audio_format(text))
+            WARNLOG("Unrecognized speech value '%s': not a number, known name, or audio file path", text);
         return;
     }
     snprintf(ref->path, sizeof(ref->path), "%s", text);
@@ -1132,8 +1259,9 @@ int64_t value_speech_ref(const struct NamedField* named_field, const char* value
     if (smsg > 0)
         return (int64_t)smsg;
     if (!value_is_sound_filepath(value_text)) {
-        NAMFIELDWRNLOG("Unrecognized speech value '%s' for field '%s': not a number, known name, or audio file path",
-                       value_text, named_field->name);
+        if (!warn_unsupported_audio_format(value_text))
+            NAMFIELDWRNLOG("Unrecognized speech value '%s' for field '%s': not a number, known name, or audio file path",
+                           value_text, named_field->name);
         return 0;
     }
     snprintf(s_speech_ref_pending_path, sizeof(s_speech_ref_pending_path), "%s", value_text);

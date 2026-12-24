@@ -17,7 +17,9 @@
  */
 /******************************************************************************/
 #include "pre_inc.h"
+#include "kfx/renderer/RendererManager.h"
 #include "front_landview.h"
+#include "front_landview_textbox.h"
 
 #include "globals.h"
 #include "bflib_basics.h"
@@ -33,6 +35,9 @@
 #include "bflib_math.h"
 #include "bflib_sndlib.h"
 #include "bflib_sound.h"
+#include "kfx/audio/AudioFormats.h"
+#include "sprites.h"
+#include "gui_draw.h"
 #include "bflib_vidraw.h"
 
 #include "config_strings.h"
@@ -40,6 +45,7 @@
 #include "config_keeperfx.h"
 #include "config_settings.h"
 #include "game_lghtshdw.h"
+#include "game_merge.h"
 #include "light_data.h"
 #include "lvl_filesdk1.h"
 #include "room_list.h"
@@ -48,6 +54,7 @@
 #include "front_network.h"
 #include "front_lvlstats.h"
 #include "frontend.h"
+#include "gui_frontbtns.h"
 #include "kjm_input.h"
 #include "vidmode.h"
 #include "vidfade.h"
@@ -55,7 +62,11 @@
 #include "front_input.h"
 #include "net_game.h"
 #include "keeperfx.hpp"
+#include "custom_sprites.h"
+#include "config_translation.h"
+#include "api.h"
 #include "post_inc.h"
+#include "bflib_endian.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,12 +78,14 @@ extern "C" {
 #define LANDVIEW_PAN_ACCEL (4 * 3.3f)
 #define LANDVIEW_PAN_DECEL (1 * 3.3f)
 #define LANDVIEW_PAN_MAX_SPEED (24 * 3.3f)
+#define LANDVIEW_SOUND_FADE_PERCENT 90 //90% leaves a silent margin before the hard stop
 struct TbSprite dummy_sprite = {0, 0, 0};
 
 LevelNumber mouse_over_lvnum;
 LevelNumber playing_speech_lvnum;
 struct TbHugeSprite map_window;
 long map_window_len = 0;
+static unsigned char *map_window_buf;
 
 TbClockMSec play_desc_speech_time;
 unsigned long played_bad_descriptive_speech;
@@ -82,10 +95,100 @@ struct TbSpriteSheet * map_font = NULL;
 struct TbSpriteSheet * map_hand = NULL;
 long map_sound_fade;
 unsigned char *map_screen;
+
+static unsigned char netfont_palette_remap[PALETTE_COLORS];
+static unsigned char netfont_source_palette[PALETTE_SIZE];
+static unsigned char landview_text_remap[PALETTE_COLORS];
+static unsigned char landview_gui_remap[PALETTE_COLORS];
+/* The land view has its own palette, so it cannot use pixmap.ghost. */
+static unsigned char landview_glass_map[PALETTE_COLORS * PALETTE_COLORS];
+static struct LandViewTextBox landview_textbox;
 /******************************************************************************/
 #ifdef __cplusplus
 }
 #endif
+/******************************************************************************/
+static LevelNumber landview_textbox_lvnum;
+
+void make_palette_remap(unsigned char *remap, const unsigned char *source_palette, const unsigned char *destination_palette)
+{
+    for (int i = 0; i < PALETTE_COLORS; i++)
+    {
+        remap[i] = LbPaletteFindColour(
+            destination_palette,
+            source_palette[i * 3 + 0],
+            source_palette[i * 3 + 1],
+            source_palette[i * 3 + 2]);
+    }
+}
+
+void landview_set_text(const char *text)
+{
+    landview_textbox_show(&landview_textbox, text);
+}
+
+static void landview_build_glass_map(void)
+{
+    for (int screen_colour = 0; screen_colour < PALETTE_COLORS; screen_colour++) {
+        const unsigned char *colour = &frontend_palette[3 * screen_colour];
+        unsigned char darkened = LbPaletteFindColour(frontend_palette, colour[0] / 4, colour[1] / 4, colour[2] / 4);
+
+        for (int drawn_colour = 0; drawn_colour < PALETTE_COLORS; drawn_colour++) {
+            landview_glass_map[screen_colour * PALETTE_COLORS + drawn_colour] = darkened;
+        }
+    }
+}
+
+
+static void landview_populate_textbox_values(LevelNumber lvnum){
+    if(!campaign.show_level_description)
+        return;
+    struct LevelInformation* lvinfo = get_level_info(lvnum);
+    if (lvinfo == NULL)
+        return;
+    landview_textbox_lvnum = lvnum;
+
+    const TextStringId lv_intro_desc_id = get_string_id_by_alias(lvinfo->intro_desc_id);
+    const char* lv_name = (lvinfo->name_stridx > 0) ? get_string(lvinfo->name_stridx) : lvinfo->name;
+    const char* lv_description;
+
+    if(lv_intro_desc_id >= 0){
+        lv_description = get_string(lv_intro_desc_id);
+        landview_set_text(lv_description);        
+        
+        int32_t width;
+        int32_t pos_x;
+        int32_t pos_y;
+        int32_t height;
+        if(lvinfo->level_description_geo != NULL){
+            width = lvinfo->level_description_geo->width;
+            pos_x = lvinfo->level_description_geo->pos_x;
+            pos_y = lvinfo->level_description_geo->pos_y;
+            height = lvinfo->level_description_geo->height;
+        } else {
+            width = campaign.level_description_geo != NULL ? campaign.level_description_geo->width : 480;
+            pos_x = campaign.level_description_geo != NULL ? campaign.level_description_geo->pos_x : ((RendererPhysicalWidth()*16/units_per_pixel_landview)-480) / 2;
+            pos_y = campaign.level_description_geo != NULL ? campaign.level_description_geo->pos_y : (RendererPhysicalHeight()*16/units_per_pixel_landview) - 86 - 24;
+            height = campaign.level_description_geo != NULL ? campaign.level_description_geo->height : 86;
+        }    
+        landview_textbox_set_geometry(&landview_textbox, pos_x,  pos_y, width, height);
+    }
+    
+    set_level_name_text(mouse_over_lvnum, lv_name);  
+}
+
+/**
+ * Fills the text box with a description of the level the mouse hovers over.
+ * This is just the default content - call landview_set_text() from anywhere to replace it.
+ */
+static void landview_update_textbox_text(void)
+{   
+    if ((mouse_over_lvnum <= 0) || (mouse_over_lvnum == landview_textbox_lvnum))
+        return;
+    landview_populate_textbox_values(mouse_over_lvnum);
+}
+
+
 /******************************************************************************/
 void draw_map_screen(void)
 {
@@ -95,10 +198,30 @@ void draw_map_screen(void)
         return;
     }
 
-    copy_raw8_image_buffer(lbDisplay.WScreen,LbGraphicsScreenWidth(),LbGraphicsScreenHeight(),
-        scale_value_landview(LANDVIEW_MAP_WIDTH), scale_value_landview(LANDVIEW_MAP_HEIGHT),
-        -scale_value_landview(map_info.screen_shift_x), -scale_value_landview(map_info.screen_shift_y),
-        map_screen,LANDVIEW_MAP_WIDTH,LANDVIEW_MAP_HEIGHT);
+    struct RendererPresentImageDesc desc = {0};
+    desc.dst_x = -scale_value_landview(map_info.screen_shift_x);
+    desc.dst_y = -scale_value_landview(map_info.screen_shift_y);
+    desc.dst_w = scale_value_landview(LANDVIEW_MAP_WIDTH);
+    desc.dst_h = scale_value_landview(LANDVIEW_MAP_HEIGHT);
+    desc.src = map_screen;           desc.src_pitch = LANDVIEW_MAP_WIDTH;
+    desc.src_w = LANDVIEW_MAP_WIDTH; desc.src_h = LANDVIEW_MAP_HEIGHT;
+    RendererPresentImage(&desc);
+}
+
+TbBool init_netfont_palette_remap(char* land_view)
+{
+    const char *fname  = prepare_file_fmtpath(FGrp_LandView, "%s.pal", land_view);
+
+    if (LbFileLoadAt(fname, netfont_source_palette) != PALETTE_SIZE)
+    {
+        ERRORLOG("Unable to load rgmap00.PAL for NETFONT");
+        return false;
+    }
+    return true;
+}
+
+void pop_palette_remap(void){
+    make_palette_remap(netfont_palette_remap, netfont_source_palette, frontend_palette);
 }
 
 const struct TbSprite * get_map_ensign(long idx)
@@ -136,7 +259,7 @@ short is_over_ensign(const struct LevelInformation *lvinfo, long scr_x, long scr
  */
 short is_ensign_in_screen_rect(const struct LevelInformation *lvinfo)
 {
-    if ((lvinfo->ensign_zoom_x >= map_info.screen_shift_x) && (lvinfo->ensign_zoom_x < map_info.screen_shift_x+lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview))
+    if ((lvinfo->ensign_zoom_x >= map_info.screen_shift_x) && (lvinfo->ensign_zoom_x < map_info.screen_shift_x+RendererPhysicalWidth()*16/units_per_pixel_landview))
       if ((lvinfo->ensign_zoom_y >= map_info.screen_shift_y) && (lvinfo->ensign_zoom_y < map_info.screen_shift_y+lbDisplay.PhysicalScreenHeight*16/units_per_pixel_landview))
         return true;
     return false;
@@ -303,124 +426,141 @@ const struct TbSprite *get_ensign_sprite_for_level(struct LevelInformation *lvin
         return NULL;
     if (lvinfo->state == LvSt_Hidden)
         return NULL;
-
-    int ensign_sprite_index = lvinfo->ensign_type;
-    if (lvinfo->level_type & LvKind_IsSingle)
+    struct LevelEnsignOverride *override = get_level_ensign_override(lvinfo->lvnum);   
+    unsigned short ensign_type = override != NULL && override->active ? override->ensign_type : lvinfo->ensign_type;
+    if (ensign_type >= CUSTOM_ENSIGN_BASE)
     {
-        switch (lvinfo->state)
+        int frame = 0;
+        if (lvinfo->level_type & LvKind_IsMulti){
+            if ((fe_net_level_selected == lvinfo->lvnum) || (net_level_highlighted == lvinfo->lvnum))
+                frame = 1;
+        } else {
+            frame = anim_frame & 3;
+            if (lvinfo->lvnum == mouse_over_lvnum)
+                frame += 4;
+        }
+        spr = get_custom_ensign_sprite(
+            map_flag,
+            ensign_type - CUSTOM_ENSIGN_BASE,
+            frame);
+    } else {
+        int ensign_sprite_index = ensign_type;
+        if (lvinfo->level_type & LvKind_IsSingle)
         {
-        case LvSt_Visible:
+            switch (lvinfo->state)
+            {
+            case LvSt_Visible:
+                if (ensign_sprite_index == 0)
+                    ensign_sprite_index = EnsFullFlag;
+                if (lvinfo->lvnum == mouse_over_lvnum)
+                    ensign_sprite_index += 4;
+                spr = get_map_ensign(ensign_sprite_index + (anim_frame & 3));
+                break;
+            default:
+                ensign_sprite_index = get_disabled_flag_option(ensign_type, EnsFullFlag);
+                spr = get_map_ensign(ensign_sprite_index);
+                break;
+            }
+        } else
+        if (lvinfo->level_type & LvKind_IsBonus)
+        {
             if (ensign_sprite_index == 0)
-                ensign_sprite_index = EnsFullFlag;
-            if (lvinfo->lvnum == mouse_over_lvnum)
-                ensign_sprite_index += 4;
-            spr = get_map_ensign(ensign_sprite_index + (anim_frame & 3));
-            break;
-        default:
-            ensign_sprite_index = get_disabled_flag_option(lvinfo->ensign_type, EnsFullFlag);
-            spr = get_map_ensign(ensign_sprite_index);
-            break;
-        }
-    } else
-    if (lvinfo->level_type & LvKind_IsBonus)
-    {
-        if (ensign_sprite_index == 0)
-            ensign_sprite_index = EnsBonus;
-        switch (lvinfo->state)
-        {
-        case LvSt_Visible:
-            if (lvinfo->lvnum == mouse_over_lvnum)
-                ensign_sprite_index += 4;
-            spr = get_map_ensign(ensign_sprite_index + (anim_frame & 3));
-            break;
-        default:
-            ensign_sprite_index = get_disabled_flag_option(lvinfo->ensign_type, EnsTutorial);
-            spr = get_map_ensign(ensign_sprite_index);
-            break;
-        }
-    } else
-    if (lvinfo->level_type & LvKind_IsExtra)
-    {
-        if (ensign_sprite_index == 0)
-        {
-            if (lvinfo->lvnum == get_extra_level(ExLv_NewMoon))
+                ensign_sprite_index = EnsBonus;
+            switch (lvinfo->state)
             {
-                ensign_sprite_index = EnsNewMoon;
-            }
-            else
-            {
-                ensign_sprite_index = EnsFullMoon;
-            }
-        }
-        switch (lvinfo->state)
-        {
             case LvSt_Visible:
                 if (lvinfo->lvnum == mouse_over_lvnum)
                     ensign_sprite_index += 4;
                 spr = get_map_ensign(ensign_sprite_index + (anim_frame & 3));
                 break;
             default:
+                ensign_sprite_index = get_disabled_flag_option(ensign_type, EnsTutorial);
+                spr = get_map_ensign(ensign_sprite_index);
+                break;
+            }
+        } else
+        if (lvinfo->level_type & LvKind_IsExtra)
+        {
+            if (ensign_sprite_index == 0)
+            {
                 if (lvinfo->lvnum == get_extra_level(ExLv_NewMoon))
                 {
-                    ensign_sprite_index = get_disabled_flag_option(lvinfo->ensign_type, EnsNewMoon);
+                    ensign_sprite_index = EnsNewMoon;
                 }
                 else
                 {
-                    ensign_sprite_index = get_disabled_flag_option(lvinfo->ensign_type, EnsFullMoon);
+                    ensign_sprite_index = EnsFullMoon;
                 }
-                spr = get_map_ensign(ensign_sprite_index);
-                break;
-        }
-    } else
-    if (lvinfo->level_type & LvKind_IsMulti) //Note that multiplayer flags have different file
-    {
-        if (frontend_menu_state == FeSt_NETLAND_VIEW)
+            }
+            switch (lvinfo->state)
+            {
+                case LvSt_Visible:
+                    if (lvinfo->lvnum == mouse_over_lvnum)
+                        ensign_sprite_index += 4;
+                    spr = get_map_ensign(ensign_sprite_index + (anim_frame & 3));
+                    break;
+                default:
+                    if (lvinfo->lvnum == get_extra_level(ExLv_NewMoon))
+                    {
+                        ensign_sprite_index = get_disabled_flag_option(ensign_type, EnsNewMoon);
+                    }
+                    else
+                    {
+                        ensign_sprite_index = get_disabled_flag_option(ensign_type, EnsFullMoon);
+                    }
+                    spr = get_map_ensign(ensign_sprite_index);
+                    break;
+            }
+        } else
+        if (lvinfo->level_type & LvKind_IsMulti) //Note that multiplayer flags have different file
         {
-            switch (lvinfo->players)
+            if (frontend_menu_state == FeSt_NETLAND_VIEW)
             {
-            case 2:
-                ensign_sprite_index = 5;
-                break;
-            case 3:
-                ensign_sprite_index = 7;
-                break;
-            case 4:
-                ensign_sprite_index = 9;
-                break;
-            default:
-                ensign_sprite_index = 5;
-                break;
+                switch (lvinfo->players) {
+                case 3:
+                    ensign_sprite_index = 7;
+                    break;
+                case 4:
+                    ensign_sprite_index = 9;
+                    break;
+                case 5:
+                    ensign_sprite_index = 11;
+                    break;
+                case 6:
+                    ensign_sprite_index = 13;
+                    break;
+                case 7:
+                    ensign_sprite_index = 15;
+                    break;
+                case 8:
+                    ensign_sprite_index = 17;
+                    break;
+                default:
+                    ensign_sprite_index = 5;
+                    break;
+                }
+                if ((fe_net_level_selected == lvinfo->lvnum) || (net_level_highlighted == lvinfo->lvnum))
+                    ensign_sprite_index++;
+                if (ensign_type == EnsCoop) {
+                    ensign_sprite_index += 14;
+                }
             }
-            if ((fe_net_level_selected == lvinfo->lvnum) || (net_level_hilighted == lvinfo->lvnum))
-                ensign_sprite_index++;
-            if (lvinfo->ensign_type == EnsCoop)
+            else
             {
-                ensign_sprite_index = ensign_sprite_index + 6;
+                if (lvinfo->players >= 4) {
+                    ensign_sprite_index = EnsDisMulti4;
+                } else if (lvinfo->players == 3) {
+                    ensign_sprite_index = EnsDisMulti3;
+                } else {
+                    ensign_sprite_index = EnsDisMulti2;
+                }
             }
+            spr = get_map_ensign(ensign_sprite_index);
         }
         else
         {
-            switch (lvinfo->players)
-            {
-            case 2:
-                ensign_sprite_index = EnsDisMulti2;
-                break;
-            case 3:
-                ensign_sprite_index = EnsDisMulti3;
-                break;
-            case 4:
-                ensign_sprite_index = EnsDisMulti4;
-                break;
-            default:
-                ensign_sprite_index = EnsDisMulti2;
-                break;
-            }
+            spr = get_map_ensign(EnsDisFull);
         }
-        spr = get_map_ensign(ensign_sprite_index);
-    }
-    else
-    {
-        spr = get_map_ensign(EnsDisFull);
     }
     if (spr == &dummy_sprite)
         ERRORLOG("Can't get Land view Ensign sprite");
@@ -464,10 +604,10 @@ void set_map_info_screen_shift_raw(long map_x, long map_y)
     long delta_x;
     long delta_y;
     if ((map_info.fadeflags & MLInfoFlg_Zooming) != 0) {
-        delta_x = (lbDisplay.PhysicalScreenWidth*(256 - map_info.fade_pos)*16/units_per_pixel_landview) / 256;
+        delta_x = (RendererPhysicalWidth()*(256 - map_info.fade_pos)*16/units_per_pixel_landview) / 256;
         delta_y = (lbDisplay.PhysicalScreenHeight*(256 - map_info.fade_pos)*16/units_per_pixel_landview) / 256;
     } else {
-        delta_x = (lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview);
+        delta_x = (RendererPhysicalWidth()*16/units_per_pixel_landview);
         delta_y = (lbDisplay.PhysicalScreenHeight*16/units_per_pixel_landview);
     }
     if (map_info.screen_shift_x > LANDVIEW_MAP_WIDTH - delta_x)
@@ -487,7 +627,7 @@ void set_map_info_screen_shift_raw(long map_x, long map_y)
  */
 void set_map_info_screen_shift(long map_x, long map_y)
 {
-    long delta_x = (lbDisplay.PhysicalScreenWidth * 16 / units_per_pixel_landview) / 2;
+    long delta_x = (RendererPhysicalWidth() * 16 / units_per_pixel_landview) / 2;
     long delta_y = (lbDisplay.PhysicalScreenHeight * 16 / units_per_pixel_landview) / 2;
     set_map_info_screen_shift_raw(map_x - delta_x, map_y - delta_y);
     // Reset precise shifts, which are often used for screen shift update
@@ -514,8 +654,8 @@ void set_map_info_visible_hotspot_raw(long map_x,long map_y)
 {
     map_info.hotspot_shift_x = map_x;
     map_info.hotspot_shift_y = map_y;
-    if (map_info.hotspot_shift_x > LANDVIEW_MAP_WIDTH - lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview)
-        map_info.hotspot_shift_x = LANDVIEW_MAP_WIDTH - lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview;
+    if (map_info.hotspot_shift_x > LANDVIEW_MAP_WIDTH - RendererPhysicalWidth()*16/units_per_pixel_landview)
+        map_info.hotspot_shift_x = LANDVIEW_MAP_WIDTH - RendererPhysicalWidth()*16/units_per_pixel_landview;
     if (map_info.hotspot_shift_x < 0)
         map_info.hotspot_shift_x = 0;
     if (map_info.hotspot_shift_y > LANDVIEW_MAP_HEIGHT - lbDisplay.PhysicalScreenHeight*16/units_per_pixel_landview)
@@ -526,7 +666,7 @@ void set_map_info_visible_hotspot_raw(long map_x,long map_y)
 
 void set_map_info_visible_hotspot(long map_x,long map_y)
 {
-    long delta_x = (lbDisplay.PhysicalScreenWidth * 16 / units_per_pixel_landview) / 2;
+    long delta_x = (RendererPhysicalWidth() * 16 / units_per_pixel_landview) / 2;
     long delta_y = (lbDisplay.PhysicalScreenHeight * 16 / units_per_pixel_landview) / 2;
     set_map_info_visible_hotspot_raw(map_x - delta_x, map_y - delta_y);
 }
@@ -579,7 +719,7 @@ void frontmap_zoom_out_init(LevelNumber prev_lvnum, LevelNumber next_lvnum)
     {
         // Shift towards next flag, but not too much - old flag pos must be on screen all the time
         // otherwise draw function will clip its coordinates
-        long maxdelta_x = (lbDisplay.PhysicalScreenWidth * 16 / units_per_pixel_landview) / 2;
+        long maxdelta_x = (RendererPhysicalWidth() * 16 / units_per_pixel_landview) / 2;
         long maxdelta_y = (lbDisplay.PhysicalScreenHeight * 16 / units_per_pixel_landview) / 2;
         long dt_x = (next_lvinfo->ensign_zoom_x - map_info.hotspot_imgpos_x) / 2;
         if (dt_x > maxdelta_x)
@@ -719,7 +859,6 @@ TbBool play_description_speech(LevelNumber lvnum, short play_good)
       {
           fname = prepare_file_fmtpath(FGrp_AtlSound,"%s",lvinfo->speech_before);
       }
-      playing_good_descriptive_speech = 1;
     } else
     {
       if (lvinfo->speech_after[0] == '\0')
@@ -736,8 +875,17 @@ TbBool play_description_speech(LevelNumber lvnum, short play_good)
       {
           fname = prepare_file_fmtpath(FGrp_AtlSound,"%s",lvinfo->speech_after);
       }
-      playing_bad_descriptive_speech = 1;
     }
+    if (!kfx_audio_path_supported(fname))
+    {
+        WARNLOG("unsupported audio format '%s', supported: %s", fname, kfx_audio_format_list_text());
+        playing_speech_lvnum = lvnum;
+        return false;
+    }
+    if (play_good)
+      playing_good_descriptive_speech = 1;
+    else
+      playing_bad_descriptive_speech = 1;
     playing_speech_lvnum = lvnum;
     SYNCMSG("Playing %s", fname);
     //volume is overwritten in update_frontmap_ambient_sound
@@ -755,105 +903,26 @@ TbBool set_pointer_graphic_spland(long frame)
 
 void frontzoom_to_point(long map_x, long map_y, long zoom)
 {
-    unsigned char *src;
-    long bpos_x;
-    long x;
-    long y;
     long src_delta = (256 - zoom) * 16 / units_per_pixel_landview;
     long smap_x = scale_value_landview(map_x);
     long smap_y = scale_value_landview(map_y);
-    // Initializing variables used for all quadres of screen
-    // First find a quadres division place - coords bounding the quadres
-    // Make sure each quadre is at least one pixel wide and high
+    // Make sure the zoom centre stays at least one pixel from every edge.
     long scr_x = smap_x - scale_value_landview(map_info.screen_shift_x);
-    if (scr_x > lbDisplay.PhysicalScreenWidth-1) scr_x = lbDisplay.PhysicalScreenWidth-1;
+    if (scr_x > RendererPhysicalWidth()-1) scr_x = RendererPhysicalWidth()-1;
     if (scr_x < 1) scr_x = 1;
     long scr_y = smap_y - scale_value_landview(map_info.screen_shift_y);
     if (scr_y > lbDisplay.PhysicalScreenHeight-1) scr_y = lbDisplay.PhysicalScreenHeight-1;
     if (scr_y < 1) scr_y = 1;
-    unsigned char* src_buf = &map_screen[LANDVIEW_MAP_WIDTH * map_y + map_x];
-    long dst_scanln = lbDisplay.GraphicsScreenWidth;
-    unsigned char* dst_buf = &lbDisplay.WScreen[dst_scanln * scr_y + scr_x];
-    // Drawing first quadre
-    long bpos_y = 0;
-    unsigned char* dst = dst_buf;
-    long dst_width = scr_x;
-    long dst_height = scr_y;
-    // FIXME: I'm sure there's a less convoluted way of doing this, code below is setting off lots of cppcheck alarms
-    for (y=0; y <= dst_height; y++)
-    {
-        bpos_x = 0;
-        src = &src_buf[-LANDVIEW_MAP_WIDTH*(bpos_y >> 8)];
-        for (x=0; x <= dst_width; x++)
-        {
-          bpos_x += src_delta;
-          dst[-x] = src[-(bpos_x >> 8)];
-        }
-        dst -= dst_scanln;
-        bpos_y += src_delta;
-    }
-    // Drawing 2nd quadre
-    bpos_y = 0;
-    dst = dst_buf + 1;
-    dst_width = -scr_x + lbDisplay.PhysicalScreenWidth - 1; // one pixel less in destination
-    dst_height = scr_y;
-    for (y=0; y <= dst_height; y++)
-    {
-        bpos_x = (1 << 8); // one pixel less in source
-        src = &src_buf[-LANDVIEW_MAP_WIDTH*(bpos_y >> 8)];
-        for (x=0; x < dst_width; x++)
-        {
-          bpos_x += src_delta;
-          dst[x] = src[(bpos_x >> 8)];
-        }
-        dst -= dst_scanln;
-        bpos_y += src_delta;
-    }
-    // Drawing 3rd quadre
-    bpos_y = (1 << 8); // one pixel less in source
-    dst = dst_buf + dst_scanln;
-    dst_width = scr_x;
-    dst_height = -scr_y + lbDisplay.PhysicalScreenHeight - 1; // one pixel less in destination
-    for (y=0; y < dst_height; y++)
-    {
-        bpos_x = 0;
-        src = &src_buf[LANDVIEW_MAP_WIDTH*(bpos_y >> 8)];
-        for (x=0; x <= dst_width; x++)
-        {
-            bpos_x += src_delta;
-            dst[-x] = src[-(bpos_x >> 8)];
-        }
-        dst += dst_scanln;
-        bpos_y += src_delta;
-    }
-    // Drawing 4th quadre
-    bpos_y = (1 << 8);
-    dst = dst_buf + dst_scanln + 1;
-    dst_width = -scr_x + lbDisplay.PhysicalScreenWidth - 1;
-    dst_height = -scr_y + lbDisplay.PhysicalScreenHeight - 1;
-    for (y=0; y < dst_height; y++)
-    {
-        bpos_x = (1 << 8);
-        src = &src_buf[LANDVIEW_MAP_WIDTH*(bpos_y >> 8)];
-        for (x=0; x < dst_width; x++)
-        {
-            dst[x] = src[(bpos_x >> 8)];
-            bpos_x += src_delta;
-        }
-        dst += dst_scanln;
-        bpos_y += src_delta;
-    }
+    RendererSubmitLandviewZoom(map_screen, LANDVIEW_MAP_WIDTH, LANDVIEW_MAP_HEIGHT,
+            (float)map_x, (float)map_y, (float)scr_x, (float)scr_y, (float)src_delta / 256.0f);
 }
 /** Draw the window frame on the campaign map (land view). */
 void compressed_window_draw(void)
 {
-    SYNCDBG(18,"Starting");
     long default_movement_scale = 1024;
     long xshift = map_info.screen_shift_x * landview_frame_movement_scale_x / default_movement_scale / 2; // X speed is slower on aspect ratios wider than 4:3
     long yshift = map_info.screen_shift_y *landview_frame_movement_scale_y / default_movement_scale / 2; // Y speed is slower on aspect ratios taller than 4:3
-    LbHugeSpriteDraw(&map_window, map_window_len,
-        lbDisplay.WScreen, lbDisplay.GraphicsScreenWidth, lbDisplay.PhysicalScreenHeight,
-        xshift, yshift, units_per_pixel_landview_frame);
+    RendererPresentHugeSprite(&map_window, map_window_len, xshift, yshift, units_per_pixel_landview_frame);
 }
 
 void unload_map_and_window(void)
@@ -866,6 +935,12 @@ void unload_map_and_window(void)
     clear_rooms();
     clear_dungeons();
     memcpy(frontend_palette, frontend_backup_palette, PALETTE_SIZE);
+    if (map_window_buf != NULL)
+    {
+        RendererWaitIdle();
+        free(map_window_buf);
+        map_window_buf = NULL;
+    }
     map_window_len = 0;
 }
 
@@ -921,11 +996,29 @@ TbBool load_map_and_window(LevelNumber lvnum)
         return false;
     }
     map_screen = &game.land_map_start;
-    // Texture blocks memory isn't used here, so reuse it instead of allocating
-    unsigned char* ptr = block_mem;
     memcpy(frontend_backup_palette, &frontend_palette, PALETTE_SIZE);
     // Now prepare window sprite file name and load the file
     fname = prepare_file_fmtpath(FGrp_LandView,"%s.dat",land_window);
+    int32_t wlen = (int32_t)LbFileLengthRnc(fname);
+    if (wlen < (int32_t)(WINDOW_Y_SIZE*sizeof(int32_t)))
+    {
+        ERRORLOG("Unable to load Land Map Window \"%s.dat\"",land_window);
+        unload_map_and_window();
+        return false;
+    }
+    if (map_window_buf != NULL)
+    {
+        RendererWaitIdle();
+        free(map_window_buf);
+    }
+    map_window_buf = (unsigned char *)malloc(wlen);
+    if (map_window_buf == NULL)
+    {
+        ERRORLOG("Not enough memory for Land Map Window \"%s.dat\"",land_window);
+        unload_map_and_window();
+        return false;
+    }
+    unsigned char* ptr = map_window_buf;
     map_window_len = LbFileLoadAt(fname, ptr);
     if (map_window_len < (int32_t)(WINDOW_Y_SIZE*sizeof(int32_t)))
     {
@@ -937,6 +1030,18 @@ TbBool load_map_and_window(LevelNumber lvnum)
     map_window.Lines = (int32_t *)&ptr[0];
     // Prepare pointer to window data
     map_window.Data = &ptr[WINDOW_Y_SIZE*sizeof(int32_t)];
+	
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	static int32_t map_window_lines[WINDOW_Y_SIZE];
+
+	for (int i = 0; i < WINDOW_Y_SIZE; i++)
+	{
+		map_window_lines[i] = (int32_t)read_le32(&ptr[i * 4]);
+	}
+
+	map_window.Lines = map_window_lines;
+	map_window.Data = &ptr[WINDOW_Y_SIZE * 4];	
+#endif		
     // Fill the rest of huge sprite
     map_window.SWidth = WINDOW_X_SIZE;
     map_window.SHeight = WINDOW_Y_SIZE;
@@ -950,6 +1055,8 @@ TbBool load_map_and_window(LevelNumber lvnum)
         unload_map_and_window();
         return false;
     }
+    
+    init_netfont_palette_remap(land_view);  
     SYNCDBG(9,"Finished");
     return true;
 }
@@ -972,7 +1079,9 @@ void frontmap_start_music(void)
 void process_map_zoom_in(void)
 {
     step_frontmap_info_screen_shift_zoom();
-    map_sound_fade = max(0, FULL_LOUDNESS + ((5 * (1 - map_info.fade_pos)) / LANDVIEW_ZOOM_STEP));
+    long fade_len = (FRONTMAP_ZOOM_LENGTH * LANDVIEW_SOUND_FADE_PERCENT) / 100;
+    long remaining = fade_len - (long)map_info.fade_pos;
+    map_sound_fade = max(0, remaining * FULL_LOUDNESS / fade_len);
 }
 
 void process_map_zoom_out(void)
@@ -990,7 +1099,7 @@ void process_zoom_palette(void)
     for (int i = 0; i < PALETTE_SIZE; i++) {
         palette[i] = frontend_palette[i] * remaining / half_length;
     }
-    LbPaletteSet(palette);
+    RendererPaletteSet(palette);
 }
 
 TbBool frontmap_update_zoom(void)
@@ -1004,7 +1113,7 @@ TbBool frontmap_update_zoom(void)
     {
         process_map_zoom_out();
     }
-    map_info.fade_pos += map_info.fade_step * game.delta_time;
+    map_info.fade_pos += map_info.fade_step * local_state.delta_time;
     if (map_info.fade_pos < 0 || map_info.fade_pos >= FRONTMAP_ZOOM_LENGTH)
     {
         SYNCDBG(8,"Stopping fade");
@@ -1013,8 +1122,8 @@ TbBool frontmap_update_zoom(void)
         if (map_info.state_trigger != FeSt_INITIAL)
         {
             frontend_set_state(map_info.state_trigger);
-            LbScreenClear(0);
-            LbScreenSwap();
+            RendererClearScreen(0);
+            RendererPresentFrame();
             map_info.state_trigger = FeSt_INITIAL;
             return true;
         }
@@ -1023,11 +1132,23 @@ TbBool frontmap_update_zoom(void)
     return false;
 }
 
+static void landview_textbox_setup(void){
+    landview_textbox_init(&landview_textbox);
+    make_palette_remap(landview_text_remap, engine_palette, frontend_palette);
+    make_palette_remap(landview_gui_remap, engine_palette, frontend_palette);
+    landview_build_glass_map();
+    /* Match the objective panel's front-end glyphs and palette remap. */
+    landview_textbox_set_text_rendering(&landview_textbox, winfont, landview_text_remap);
+    landview_textbox_set_gui_remap(&landview_textbox, landview_gui_remap);
+    landview_textbox_set_glass_map(&landview_textbox, landview_glass_map);
+    landview_textbox_lvnum = SINGLEPLAYER_NOTSTARTED;
+}
+
 TbBool frontmap_load(void)
 {
     SYNCDBG(4,"Starting");
     memset(scratch, 0, PALETTE_SIZE);
-    LbPaletteSet(scratch);
+    RendererPaletteSet(scratch);
     initialize_description_speech();
     mouse_over_lvnum = SINGLEPLAYER_NOTSTARTED;
     frontend_load_data_from_cd();
@@ -1038,16 +1159,21 @@ TbBool frontmap_load(void)
         return false;
     }
     switch (campaign.land_markers) {
-    case LndMk_PINPOINTS:
-        map_flag = load_spritesheet("ldata/lndflag_pin.dat", "ldata/lndflag_pin.tab");
-        break;
-    default:
-        ERRORLOG("Unsupported land markers type %d",(int)campaign.land_markers);
-        // Fall through
-    case LndMk_ENSIGNS:
-        map_flag = load_spritesheet("ldata/lndflag_ens.dat", "ldata/lndflag_ens.tab");
-        break;
+        case LndMk_PINPOINTS:
+            map_flag = load_spritesheet("ldata/lndflag_pin.dat", "ldata/lndflag_pin.tab");
+            break;
+        default:
+            ERRORLOG("Unsupported land markers type %d",(int)campaign.land_markers);
+            // Fall through
+        case LndMk_ENSIGNS:
+            map_flag = load_spritesheet("ldata/lndflag_ens.dat", "ldata/lndflag_ens.tab");
+            break;
     }
+    // append any custom ensigns to the sheet
+    map_flag = load_custom_ensigns_into_sheet(map_flag, frontend_palette);      
+    pop_palette_remap();
+    map_font = load_spritesheet("ldata/netfont.dat", "ldata/netfont.tab");
+    winfont = load_font("data/font2-64.dat", "data/font2-64.tab");
     if (!map_flag)
     {
         ERRORLOG("Unable to load Land View Screen sprites");
@@ -1078,27 +1204,31 @@ TbBool frontmap_load(void)
     map_info.velocity_x = 0;
     map_info.velocity_y = 0;
     set_pointer_graphic_spland(0);
-    LbMouseSetPosition(lbDisplay.PhysicalScreenWidth/2, lbDisplay.PhysicalScreenHeight/2);
+    LbMouseSetPosition(RendererPhysicalWidth()/2, lbDisplay.PhysicalScreenHeight/2);
     if ((features_enabled & Ft_AdvAmbSound) != 0)
     {
         // don't use play_non_3d_sample; we want looping, fading, and volume control
         SoundEmitterID emit_id = get_emitter_id(S3DGetSoundEmitter(Non3DEmitter));
-        play_sample(emit_id, campaign.ambient_good, 0, 0x40, NORMAL_PITCH, -1, 2);
-        play_sample(emit_id, campaign.ambient_bad, 0, 0x40, NORMAL_PITCH, -1, 2);
+        play_sample(emit_id, campaign.ambient_good, 0, 0x40, NORMAL_PITCH, -1, 2, 2147483646, false);
+        play_sample(emit_id, campaign.ambient_bad, 0, 0x40, NORMAL_PITCH, -1, 2, 2147483646, false);
     }
     set_music_volume(settings.music_volume);
     frontmap_start_music();
     fe_computer_players = 0;
     update_ensigns_visibility();
+    landview_textbox_setup();
+    landview_populate_textbox_values(lvnum);
     SYNCDBG(7,"Finished");
+    api_event("CAMPAIGN_LOADED");
     return true;
 }
+
 
 void frontmap_draw(void)
 {
     SYNCDBG(8,"Starting");
     LbTextSetFont(map_font);
-    LbTextSetWindow(0, 0, lbDisplay.PhysicalScreenWidth, lbDisplay.PhysicalScreenHeight);
+    LbTextSetWindow(0, 0, RendererPhysicalWidth(), lbDisplay.PhysicalScreenHeight);
     if ((map_info.fadeflags & MLInfoFlg_Zooming) != 0)
     {
         frontzoom_to_point(map_info.hotspot_imgpos_x, map_info.hotspot_imgpos_y, map_info.fade_pos);
@@ -1106,10 +1236,12 @@ void frontmap_draw(void)
     } else
     {
         draw_map_screen();
-        draw_map_level_ensigns();
+        draw_map_level_ensigns();        
+        draw_map_level_descriptions();
         set_pointer_graphic_spland(0);
         compressed_window_draw();
     }
+    landview_textbox_draw(&landview_textbox);
 }
 
 void check_mouse_scroll(void)
@@ -1117,15 +1249,15 @@ void check_mouse_scroll(void)
     long mx = GetMouseX();
     if ( (mx < 8) || ( (is_game_key_pressed(Gkey_MoveLeft, false, false)) || (is_key_pressed(KC_LEFT,KMod_DONTCARE)) ) )
     {
-        map_info.velocity_x -= LANDVIEW_PAN_ACCEL * game.delta_time;
+        map_info.velocity_x -= LANDVIEW_PAN_ACCEL * local_state.delta_time;
         if (map_info.velocity_x < -LANDVIEW_PAN_MAX_SPEED)
             map_info.velocity_x = -LANDVIEW_PAN_MAX_SPEED;
         if (map_info.velocity_x > LANDVIEW_PAN_MAX_SPEED)
             map_info.velocity_x = LANDVIEW_PAN_MAX_SPEED;
   } else
-  if ( (mx >= lbDisplay.PhysicalScreenWidth-8) || ( (is_game_key_pressed(Gkey_MoveRight, false, false)) || (is_key_pressed(KC_RIGHT,KMod_DONTCARE)) ) )
+  if ( (mx >= RendererPhysicalWidth()-8) || ( (is_game_key_pressed(Gkey_MoveRight, false, false)) || (is_key_pressed(KC_RIGHT,KMod_DONTCARE)) ) )
   {
-    map_info.velocity_x += LANDVIEW_PAN_ACCEL * game.delta_time;
+    map_info.velocity_x += LANDVIEW_PAN_ACCEL * local_state.delta_time;
     if (map_info.velocity_x < -LANDVIEW_PAN_MAX_SPEED)
       map_info.velocity_x = -LANDVIEW_PAN_MAX_SPEED;
     if (map_info.velocity_x > LANDVIEW_PAN_MAX_SPEED)
@@ -1134,7 +1266,7 @@ void check_mouse_scroll(void)
   long my = GetMouseY();
   if ( (my < 8) || ( (is_game_key_pressed(Gkey_MoveUp, false, false)) || (is_key_pressed(KC_UP,KMod_DONTCARE)) ) )
   {
-    map_info.velocity_y -= LANDVIEW_PAN_ACCEL * game.delta_time;
+    map_info.velocity_y -= LANDVIEW_PAN_ACCEL * local_state.delta_time;
     if (map_info.velocity_y < -LANDVIEW_PAN_MAX_SPEED)
       map_info.velocity_y = -LANDVIEW_PAN_MAX_SPEED;
     if (map_info.velocity_y > LANDVIEW_PAN_MAX_SPEED)
@@ -1142,7 +1274,7 @@ void check_mouse_scroll(void)
   } else
   if ( (my >= lbDisplay.PhysicalScreenHeight-8) || ( (is_game_key_pressed(Gkey_MoveDown, false, false)) || (is_key_pressed(KC_DOWN,KMod_DONTCARE)) ) )
   {
-    map_info.velocity_y += LANDVIEW_PAN_ACCEL * game.delta_time;
+    map_info.velocity_y += LANDVIEW_PAN_ACCEL * local_state.delta_time;
     if (map_info.velocity_y < -LANDVIEW_PAN_MAX_SPEED)
       map_info.velocity_y = -LANDVIEW_PAN_MAX_SPEED;
     if (map_info.velocity_y > LANDVIEW_PAN_MAX_SPEED)
@@ -1154,34 +1286,34 @@ void update_velocity(void)
 {
     if (map_info.velocity_x != 0)
     {
-      map_info.screen_shift_x += (map_info.velocity_x / 4) * game.delta_time;
-      if (map_info.screen_shift_x > LANDVIEW_MAP_WIDTH - lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview)
-        map_info.screen_shift_x = LANDVIEW_MAP_WIDTH - lbDisplay.PhysicalScreenWidth*16/units_per_pixel_landview;
+      map_info.screen_shift_x += (map_info.velocity_x / 4) * local_state.delta_time;
+      if (map_info.screen_shift_x > LANDVIEW_MAP_WIDTH - RendererPhysicalWidth()*16/units_per_pixel_landview)
+        map_info.screen_shift_x = LANDVIEW_MAP_WIDTH - RendererPhysicalWidth()*16/units_per_pixel_landview;
       if (map_info.screen_shift_x < 0)
         map_info.screen_shift_x = 0;
       if (map_info.velocity_x < 0) {
-        map_info.velocity_x += LANDVIEW_PAN_DECEL * game.delta_time;
+        map_info.velocity_x += LANDVIEW_PAN_DECEL * local_state.delta_time;
         if (map_info.velocity_x > 0)
           map_info.velocity_x = 0;
       } else {
-        map_info.velocity_x -= LANDVIEW_PAN_DECEL * game.delta_time;
+        map_info.velocity_x -= LANDVIEW_PAN_DECEL * local_state.delta_time;
         if (map_info.velocity_x < 0)
           map_info.velocity_x = 0;
       }
     }
     if (map_info.velocity_y != 0)
     {
-      map_info.screen_shift_y += (map_info.velocity_y / 4) * game.delta_time;
+      map_info.screen_shift_y += (map_info.velocity_y / 4) * local_state.delta_time;
       if (map_info.screen_shift_y > LANDVIEW_MAP_HEIGHT - lbDisplay.PhysicalScreenHeight*16/units_per_pixel_landview)
         map_info.screen_shift_y = LANDVIEW_MAP_HEIGHT - lbDisplay.PhysicalScreenHeight*16/units_per_pixel_landview;
       if (map_info.screen_shift_y < 0)
         map_info.screen_shift_y = 0;
       if (map_info.velocity_y < 0) {
-        map_info.velocity_y += LANDVIEW_PAN_DECEL * game.delta_time;
+        map_info.velocity_y += LANDVIEW_PAN_DECEL * local_state.delta_time;
         if (map_info.velocity_y > 0)
           map_info.velocity_y = 0;
       } else {
-        map_info.velocity_y -= LANDVIEW_PAN_DECEL * game.delta_time;
+        map_info.velocity_y -= LANDVIEW_PAN_DECEL * local_state.delta_time;
         if (map_info.velocity_y < 0)
           map_info.velocity_y = 0;
       }
@@ -1201,10 +1333,44 @@ void set_level_name_text(LevelNumber lvnum, const char *lv_name)
         return;
     }
     if ((lv_name != NULL) && (strlen(lv_name) > 0)) {
-        snprintf(level_name, sizeof(level_name), "%s %d: %s", get_string(GUIStr_MnuLevel), (int)lvinfo->lvnum, lv_name);
+        if (lvinfo->level_type & LvKind_IsMulti)
+            snprintf(level_name, sizeof(level_name), "%s %d: %s", get_string(GUIStr_MnuLevel), (int)lvinfo->lvnum, lv_name);
+        else             
+            snprintf(level_name, sizeof(level_name), "%s", lv_name);
         return;
     }
     snprintf(level_name, sizeof(level_name), "%s %d", get_string(GUIStr_MnuLevel), (int)lvinfo->lvnum);
+}
+
+int order_number_for_bonus_level(LevelNumber bn_lvnum)
+{
+  int orderNum = 1;
+  if (bn_lvnum < 1) return -1;
+  for (int i = 0; i < CAMPAIGN_LEVELS_COUNT; i++)
+  {
+    if (campaign.bonus_levels[i] == bn_lvnum)
+    {
+      return orderNum;
+    }
+    else if (campaign.bonus_levels[i] != 0)
+    {
+      orderNum++;
+    }
+  }
+  return -1;
+}
+
+const char* get_level_description(struct LevelInformation *lvinfo)
+{
+    if (lvinfo == NULL)
+        return NULL;
+
+    if (lvinfo->name_stridx > 0)
+        return get_string(lvinfo->name_stridx);
+    else
+        return lvinfo->name;
+ 
+    return "";
 }
 
 /**
@@ -1212,27 +1378,29 @@ void set_level_name_text(LevelNumber lvnum, const char *lv_name)
  */
 void draw_map_level_descriptions(void)
 {
-  if ((fe_net_level_selected > 0) || (net_level_hilighted > 0))
+  if ((fe_net_level_selected > 0) || (net_level_highlighted > 0) || (mouse_over_lvnum > 0))
   {
-    lbDisplay.DrawFlags = 0;
-    LevelNumber lvnum = fe_net_level_selected;
+    RendererSetDrawFlags(0);
+    LevelNumber lvnum = (mouse_over_lvnum > 0) ? mouse_over_lvnum : (fe_net_level_selected > 0) ? fe_net_level_selected : net_level_highlighted;
     if (lvnum <= 0)
-      lvnum = net_level_hilighted;
+      lvnum = net_level_highlighted;
     struct LevelInformation* lvinfo = get_level_info(lvnum);
     if (lvinfo == NULL)
       return;
-    const char* lv_name;
-    if (lvinfo->name_stridx > 0)
-        lv_name = get_string(lvinfo->name_stridx);
-    else
-      lv_name = lvinfo->name;
+    const char* lv_name = get_level_description(lvinfo); 
     set_level_name_text(lvnum, lv_name);
     long w = LbTextStringWidth(level_name);
     long x = lvinfo->ensign_x - (long)map_info.screen_shift_x;
     long y = lvinfo->ensign_y - (long)map_info.screen_shift_y - 8;
     long h = LbTextHeight(level_name);
-    LbDrawBox(scale_value_landview(x-4), scale_value_landview(y), scale_value_landview(w+8), scale_value_landview(h), 0);
+    TbPixel black = LbPaletteFindColour(frontend_palette, 0, 0, 0);
+    LbDrawBox(scale_value_landview(x-4), scale_value_landview(y), scale_value_landview(w+8), scale_value_landview(h), black);
+    
+    lbSpriteReMapPtr = netfont_palette_remap;
+    RendererSetDrawFlags(Lb_TEXT_REMAP);
+
     LbTextDrawResized(scale_value_landview(x), scale_value_landview(y), units_per_pixel_landview, level_name);
+    RendererSetDrawFlags(0);
   }
 }
 
@@ -1262,10 +1430,12 @@ void frontmap_input(void)
     }
     if (zoom_done)
     {
+      if (landview_textbox_input(&landview_textbox))
+        return;
       check_mouse_scroll();
       if (is_game_key_pressed(Gkey_LVShowAllEnsigns, true, false))
       {
-        if (game.easter_eggs_enabled == true)
+        if (start_params.easter_egg == true)
         {
           set_all_ensigns_state(LvSt_Visible);
           return;
@@ -1273,7 +1443,7 @@ void frontmap_input(void)
       }
       if (is_game_key_pressed(Gkey_LVNextLevel, true, false))
       {
-        if (game.easter_eggs_enabled == true)
+        if (start_params.easter_egg == true)
         {
           move_campaign_to_next_level();
           frontmap_unload();
@@ -1284,7 +1454,7 @@ void frontmap_input(void)
       }
       if (is_game_key_pressed(Gkey_LVPrevLevel, true, false))
       {
-        if (game.easter_eggs_enabled == true)
+        if (start_params.easter_egg == true)
         {
           move_campaign_to_prev_level();
           frontmap_unload();
@@ -1310,18 +1480,21 @@ void frontmap_input(void)
 void frontmap_unload(void)
 {
     SYNCDBG(8,"Starting");
+    landview_textbox_lvnum = SINGLEPLAYER_NOTSTARTED;
+    landview_textbox_hide(&landview_textbox);
     set_pointer_graphic_none();
     unload_map_and_window();
     free_spritesheet(&map_flag);
     StopAllSamples();
     stop_description_speech();
-    stop_music();
+    stop_music(false);
     set_music_volume(settings.music_volume);
 }
 
 long frontmap_update(void)
 {
   SYNCDBG(8,"Starting");
+  landview_update_textbox_text();
   if ((mouse_over_lvnum > 0) && (playing_speech_lvnum != mouse_over_lvnum))
   {
       play_desc_speech_time = 0;

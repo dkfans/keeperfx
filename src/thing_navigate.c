@@ -52,6 +52,8 @@ extern "C" {
 
 long owner_player_navigating;
 long nav_thing_can_travel_over_lava;
+int32_t nav_thing_is_flying;
+PlayerNumber nav_barrier_breaking_player = -1;
 
 /******************************************************************************/
 
@@ -104,13 +106,11 @@ TbBool get_nearest_valid_position_for_creature_at(struct Thing *thing, struct Co
 
         mapblk = get_map_block_at(stl_x, stl_y);
 
-        if ( (mapblk->flags & SlbAtFlg_Blocking) == 0 )
-        {
+        if ((mapblk->flags & SlbAtFlg_Blocking) == 0 && thing_can_traverse_abyss_at(thing, stl_x, stl_y)) {
             spiral_pos.x.val = (stl_x << 8) + 128;
             spiral_pos.y.val = (stl_y << 8) + 128;
-            spiral_pos.z.val = get_thing_height_at(thing, &spiral_pos);
-            if ( !thing_in_wall_at(thing, &spiral_pos) )
-            {
+            spiral_pos.z.val = get_floor_height_at(&spiral_pos);
+            if (!thing_in_wall_at(thing, &spiral_pos) && !creature_in_barrier_at(thing, &spiral_pos)) {
                 pos->x.val = spiral_pos.x.val;
                 pos->y.val = spiral_pos.y.val;
                 pos->z.val = spiral_pos.z.val;
@@ -130,6 +130,7 @@ static void get_nearest_navigable_point_for_thing(struct Thing *thing, struct Co
     int32_t px;
     int32_t py;
     nav_thing_can_travel_over_lava = creature_can_travel_over_lava(thing);
+    nav_thing_is_flying = flag_is_set(thing->movement_flags, TMvF_Flying);
     if ((flags & AridRtF_NoOwner) != 0)
         owner_player_navigating = -1;
     else
@@ -140,10 +141,11 @@ static void get_nearest_navigable_point_for_thing(struct Thing *thing, struct Co
       pos1->x.val, pos1->y.val, &px, &py);
     pos2->x.val = px;
     pos2->y.val = py;
-    pos2->z.val = get_thing_height_at(thing, pos2);
+    pos2->z.val = get_thing_height_at_xy(thing, pos2);
     if (thing_in_wall_at(thing, pos2))
         get_nearest_valid_position_for_creature_at(thing, pos2);
     nav_thing_can_travel_over_lava = 0;
+    nav_thing_is_flying = 0;
 }
 
 TbBool setup_person_move_to_position_f(struct Thing *thing, MapSubtlCoord stl_x, MapSubtlCoord stl_y, NaviRouteFlags flags, const char *func_name)
@@ -250,6 +252,7 @@ struct ClosestGate
     ThingIndex index;
     TbBool friendly;
     MapCoordDelta distance;
+    int found_order;
 };
 int sortgates(const void* a, const void* b) 
 {
@@ -263,7 +266,9 @@ int sortgates(const void* a, const void* b)
     if (ga->distance < gb->distance) return -1;
     if (ga->distance > gb->distance) return 1;
 
-    return 0;
+    // Then the order they were found in: qsort() is not stable, and C libraries
+    // differ in how they order equal elements, which would let clients disagree
+    return (ga->found_order > gb->found_order) - (ga->found_order < gb->found_order);
 }
 
 /**
@@ -279,6 +284,8 @@ struct Thing *find_best_hero_gate_to_navigate_to(struct Thing *herotng)
     {
         hero_gates[g].index = 0;
         hero_gates[g].distance = INT32_MAX;
+        hero_gates[g].friendly = false;
+        hero_gates[g].found_order = g;
     }
 
     //Go through all objects to find gates and record distance
@@ -303,8 +310,9 @@ struct Thing *find_best_hero_gate_to_navigate_to(struct Thing *herotng)
         hero_gates[found_gates].index = thing->index;
         hero_gates[found_gates].distance = get_chessboard_distance(&thing->mappos, &herotng->mappos);;
         hero_gates[found_gates].friendly = (players_are_enemies(herotng->owner, get_slab_owner_thing_is_on(thing)) == false);
+        hero_gates[found_gates].found_order = found_gates;
         found_gates++;
-        if (found_gates > HERO_GATES_COUNT)
+        if (found_gates >= HERO_GATES_COUNT)
             break;
 
         // Per thing code ends
@@ -346,7 +354,7 @@ void move_thing_in_map_f(struct Thing *thing, const struct Coord3d *pos, const c
         ERRORLOG("%s: Attempt to move deleted thing", func_name);
         return;
     }
-    if ((thing->mappos.x.stl.num == pos->x.stl.num) && (thing->mappos.y.stl.num == pos->y.stl.num))
+    if ((thing->mappos.x.stl.num == pos->x.stl.num) && (thing->mappos.y.stl.num == pos->y.stl.num) && !barrier_blocks(thing, TCF_BlockCreatures))
     {
         SYNCDBG(19,"Moving %s index %d from (%d,%d) to (%d,%d)",thing_model_name(thing),
             (int)thing->index,(int)thing->mappos.x.val,(int)thing->mappos.y.val,(int)pos->x.val,(int)pos->y.val);
@@ -358,10 +366,12 @@ void move_thing_in_map_f(struct Thing *thing, const struct Coord3d *pos, const c
         SYNCDBG(19,"Moving %s index %d from (%d,%d) to (%d,%d), subtile changed",thing_model_name(thing),
             (int)thing->index,(int)thing->mappos.x.val,(int)thing->mappos.y.val,(int)pos->x.val,(int)pos->y.val);
         remove_thing_from_mapwho(thing);
+        update_navigation_around_barrier(thing);
         thing->mappos.x.val = pos->x.val;
         thing->mappos.y.val = pos->y.val;
         thing->mappos.z.val = pos->z.val;
         place_thing_in_mapwho(thing);
+        update_navigation_around_barrier(thing);
     }
     thing->floor_height = get_thing_height_at(thing, &thing->mappos);
 }
@@ -405,12 +415,11 @@ TbBool can_step_on_unsafe_terrain_at_position(const struct Thing *creatng, MapSu
 
 TbBool terrain_toxic_for_creature_at_position(const struct Thing *creatng, MapSubtlCoord stl_x, MapSubtlCoord stl_y)
 {
-    struct CreatureModelConfig* crconf = creature_stats_get_from_thing(creatng);
-    // If the position is over lava, and we can't continuously fly, then it's toxic
-    if ((crconf->hurt_by_lava > 0) && map_pos_is_lava(stl_x,stl_y)) {
-        // Check not only if a creature is now flying, but also whether it's natural ability
-        if (!flag_is_set(creatng->movement_flags, TMvF_Flying) || (!crconf->flying))
-            return true;
+    if (!thing_can_traverse_abyss_at(creatng, stl_x, stl_y)) {
+        return true;
+    }
+    if (map_pos_is_lava(stl_x, stl_y) && !creature_can_travel_over_lava(creatng)) {
+        return true;
     }
     return false;
 }
@@ -441,7 +450,7 @@ TbBool creature_can_get_to_dungeon_heart(struct Thing *creatng, PlayerNumber ply
 {
     SYNCDBG(18,"Starting");
     struct PlayerInfo* player = get_player(plyr_idx);
-    if (!player_exists(player) || ((player->is_active != 1) && !player_is_roaming(plyr_idx)))
+    if (!player_exists(player) || (!is_active_keeper(player) && !player_is_roaming(plyr_idx)))
     {
         SYNCDBG(18,"The %s index %d cannot get to inactive player %d",thing_model_name(creatng),(int)creatng->index,(int)plyr_idx);
         return false;
@@ -506,9 +515,8 @@ long creature_turn_to_face_angle(struct Thing *thing, long angle)
 
     thing->move_angle_xy = (thing->move_angle_xy + angle_delta) & ANGLE_MASK;
 
-    struct PlayerInfo* my_player = get_my_player();
-    if (my_player->controlled_thing_idx == thing->index && my_player->view_mode == PVM_CreatureView) {
-        set_local_camera_destination(my_player);
+    if (get_local_user_state()->controlled_thing_idx == thing->index && ((get_user_view_type(get_my_user()) == PVT_CreatureContrl) || (get_user_view_type(get_my_user()) == PVT_CreaturePasngr))) {
+        set_local_camera_destination(get_my_user());
     }
 
     return get_angle_difference(thing->move_angle_xy, angle);
@@ -812,57 +820,14 @@ long get_next_gap_creature_can_fit_in_below_point(struct Thing *thing, struct Co
         return lowest_ceiling - 1 - thing->clipbox_size_z;
 }
 
+static TbBool thing_blocked_by_wall_at(const struct Thing *thing, const struct Coord3d *pos, const struct Thing *obstacle)
+{
+    return thing_in_wall_at(thing, pos);
+}
+
 long get_thing_blocked_flags_at(struct Thing *thing, struct Coord3d *pos)
 {
-    unsigned short flags = SlbBloF_None;
-    struct Coord3d locpos;
-    locpos.x.val = pos->x.val;
-    locpos.y.val = thing->mappos.y.val;
-    locpos.z.val = thing->mappos.z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledX;
-    locpos.x.val = thing->mappos.x.val;
-    locpos.y.val = pos->y.val;
-    locpos.z.val = thing->mappos.z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledY;
-    locpos.x.val = thing->mappos.x.val;
-    locpos.y.val = thing->mappos.y.val;
-    locpos.z.val = pos->z.val;
-    if ( thing_in_wall_at(thing, &locpos) )
-        flags |= SlbBloF_WalledZ;
-    switch ( flags )
-    {
-    case SlbBloF_None:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledX:
-        locpos.x.val = thing->mappos.x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledY:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = thing->mappos.y.val;
-        locpos.z.val = pos->z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    case SlbBloF_WalledZ:
-        locpos.x.val = pos->x.val;
-        locpos.y.val = pos->y.val;
-        locpos.z.val = thing->mappos.z.val;
-        if ( thing_in_wall_at(thing, &locpos) )
-            flags = SlbBloF_WalledX | SlbBloF_WalledY | SlbBloF_WalledZ;
-        break;
-    }
-    return flags;
+    return get_blocked_flags_at(thing, pos, thing_blocked_by_wall_at, INVALID_THING);
 }
 
 /**
@@ -876,6 +841,8 @@ TbBool hug_can_move_on(struct Thing *creatng, MapSubtlCoord stl_x, MapSubtlCoord
     if (slabmap_block_invalid(slb))
         return false;
     struct SlabConfigStats* slabst = get_slab_stats(slb);
+    if (!thing_can_traverse_abyss_at(creatng, stl_x, stl_y))
+        return false;
     if (flag_is_set(slabst->block_flags, SlbAtFlg_IsDoor))
     {
         struct Thing* doortng = get_door_for_position(stl_x, stl_y);

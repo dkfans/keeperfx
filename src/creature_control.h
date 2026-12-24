@@ -24,6 +24,7 @@
 #include "bflib_sound.h"
 
 #include "ariadne.h"
+#include "ariadne_wallhug.h"
 #include "creature_graphics.h"
 #include "creature_groups.h"
 #include "thing_creature.h"
@@ -167,7 +168,7 @@ struct CreatureControl {
     TbBool force_health_flower_displayed;
     TbBool force_health_flower_hidden;
     unsigned char paydays_owed;
-    char paydays_advanced;
+    int8_t paydays_advanced;
     int32_t annoy_untrained_turn;
     uint32_t last_roar_turn;
    /** The game enumerates the elements of annoyance array periodically and looks for the highest value.
@@ -200,7 +201,7 @@ struct CreatureControl {
     int32_t turns_at_job;
     short blocking_door_id;
     unsigned char move_flags;
-    unsigned long cleanse_flags;
+    uint32_t cleanse_flags;
 
   union // Union on diggers, heroes and normal creatures
   {
@@ -215,24 +216,18 @@ struct CreatureControl {
         unsigned short task_repeats;
       } digger;
       struct {
-        char hero_state;
+        int8_t hero_state;
         unsigned char hero_gate_creation_turn;
         TbBool hero_state_reset_flag;
         TbBool ready_for_attack_flag;
         int32_t look_for_enemy_dungeon_turn;
         int32_t wait_time;
       } hero;
-      struct {
-        char unusedparam;
-        unsigned char unused;
-        TbBool navigation_map_changed;
-        TbBool unusedparam2;
-      } regular_creature;
   };
   struct {
       unsigned char objective;
       unsigned char original_objective;
-      char target_plyr_idx;
+      PlayerNumber target_plyr_idx;
       PlayerBitFlags player_broken_into_flags;
       int32_t tunnel_steps_counter;
       unsigned char tunnel_dig_direction;
@@ -354,12 +349,13 @@ struct CreatureControl {
     TbBool instance_available[INSTANCE_TYPES_MAX];
     unsigned short instance_anim_step_turns;
     SubtlCodedCoords collided_door_subtile;
-    char fighting_player_idx;
+    ThingIndex collided_barrier_idx;
+    GameTurn collided_barrier_creation_turn;
+    int8_t fighting_player_idx;
     ThingModel shot_model;
     struct CastedSpellData casted_spells[CREATURE_MAX_SPELLS_CASTED_AT];
     /** Current active skill instance. */
     CrInstance active_instance_id;
-    char head_bob;
     struct Navigation navi;
     /* Creature movement path data. */
     struct Ariadne arid;
@@ -461,15 +457,17 @@ struct CreatureControl *allocate_free_control_structure(void);
 void delete_control_structure(struct CreatureControl *cctrl);
 void delete_all_control_structures(void);
 
-struct Thing *create_and_control_creature_as_controller(struct PlayerInfo *player, ThingModel crmodel, struct Coord3d *pos);
+struct Thing *create_and_control_creature_as_controller(NetUserId user, ThingModel crmodel, struct Coord3d *pos);
 
 TbBool disband_creatures_group(struct Thing *thing);
 struct Thing *get_group_last_member(struct Thing *thing);
 
 void play_creature_sound(struct Thing *thing, long snd_idx, long a3, long a4);
+void play_creature_sound_non_3d(struct Thing *thing, long snd_idx);
 void stop_creature_sound(struct Thing *thing, long snd_idx);
 void play_creature_sound_and_create_sound_thing(struct Thing *thing, long snd_idx, long a2);
 struct CreatureSound *get_creature_sound(struct Thing *thing, long snd_idx);
+struct CreatureSound *get_creature_model_sound(ThingModel cmodel, long snd_idx);
 TbBool creature_can_gain_experience(const struct Thing *thing);
 
 /** Convert a CreatureSound slot + variant index to the unified sample ID.

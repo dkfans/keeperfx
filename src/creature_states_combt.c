@@ -45,10 +45,10 @@
 #include "room_jobs.h"
 #include "map_blocks.h"
 #include "map_utils.h"
-#include "ariadne_wallhug.h"
 #include "gui_soundmsgs.h"
 #include "game_legacy.h"
 #include "engine_redraw.h"
+#include "kfx/profiling/KfxProfilingC.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -195,7 +195,14 @@ TbBool creature_will_do_combat(const struct Thing *thing)
 
 long get_combat_distance(const struct Thing *thing, const struct Thing *enmtng)
 {
+    if (barrier_blocks(enmtng, TCF_BlockCreatures)) {
+        return get_combat_distance_to_barrier(thing, enmtng);
+    }
     long dist = get_2d_distance(&thing->mappos, &enmtng->mappos);
+    if (!((enmtng->class_id == TCls_Door) || (thing->class_id == TCls_Door))) // Doors are positioned at the ceiling, with special code to hit them lower.
+    {
+        dist += (max(thing->mappos.z.val, enmtng->mappos.z.val) - min(thing->mappos.z.val, enmtng->mappos.z.val)) / 2;
+    }
     long avgc = ((long)enmtng->clipbox_size_xy + (long)thing->clipbox_size_xy) / 2;
     if (dist < avgc)
         return 0;
@@ -315,7 +322,7 @@ TbBool creature_is_actually_scared(const struct Thing *creatng, const struct Thi
 
 long creature_can_move_to_combat(struct Thing *fightng, struct Thing *enmtng)
 {
-    long result = get_thing_navigation_distance(fightng, &enmtng->mappos, 0);
+    long result = get_thing_navigation_distance(fightng, &enmtng->mappos, NavRtF_Default);
     if (result == -1 || result == INT32_MAX || result >= subtile_coord(21, 0))
     {
         return -1;
@@ -348,12 +355,18 @@ CrAttackType creature_can_have_combat_with_creature(struct Thing *fightng, struc
         {
             if (move_on_ground)
             {
-                if (creature_can_move_to_combat(fightng, enmtng) >= 0) {
+                KFX_C_ZONE_BEGIN_COLOR(ctx_reach_move1, "Combat: MoveToCombat (expensive)", KFX_COLOR_PATHFINDING);
+                long move_result = creature_can_move_to_combat(fightng, enmtng);
+                KFX_C_ZONE_END(ctx_reach_move1);
+                if (move_result >= 0) {
                     return AttckT_Melee;
                 }
             } else
             {
-                if (slab_wall_hug_route(fightng, &enmtng->mappos, 8) > 0) {
+                KFX_C_ZONE_BEGIN_COLOR(ctx_reach_hug1, "Combat: WallHugRoute (cheap)", KFX_COLOR_PATHFINDING);
+                long hug_result = slab_wall_hug_route(fightng, &enmtng->mappos, 8);
+                KFX_C_ZONE_END(ctx_reach_hug1);
+                if (hug_result > 0) {
                     return AttckT_Melee;
                 }
             }
@@ -379,13 +392,19 @@ CrAttackType creature_can_have_combat_with_creature(struct Thing *fightng, struc
         {
             if (move_on_ground)
             {
-                if (creature_can_move_to_combat(fightng, enmtng) >= 0) {
+                KFX_C_ZONE_BEGIN_COLOR(ctx_reach_move2, "Combat: MoveToCombat (expensive)", KFX_COLOR_PATHFINDING);
+                long move_result = creature_can_move_to_combat(fightng, enmtng);
+                KFX_C_ZONE_END(ctx_reach_move2);
+                if (move_result >= 0) {
                     return AttckT_Melee;
                 }
             }
             else
             {
-                if (slab_wall_hug_route(fightng, &enmtng->mappos, 8) > 0) {
+                KFX_C_ZONE_BEGIN_COLOR(ctx_reach_hug2, "Combat: WallHugRoute (cheap)", KFX_COLOR_PATHFINDING);
+                long hug_result = slab_wall_hug_route(fightng, &enmtng->mappos, 8);
+                KFX_C_ZONE_END(ctx_reach_hug2);
+                if (hug_result > 0) {
                     return AttckT_Melee;
                 }
             }
@@ -416,13 +435,19 @@ CrAttackType creature_can_have_combat_with_object(struct Thing* fightng, struct 
         // We can have a melee combat if we hear an enemy and we can move to it
         if (move_on_ground)
         {
-            if (creature_can_move_to_combat(fightng, enmtng) >= 0) {
+            KFX_C_ZONE_BEGIN_COLOR(ctx_reach_move_obj, "Combat: MoveToCombat (expensive)", KFX_COLOR_PATHFINDING);
+            long move_result = creature_can_move_to_combat(fightng, enmtng);
+            KFX_C_ZONE_END(ctx_reach_move_obj);
+            if (move_result >= 0) {
                 return AttckT_Melee;
             }
         }
         else
         {
-            if (slab_wall_hug_route(fightng, &enmtng->mappos, 8) > 0) {
+            KFX_C_ZONE_BEGIN_COLOR(ctx_reach_hug_obj, "Combat: WallHugRoute (cheap)", KFX_COLOR_PATHFINDING);
+            long hug_result = slab_wall_hug_route(fightng, &enmtng->mappos, 8);
+            KFX_C_ZONE_END(ctx_reach_hug_obj);
+            if (hug_result > 0) {
                 return AttckT_Melee;
             }
         }
@@ -1166,21 +1191,16 @@ TbBool set_creature_combat_state(struct Thing *fighter, struct Thing *enemy, CrA
     }
     figctrl->combat.attack_type = attack_type;
     // If creatures weren't at combat before, then play a speech
-    if ((enmctrl->combat_flags & (CmbtF_Melee|CmbtF_Ranged|CmbtF_Waiting)) == 0)
-    {
-      if (is_my_player_number(fighter->owner))
-      {
-          if (is_my_player_number(enemy->owner)) {
-              output_message_far_from_thing(fighter,SMsg_FingthingFriends, MESSAGE_DURATION_FIGHT);
-          } else {
-              output_message_far_from_thing(fighter,SMsg_CreatureAttacking, MESSAGE_DURATION_FIGHT);
-          }
-      } else
-      {
-          if (is_my_player_number(enemy->owner)) {
-              output_message_far_from_thing(enemy,SMsg_CreatureDefending, MESSAGE_DURATION_FIGHT);
-          }
-      }
+    if ((enmctrl->combat_flags & (CmbtF_Melee|CmbtF_Ranged|CmbtF_Waiting)) == 0) {
+        if (is_my_player_number(fighter->owner)) {
+            if (is_my_player_number(enemy->owner)) {
+                output_message_far_from_thing(fighter, SMsg_FingthingFriends, MESSAGE_DURATION_FIGHT);
+            } else {
+                output_message_far_from_thing(fighter, SMsg_CreatureAttacking, MESSAGE_DURATION_FIGHT);
+            }
+        } else if (is_my_player_number(enemy->owner)) {
+            output_message_far_from_thing(enemy, SMsg_CreatureDefending, MESSAGE_DURATION_FIGHT);
+        }
     }
     // If we're supposed to enter ranged combat
     if (attack_type == AttckT_Ranged)
@@ -1272,7 +1292,7 @@ CrAttackType find_fellow_creature_to_fight_in_room(struct Thing *fightng, struct
         }
         i = cctrl->players_next_creature_idx;
         // Thing list loop body
-        for (short j = 0; j < LAIR_ENEMY_MAX; j++)
+        for (short j = 0; j < CREATURE_TYPES_MAX; j++)
         {
             if (crmodel[j] == 0)
                 break;
@@ -1430,7 +1450,7 @@ TbBool combat_enemy_exists(struct Thing *thing, struct Thing *enmtng)
     }
     struct CreatureControl* enmcctrl = creature_control_get_from_thing(enmtng);
     if (creature_control_invalid(enmcctrl) && (enmtng->class_id != TCls_Object) && (enmtng->class_id != TCls_Door)
-        && (thing_is_destructible_trap(enmtng) <= 0) && !((thing_is_destructible_trap(enmtng) >= 0) && creature_has_disarming_weapon(thing))) //destructible traps -1 can't even be destroyed by disarming weapons, 1 by anybody
+        && !creature_can_damage_trap(thing, enmtng)) //destructible traps -1 can't even be destroyed by disarming weapons, 1 by anybody
     {
         if (!(thing_is_deployed_trap(enmtng) && (enmtng->trap.num_shots <= 0))) //No error needed when trap fired it's final shot
         {
@@ -1448,11 +1468,11 @@ short creature_door_combat(struct Thing *creatng)
     struct Thing* doortng = thing_get(cctrl->combat.battle_enemy_idx);
     if ((cctrl->combat_flags & CmbtF_DoorFight) == 0)
     {
-        ERRORLOG("The %s index %d is not in door combat but should be", thing_model_name(creatng), (int)creatng->index);
+        ERRORLOG("The %s index %d at %d,%d is not in door combat but should be", thing_model_name(creatng), creatng->mappos.x.stl.num, creatng->mappos.y.stl.num, (int)creatng->index);
         set_start_state(creatng);
         return 0;
     }
-    if (!combat_enemy_exists(creatng, doortng) || (doortng->active_state == DorSt_Open))
+    if (!combat_enemy_exists(creatng, doortng) || thing_is_picked_up(doortng) || (thing_is_deployed_door(doortng) && (doortng->active_state == DorSt_Open)))
     {
         check_map_explored(creatng, creatng->mappos.x.stl.num, creatng->mappos.y.stl.num);
         set_start_state(creatng);
@@ -2659,11 +2679,15 @@ CrAttackType check_for_possible_combat(struct Thing *creatng, struct Thing **fig
     uint32_t outscore = 0;
     // Check for combat with attacker - someone who already participates in a fight
     struct Thing* enmtng;
+    KFX_C_ZONE_BEGIN_COLOR(ctx_cfpc_attacker, "check_for_possible_combat.WithAttacker", KFX_COLOR_AI);
     CrAttackType attack_type = check_for_possible_combat_with_attacker_within_distance(creatng, &enmtng, INT32_MAX, &outscore);
+    KFX_C_ZONE_END(ctx_cfpc_attacker);
     if (attack_type <= AttckT_Unset)
     {
         // Look for a new fight - with creature we're not fighting yet
+        KFX_C_ZONE_BEGIN_COLOR(ctx_cfpc_newenemy, "check_for_possible_combat.WithNewEnemy", KFX_COLOR_AI);
         attack_type = check_for_possible_combat_with_enemy_creature_within_distance(creatng, &enmtng, INT32_MAX);
+        KFX_C_ZONE_END(ctx_cfpc_newenemy);
     }
     if (attack_type <= AttckT_Unset) {
         return AttckT_Unset;
@@ -2798,6 +2822,21 @@ long waiting_combat_move(struct Thing *figtng, struct Thing *enmtng, long enmdis
     return 1;
 }
 
+static TbBool keep_or_switch_combat_type(struct Thing *creatng, struct Thing *enmtng)
+{
+    CrAttackType attack_type = check_for_valid_combat(creatng, enmtng);
+    if (combat_type_is_choice_of_creature(creatng, attack_type)) {
+        return true;
+    }
+    SYNCDBG(9,"Current combat type %d is not choice of %s index %d",(int)attack_type,thing_model_name(creatng),(int)creatng->index);
+    if (attack_type > AttckT_Unset) {
+        change_current_combat(creatng, enmtng, attack_type);
+    } else {
+        set_start_state(creatng);
+    }
+    return false;
+}
+
 void creature_in_combat_wait(struct Thing *creatng)
 {
     SYNCDBG(19,"Starting for %s index %d",thing_model_name(creatng),(int)creatng->index);
@@ -2824,10 +2863,7 @@ void creature_in_combat_wait(struct Thing *creatng)
         creature_change_to_most_suitable_combat(creatng);
         return;
     }
-    long cmbtyp = check_for_valid_combat(creatng, enmtng);
-    if ( !combat_type_is_choice_of_creature(creatng, cmbtyp) ) {
-        SYNCDBG(9,"Current combat type is not choice of %s index %d",thing_model_name(creatng),(int)creatng->index);
-        set_start_state(creatng);
+    if (!keep_or_switch_combat_type(creatng, enmtng)) {
         return;
     }
     long dist = get_combat_distance(creatng, enmtng);
@@ -2847,11 +2883,7 @@ void creature_in_ranged_combat(struct Thing *creatng)
         creature_change_to_most_suitable_combat(creatng);
         return;
     }
-    long cmbtyp = check_for_valid_combat(creatng, enmtng);
-    if (!combat_type_is_choice_of_creature(creatng, cmbtyp))
-    {
-        SYNCDBG(9,"Current combat type is not choice of %s index %d",thing_model_name(creatng),(int)creatng->index);
-        set_start_state(creatng);
+    if (!keep_or_switch_combat_type(creatng, enmtng)) {
         return;
     }
     // If the creature has self buff, prefer it to weapon.
@@ -2900,11 +2932,7 @@ void creature_in_melee_combat(struct Thing *creatng)
         creature_change_to_most_suitable_combat(creatng);
         return;
     }
-    CrAttackType attack_type = check_for_valid_combat(creatng, enmtng);
-    if (!combat_type_is_choice_of_creature(creatng, attack_type))
-    {
-        SYNCDBG(9,"Current combat type %d is not choice of %s index %d",(int)attack_type,thing_model_name(creatng),(int)creatng->index);
-        set_start_state(creatng);
+    if (!keep_or_switch_combat_type(creatng, enmtng)) {
         return;
     }
     long dist = get_combat_distance(creatng, enmtng);
@@ -3256,6 +3284,20 @@ TbBool creature_look_for_enemy_heart_combat(struct Thing *thing)
     return true;
 }
 
+TbBool creature_can_damage_trap(const struct Thing* creatng, const struct Thing* traptng)
+{
+    short destructible = thing_is_destructible_trap(traptng);
+    return (destructible > 0) || ((destructible >= 0) && creature_has_disarming_weapon(creatng));
+}
+
+TbBool creature_can_break_barrier(const struct Thing* creatng, const struct Thing* barrier)
+{
+    if (is_neutral_thing(creatng) || players_are_mutual_allies(creatng->owner, barrier->owner)) {
+        return false;
+    }
+    return creature_can_damage_trap(creatng, barrier) || object_is_destructible(barrier);
+}
+
 struct Thing* check_for_object_to_fight(struct Thing* thing) //just traps now, could be expanded to non-trap objects
 {
     long m = THING_RANDOM(thing, SMALL_AROUND_SLAB_LENGTH);
@@ -3264,7 +3306,7 @@ struct Thing* check_for_object_to_fight(struct Thing* thing) //just traps now, c
         MapSlabCoord slb_x = subtile_slab(thing->mappos.x.stl.num) + (long)small_around[m].delta_x;
         MapSlabCoord slb_y = subtile_slab(thing->mappos.y.stl.num) + (long)small_around[m].delta_y;
         struct Thing* trpthing = get_trap_for_position(slab_subtile_center(slb_x), slab_subtile_center(slb_y));
-        if ((thing_is_destructible_trap(trpthing) > 0) || (creature_has_disarming_weapon(thing) && (thing_is_destructible_trap(trpthing) >= 0)))
+        if (creature_can_damage_trap(thing, trpthing))
         {
             if (players_are_enemies(thing->owner, trpthing->owner))
             {
@@ -3325,7 +3367,8 @@ struct Thing *check_for_door_to_fight(struct Thing *thing)
             {
                 //Dropping a creature next to the door, means the player saw it. Call to Arms uses this too.
                 reveal_secret_door_to_player(doortng, thing->owner);
-                return doortng;
+                if (!flag_is_set(get_door_model_stats(doortng->model)->model_flags, DoMF_Indestructible))
+                    return doortng;
             }
         }
         m = (m+1) % SMALL_AROUND_SLAB_LENGTH;
@@ -3358,6 +3401,9 @@ TbResult creature_retreat_from_combat(struct Thing *figtng, struct Thing *enmtng
     long i;
     TRACE_THING(figtng);
     TRACE_THING(enmtng);
+    if (barrier_blocks(enmtng, TCF_BlockCreatures)) {
+        return Lb_FAIL;
+    }
 
     struct CreatureControl* figctrl = creature_control_get_from_thing(figtng);
     MapCoordDelta dist_x = enmtng->mappos.x.val - (MapCoordDelta)figtng->mappos.x.val;
@@ -3367,7 +3413,7 @@ TbResult creature_retreat_from_combat(struct Thing *figtng, struct Thing *enmtng
     {
         pos.x.val = figtng->mappos.x.val - dist_x;
         pos.y.val = figtng->mappos.y.val - dist_y;
-        pos.z.val = get_thing_height_at(figtng, &pos);
+        pos.z.val = get_thing_height_at_xy(figtng, &pos);
         if (creature_move_to(figtng, &pos, get_creature_speed(figtng), 0, 1) != -1)
         {
            return Lb_SUCCESS;
@@ -3389,7 +3435,7 @@ TbResult creature_retreat_from_combat(struct Thing *figtng, struct Thing *enmtng
       else
         pos.x.val -= COORD_PER_STL;
     }
-    pos.z.val = get_thing_height_at(figtng, &pos);
+    pos.z.val = get_thing_height_at_xy(figtng, &pos);
 
     if (setup_person_move_backwards_to_coord(figtng, &pos, NavRtF_Default))
     {
@@ -3407,7 +3453,7 @@ TbResult creature_retreat_from_combat(struct Thing *figtng, struct Thing *enmtng
       pos.x.val += 768 * i;
     else
       pos.y.val += 768 * i;
-    pos.z.val = get_thing_height_at(figtng, &pos);
+    pos.z.val = get_thing_height_at_xy(figtng, &pos);
     if (setup_person_move_backwards_to_coord(figtng, &pos, NavRtF_Default))
     {
         figtng->continue_state = continue_state;

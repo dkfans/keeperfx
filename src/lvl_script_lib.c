@@ -16,13 +16,13 @@
 #include "globals.h"
 #include "config_creature.h"
 #include "creature_states_pray.h"
+#include "custom_sprites.h"
+#include "keeperfx.hpp"
+#include "sprites.h"
 #include "dungeon_data.h"
 #include "gui_msgs.h"
-#include "lvl_filesdk1.h"
 #include "lvl_script_lib.h"
 #include "lvl_script_conditions.h"
-#include "lvl_script_commands.h"
-#include "magic_powers.h"
 #include "room_util.h"
 #include "thing_corpses.h"
 #include "thing_factory.h"
@@ -34,6 +34,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
 struct ScriptValue *allocate_script_value(void)
 {
     if (game.script.values_num >= SCRIPT_VALUES_COUNT)
@@ -136,8 +137,8 @@ struct Thing *script_process_new_object(ThingModel tngmodel, MapSubtlCoord stl_x
                 {
                     thing->valuable.gold_stored = arg;
                 }
-                check_and_asimilate_thing_by_room(thing);
             }
+            check_and_asimilate_thing_by_room(thing);
     }
     return thing;
 }
@@ -239,6 +240,39 @@ TbBool script_new_creature_type(const char *name)
     return false;
 }
 
+TbBool script_copy_creature_type(ThingModel source_id, const char* name)
+{
+    if (game.conf.crtr_conf.model_count >= CREATURE_TYPES_MAX)
+    {
+        SCRPTERRLOG("Cannot increase creature type count for creature type '%s', already at maximum %d types.", name, CREATURE_TYPES_MAX);
+        return false;
+    }
+    for (int j = 0; j < (game.conf.crtr_conf.model_count - 1); j++)
+    {
+        if (strcmp(creature_desc[j].name, name) == 0)
+        {
+            SCRPTERRLOG("Trying to add creature type that already exists: %s", name);
+            return false;
+        }
+    }
+    int i = game.conf.crtr_conf.model_count;
+    game.conf.crtr_conf.model_count++;
+    
+
+//    init_creature_model_stats(i);
+    game.conf.crtr_conf.model[i] = game.conf.crtr_conf.model[source_id];
+    snprintf(game.conf.crtr_conf.model[i].name, COMMAND_WORD_LEN, "%s", name);
+    creature_desc[i - 1].name = game.conf.crtr_conf.model[i].name;
+    creature_desc[i - 1].num = i;
+    for (int k = 0; k < CREATURE_GRAPHICS_INSTANCES; k++)
+    {
+        game.conf.crtr_conf.creature_graphics[i][k] = game.conf.crtr_conf.creature_graphics[source_id][k];
+    }
+    game.conf.crtr_conf.creature_sounds[i] = game.conf.crtr_conf.creature_sounds[source_id];
+
+    return true;
+}
+
 void set_variable(int player_idx, long var_type, long var_idx, long new_val)
 {
     struct Dungeon *dungeon = get_dungeon(player_idx);
@@ -311,9 +345,396 @@ long get_players_range_single_f(long plr_range_id, const char *func_name, long l
     return -2;
 }
 
-void get_chat_icon_from_value(const char* txt, char* id, char* type)
+void set_creature_property(ThingModel creature, int32_t property, TbBool enable)
 {
-    char idx;
+    struct CreatureModelConfig* crconf = creature_stats_get(creature);
+    switch (property)
+    {
+    case 1: // BLEEDS
+        crconf->bleeds = enable;
+        break;
+    case 2: // UNAFFECTED_BY_WIND
+        if (enable)
+        {
+            set_flag(crconf->immunity_flags, CSAfF_Wind);
+        }
+        else
+        {
+            clear_flag(crconf->immunity_flags, CSAfF_Wind);
+        }
+        break;
+    case 3: // IMMUNE_TO_GAS
+        if (enable)
+        {
+            set_flag(crconf->immunity_flags, CSAfF_PoisonCloud);
+        }
+        else
+        {
+            clear_flag(crconf->immunity_flags, CSAfF_PoisonCloud);
+        }
+        break;
+    case 4: // HUMANOID_SKELETON
+        crconf->humanoid_creature = enable;
+        break;
+    case 5: // PISS_ON_DEAD
+        crconf->piss_on_dead = enable;
+        break;
+    case 7: // FLYING
+        crconf->flying = enable;
+        break;
+    case 8: // SEE_INVISIBLE
+        crconf->can_see_invisible = enable;
+        break;
+    case 9: // PASS_LOCKED_DOORS
+        crconf->can_go_locked_doors = enable;
+        break;
+    case 10: // SPECIAL_DIGGER
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsSpecDigger);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsSpecDigger);
+        }
+        recalculate_all_creature_digger_lists();
+        update_creatr_model_activities_list(1);
+        break;
+    case 11: // ARACHNID
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsArachnid);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsArachnid);
+        }
+        break;
+    case 12: // DIPTERA
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsDiptera);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsDiptera);
+        }
+        break;
+    case 13: // LORD
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsLordOfLand);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsLordOfLand);
+        }
+        break;
+    case 14: // SPECTATOR
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsSpectator);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsSpectator);
+        }
+        break;
+    case 15: // EVIL
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsEvil);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsEvil);
+        }
+        break;
+    case 16: // NEVER_CHICKENS
+        if (enable)
+        {
+            set_flag(crconf->immunity_flags, CSAfF_Chicken);
+        }
+        else
+        {
+            clear_flag(crconf->immunity_flags, CSAfF_Chicken);
+        }
+        break;
+    case 17: // IMMUNE_TO_BOULDER
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_ImmuneToBoulder);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_ImmuneToBoulder);
+        }
+        break;
+    case 18: // NO_CORPSE_ROTTING
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoCorpseRotting);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoCorpseRotting);
+        }
+        break;
+    case 19: // NO_ENMHEART_ATTCK
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoEnmHeartAttack);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoEnmHeartAttack);
+        }
+        break;
+    case 20: // TREMBLING_FAT
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_Trembling);
+            set_flag(crconf->model_flags, CMF_Fat);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_Trembling);
+            clear_flag(crconf->model_flags, CMF_Fat);
+        }
+        break;
+    case 21: // FEMALE
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_Female);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_Female);
+        }
+        break;
+    case 22: // INSECT
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_Insect);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_Insect);
+        }
+        break;
+    case 23: // ONE_OF_KIND
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_OneOfKind);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_OneOfKind);
+        }
+        break;
+    case 24: // NO_IMPRISONMENT
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoImprisonment);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoImprisonment);
+        }
+        break;
+    case 25: // NEVER_SICK
+        if (enable)
+        {
+            set_flag(crconf->immunity_flags, CSAfF_Disease);
+        }
+        else
+        {
+            clear_flag(crconf->immunity_flags, CSAfF_Disease);
+        }
+        break;
+    case 26: // ILLUMINATED
+        crconf->illuminated = enable;
+        break;
+    case 27: // ALLURING_SCVNGR
+        crconf->entrance_force = enable;
+        break;
+    case 28: // NO_RESURRECT
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoResurrect);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoResurrect);
+        }
+        break;
+    case 29: // NO_TRANSFER
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoTransfer);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoTransfer);
+        }
+        break;
+    case 30: // TREMBLING
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_Trembling);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_Trembling);
+        }
+        break;
+    case 31: // FAT
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_Fat);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_Fat);
+        }
+        break;
+    case 32: // NO_STEAL_HERO
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_NoStealHero);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_NoStealHero);
+        }
+        break;
+    case 33: // PREFER_STEAL
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_PreferSteal);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_PreferSteal);
+        }
+        break;
+    case 34: // EVENTFUL_DEATH
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_EventfulDeath);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_EventfulDeath);
+        }
+        break;
+    case 35: // DIGGING_CREATURE
+        if (enable)
+        {
+            set_flag(crconf->model_flags, CMF_IsDiggingCreature);
+        }
+        else
+        {
+            clear_flag(crconf->model_flags, CMF_IsDiggingCreature);
+        }
+        recalculate_all_creature_digger_lists();
+        update_creatr_model_activities_list(1);
+        break;
+    case 36: // NO_HEALTH_FLOWER
+        if (enable) {
+            set_flag(crconf->model_flags, CMF_NoHealthFlower);
+        }
+        else {
+            clear_flag(crconf->model_flags, CMF_NoHealthFlower);
+        }
+        break;
+    case 37: // CANNOT_PICK_UP
+        if (enable) {
+            set_flag(crconf->model_flags, CMF_CannotPickUp);
+        }
+        else {
+            clear_flag(crconf->model_flags, CMF_CannotPickUp);
+        }
+        break;
+    case 38: // DROP_ON_PATH
+        if (enable) {
+            set_flag(crconf->model_flags, CMF_DropOnPath);
+        }
+        else {
+            clear_flag(crconf->model_flags, CMF_DropOnPath);
+        }
+        break;
+    case 39: // CANNOT_POSSESS
+        if (enable) {
+            set_flag(crconf->model_flags, CMF_CannotPossess);
+        }
+        else {
+            clear_flag(crconf->model_flags, CMF_CannotPossess);
+        }
+        break;
+    default:
+        SCRPTERRLOG("Unknown creature property '%d'", property);
+        break;
+    }
+}
+
+short get_chat_icon_sprite_idx_from_id(short id, char type)
+{
+    switch (type)
+    {
+        case MsgType_Player:
+            if (player_is_roaming(id))
+                return GPS_plyrsym_symbol_player_red_std_b;
+
+            if (id == game.neutral_player_num)
+                return ((get_gameturn() >> 1) & 3)
+                    + GPS_plyrsym_symbol_player_red_std_b;
+
+            return player_has_heart(id)
+                ? GPS_plyrsym_symbol_player_red_std_b
+                : GPS_plyrsym_symbol_player_red_dead;
+
+        case MsgType_Creature:
+            return get_creature_model_graphics(id, CGI_HandSymbol);
+
+        case MsgType_CreatureSpell:
+            return get_spell_config(id)->medsym_sprite_idx;
+
+        case MsgType_Room:
+            return get_room_kind_stats(id)->medsym_sprite_idx;
+
+        case MsgType_KeeperSpell:
+            return get_power_model_stats(id)->medsym_sprite_idx;
+
+        case MsgType_Query:
+            return id + GPS_plyrsym_symbol_room_yellow_std_a;
+
+        case MsgType_CreatureInstance:
+            return creature_instance_info_get(id)->symbol_spridx;
+
+        case MsgType_Custom:
+            return id;
+
+        case MsgType_Blank:
+        default:
+            return -1;
+    }
+}
+
+short get_chat_icon_sprite_idx(const char* txt)
+{
+    short id = 0;
+    char type = 0;
+
+    get_chat_icon_from_value(txt, &id, &type);
+
+    return get_chat_icon_sprite_idx_from_id(id, type);
+}
+
+
+void get_chat_icon_from_value(const char* txt, short* id, char* type)
+{
+    short idx;
     if (strcasecmp(txt, "None") == 0)
     {
         *id = 0;
@@ -429,8 +850,8 @@ void get_chat_icon_from_value(const char* txt, char* id, char* type)
                             }
                             else
                             {
-                                *id = atoi(txt);
-                                *type = MsgType_Player;
+                                *id = get_icon_id(txt);
+                                *type = MsgType_Custom;
                             }
                         }
                     }

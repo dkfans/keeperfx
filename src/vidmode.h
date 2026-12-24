@@ -31,8 +31,6 @@
 extern "C" {
 #endif
 
-#define MAX_GAME_VIDMODE_COUNT 6 /**< the size of the switching_vidmodes array. */
-
 enum MousePointerGraphics {
     MousePG_Invisible = 0,
     MousePG_Arrow,
@@ -117,7 +115,7 @@ struct TbColorTables {
   unsigned char flat_colours_tr[2*256];
   unsigned char flat_colours_br[2*256];
   unsigned char flat_colours_bl[2*256];
-  unsigned char robs_bollocks[256];
+  unsigned char map_abyss[256];
 };
 
 struct TbAlphaTables {
@@ -142,38 +140,37 @@ extern unsigned short units_per_pixel_min;
 extern long base_mouse_sensitivity;
 
 extern struct TbColorTables pixmap;
+
+/** Background-tint lookup shared by the minimap (frontmenu_ingame_map.c) and
+ *  the parchment overhead map (gui_parchment.c). */
+static inline TbPixel ghost_table_blend(TbPixel bg_pixel, int table_offset, int shift, int add)
+{
+    return (TbPixel)(add + (pixmap.ghost[table_offset + (int)bg_pixel] >> shift));
+}
+/** True once init_fades_table() has populated pixmap.fade_tables with real
+ *  data -- consumers that snapshot it before startup has run this (e.g. a
+ *  GPU texture upload during renderer init) need to re-check this and
+ *  refresh their copy once. */
+extern TbBool fade_tables_ready;
 extern struct TbAlphaTables alpha_sprite_table;
 extern unsigned char white_pal[256];
 extern unsigned char red_pal[256];
 
-extern TbBool MinimalResolutionSetup;
 /******************************************************************************/
-void switch_to_next_video_mode_wrapper(void);
-TbBool switch_to_next_video_mode(void);
-void set_game_vidmode(uint i, TbScreenMode nmode);
-TbScreenMode get_game_vidmode(uint i);
-TbScreenMode reenter_video_mode(void);
-TbScreenMode get_failsafe_vidmode(void);
-TbScreenMode get_movies_vidmode(void);
-TbScreenMode get_frontend_vidmode(void);
-void set_failsafe_vidmode(TbScreenMode nmode);
-void set_movies_vidmode(TbScreenMode nmode);
-void set_frontend_vidmode(TbScreenMode nmode);
-char *get_vidmode_name(TbScreenMode mode);
 
-TbScreenMode setup_screen_mode(TbScreenMode nmode, TbBool failsafe);
-TbScreenMode setup_screen_mode_minimal(TbScreenMode nmode);
-TbScreenMode setup_screen_mode_zero(TbScreenMode nmode);
+TbBool frontend_assets_enter(void);
+TbBool game_assets_enter(void);
+void screen_assets_register_listeners(void);
+/** ALT+R and the options button: cycles the resolution and shows why when it can't. */
+void cycle_resolution_with_hint(void);
 
 short LoadMcgaData(void);
+/** Screens under 400 pixels tall use the 320x200 art and parchment. */
+TbBool screen_uses_low_res_art(void);
 TbBool update_screen_mode_data(long width, long height);
 void load_pointer_file(short hi_res);
 TbBool load_testfont_fonts(void);
 void free_testfont_fonts(void);
-
-TbBool init_fades_table(void);
-TbBool init_alpha_table(void);
-void init_colours(void);
 
 TbBool set_pointer_graphic_none(void);
 TbBool set_pointer_graphic_menu(void);

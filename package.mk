@@ -23,8 +23,21 @@ PKG_CAMPAIGN_FILES = \
 	$(patsubst %,pkg/campgns/campgn_order.txt,$(CAMPAIGNS)) \
 	$(patsubst %,pkg/campgns/%.cfg,$(CAMPAIGNS)) \
 	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/*.txt))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/*.lua))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_cfgs/*.cfg))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_cfgs/*.toml))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_cfgs/lua/*.lua))) \
 	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_crtr/*.cfg))) \
-	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_lnd/*.txt)))
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)_lnd/*.txt))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/configs/*.cfg))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/configs/*.toml))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/configs/lua/*.lua))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/creatures/*.cfg))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/levels/*.cfg))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/levels/*.lua))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/levels/*.txt))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/levels/*.toml))) \
+	$(patsubst %,pkg/%,$(foreach campaign,$(CAMPAIGNS),$(wildcard campgns/$(campaign)/land/*.txt)))
 PKG_CAMPAIGN_DIRS = $(sort $(dir $(PKG_CAMPAIGN_FILES)))
 PKG_CREATURE_FILES = $(patsubst config/creatrs/%,pkg/creatrs/%,$(wildcard config/creatrs/*.cfg))
 PKG_FXDATA_FILES = \
@@ -58,10 +71,8 @@ PKG_DOCS = \
 	pkg/keeperfx_readme.txt \
 	pkg/launcher-auto-file-removal.txt
 PKG_DLL = \
-	pkg/SDL2_net.dll \
-	pkg/SDL2_mixer.dll \
-	pkg/SDL2_image.dll \
-	pkg/SDL2.dll
+	pkg/SDL3_image.dll \
+	pkg/SDL3.dll
 PKG_FILES = \
 	$(PKG_CAMPAIGN_FILES) \
 	$(PKG_CREATURE_FILES) \
@@ -80,7 +91,16 @@ PKG_FILES = \
 	$(PKG_DOCS) \
 	$(PKG_DLL)
 
-.PHONY: package
+# Everything except the binaries, their linker maps, and the SDL runtime DLLs.
+# When packaging with CMake/CPack the binaries and the SDL DLLs come from the
+# CMake build (see build/cmake/modules/Packaging.cmake and deps/CMakeLists.txt),
+# so "pkg-assemble" stages only the game data (configs, campaigns, levels,
+# language/sound .dat files, docs) into pkg/ for CPack to archive.
+PKG_DATA_FILES = $(filter-out \
+	$(PKG_BIN) $(PKG_BIN_MAP) $(PKG_HVLOGBIN) $(PKG_HVLOGBIN_MAP) $(PKG_DLL), \
+	$(PKG_FILES))
+
+.PHONY: package pkg-assemble
 
 pkg pkg/creatrs pkg/fxdata pkg/campgns pkg/fxdata/lua $(PKG_MAPPACK_DIRS) $(PKG_MP_MAPPACK_DIRS)  $(PKG_CAMPAIGN_DIRS) $(PKG_FXDATA_DIRS) $(PKG_MOD_DIRS):
 	$(MKDIR) $@
@@ -117,6 +137,9 @@ pkg/campgns/%.cfg: campgns/%.cfg | pkg/campgns
 pkg/campgns/%.txt: campgns/%.txt | $(PKG_CAMPAIGN_DIRS)
 	$(CP) $^ $@
 
+pkg/campgns/%: campgns/% | $(PKG_CAMPAIGN_DIRS)
+	$(CP) $< $@
+
 pkg/creatrs/%.cfg: config/creatrs/%.cfg | pkg/creatrs
 	$(CP) $^ $@
 
@@ -147,25 +170,28 @@ pkg/levels/%.cfg: levels/%.cfg | $(PKG_MAPPACK_DIRS)
 pkg/levels/%.txt: levels/%.txt | $(PKG_MAPPACK_DIRS)
 	$(CP) $^ $@
 
+pkg/levels/%.toml: levels/%.toml | $(PKG_MAPPACK_DIRS)
+	$(CP) $^ $@
+
 pkg/multiplayer/%: multiplayer/% | $(PKG_MP_MAPPACK_DIRS)
 	$(CP) $< $@
 
-pkg/SDL2_net.dll: sdl/for_final_package/SDL2_net.dll | pkg
+pkg/SDL3_image.dll: sdl/for_final_package/SDL3_image.dll | pkg
 	$(CP) $^ $@
 
-pkg/SDL2_mixer.dll: sdl/for_final_package/SDL2_mixer.dll | pkg
-	$(CP) $^ $@
-
-pkg/SDL2_image.dll: sdl/for_final_package/SDL2_image.dll | pkg
-	$(CP) $^ $@
-
-pkg/SDL2.dll: sdl/for_final_package/SDL2.dll | pkg
+pkg/SDL3.dll: sdl/for_final_package/SDL3.dll | pkg
 	$(CP) $^ $@
 
 $(PKG_NAME): $(PKG_FILES) | pkg
 	$(RM) $@ && cd $(dir $(PKG_NAME)) && 7z a $(notdir $(PKG_NAME)) $(patsubst pkg/%,%,$^) >/dev/null
 
 package: $(PKG_NAME)
+
+# Stage the game data into pkg/ without building the .7z. Used by the CMake
+# packaging flow: run this, then "cmake --build --target package" (CPack) adds
+# the CMake-built keeperfx.exe and creates the archive.
+pkg-assemble: $(PKG_DATA_FILES)
+	@echo "Game data assembled into pkg/ - run 'cmake --build --target package' to create the archive"
 
 clean-package:
 	$(RM) -r pkg

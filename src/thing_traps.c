@@ -43,10 +43,10 @@
 #include "engine_render.h"
 #include "gui_topmsg.h"
 
-#include "keeperfx.hpp"
 #include "creature_senses.h"
 #include "cursor_tag.h"
 #include "player_instances.h"
+#include "room_workshop.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -141,10 +141,20 @@ TbBool subtile_has_trap_on(MapSubtlCoord stl_x, MapSubtlCoord stl_y)
     return !thing_is_invalid(traptng);
 }
 
+TbBool player_can_sell_trap_on_slab(PlayerNumber plyr_idx, MapSlabCoord slb_x, MapSlabCoord slb_y)
+{
+    struct SlabMap* slb = get_slabmap_block(slb_x, slb_y);
+    if (slb->owner != plyr_idx)
+        return false;
+    //This assumes there is just one trap per slab. Could go wrong on multiple traps with only some of them sellable.
+    struct Thing* traptng = get_trap_for_slab_position(slb_x, slb_y);
+    return thing_is_sellable_trap(traptng);
+}
+
 TbBool slab_middle_row_has_trap_on(MapSlabCoord slb_x, MapSlabCoord slb_y)
 {
     int i;
-    for (i = 0; i <= 2; i++)
+    for (i = 0; i < STL_PER_SLB; i++)
     {
         if (subtile_has_trap_on(slab_subtile(slb_x,i), slab_subtile_center(slb_y)))
         {
@@ -157,7 +167,7 @@ TbBool slab_middle_row_has_trap_on(MapSlabCoord slb_x, MapSlabCoord slb_y)
 TbBool slab_middle_column_has_trap_on(MapSlabCoord slb_x, MapSlabCoord slb_y)
 {
     int i;
-    for (i = 0; i <= 2; i++)
+    for (i = 0; i < STL_PER_SLB; i++)
     {
         if (subtile_has_trap_on(slab_subtile_center(slb_x), slab_subtile(slb_y,i)))
         {
@@ -583,7 +593,7 @@ struct Thing *activate_trap_spawn_creature(struct Thing *traptng, unsigned char 
 void activate_trap_god_spell(struct Thing *traptng, struct Thing *creatng, PowerKind pwkind)
 {
     struct TrapConfigStats *trapst = get_trap_model_stats(traptng->model);
-    magic_use_power_direct(traptng->owner, pwkind, trapst->activation_level, creatng->mappos.x.stl.num, creatng->mappos.y.stl.num, creatng, PwMod_CastForFree);
+    magic_use_power_direct(traptng->owner, NO_USER,pwkind, trapst->activation_level, creatng->mappos.x.stl.num, creatng->mappos.y.stl.num, creatng, PwMod_CastForFree);
 }
 
 TbBool activate_trap_lua(struct Thing *traptng, struct Thing *creatng, FuncIdx func_idx)
@@ -638,7 +648,7 @@ void activate_trap(struct Thing *traptng, struct Thing *creatng)
     }
 }
 
-void activate_trap_by_slap(struct PlayerInfo *player, struct Thing* traptng)
+void activate_trap_by_slap(NetUserId user, struct Thing* traptng)
 {
     struct Thing* trgtng = INVALID_THING;
     struct TrapConfigStats* trapst = get_trap_model_stats(traptng->model);
@@ -679,12 +689,8 @@ void activate_trap_by_slap(struct PlayerInfo *player, struct Thing* traptng)
             {
             case TrpAcT_HeadforTarget90:
             case TrpAcT_CreatureShot:
-            {
-                struct Camera* camera = get_player_active_camera(player);
-                if (camera != NULL)
-                    external_activate_trap_shot_at_angle(traptng, camera->rotation_angle_x, trgtng);
+                external_activate_trap_shot_at_angle(traptng, get_user_dungeon_yaw(user), trgtng);
                 break;
-            }
             default:
                 ERRORLOG("Illegal trap activation type %d (idx=%d)", (int)trapst->activation_type, traptng->index);
                 break;
@@ -827,6 +833,7 @@ void process_trap_charge(struct Thing* traptng)
         traptng->trap.num_shots = n - 1;
         if (traptng->trap.num_shots == 0)
         {
+            update_navigation_around_barrier(traptng);
             // If the trap is in strange location, destroy it after it's depleted.
             struct SlabMap* slb = get_slabmap_thing_is_on(traptng);
             if ((slb->kind != SlbT_CLAIMED) && (slb->kind != SlbT_PATH)) {
@@ -904,6 +911,7 @@ TbBool rearm_trap(struct Thing *traptng)
 {
     struct TrapConfigStats *trapst = get_trap_model_stats(traptng->model);
     traptng->trap.num_shots = trapst->shots;
+    update_navigation_around_barrier(traptng);
 
     clear_flag(traptng->rendering_flags, TRF_Transpar_Flags);
     set_flag(traptng->rendering_flags, trapst->transparency_flag);
@@ -915,6 +923,7 @@ void set_trap_shots(struct Thing *traptng, int shots)
 {
     struct TrapConfigStats *trapst = get_trap_model_stats(traptng->model);
     traptng->trap.num_shots = shots;
+    update_navigation_around_barrier(traptng);
     if (shots > 0)
     {
         clear_flag(traptng->rendering_flags, TRF_Transpar_Flags);
@@ -1391,11 +1400,11 @@ void script_place_trap(PlayerNumber plyridx, ThingModel trapkind, MapSubtlCoord 
     {
         if (free)
         {
-            player_place_trap_without_check_at(stl_x, stl_y, plyridx, trapkind, free);
+            player_place_trap_without_check_at(stl_x, stl_y, plyridx, NO_USER, trapkind, free);
         }
         else
         {
-            player_place_trap_at(stl_x, stl_y, plyridx, trapkind);
+            player_place_trap_at(stl_x, stl_y, plyridx, NO_USER, trapkind);
         }
     }
 }

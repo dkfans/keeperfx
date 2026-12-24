@@ -38,16 +38,15 @@
 #include "config_creature.h"
 #include "config_crtrstates.h"
 #include "config_effects.h"
-#include "power_specials.h"
+#include "config_magic.h"
+#include "config_terrain.h"
+#include "config_textures.h"
 #include "room_data.h"
 #include "room_util.h"
 #include "map_blocks.h"
 #include "map_utils.h"
-#include "ariadne_wallhug.h"
 #include "spdigger_stack.h"
 #include "tasks_list.h"
-#include "config_magic.h"
-#include "config_terrain.h"
 #include "gui_soundmsgs.h"
 #include "sounds.h"
 #include "game_legacy.h"
@@ -276,6 +275,22 @@ TbBool instance_draws_possession_swipe(CrInstance inum)
 {
     struct InstanceInfo* inst_inf = creature_instance_info_get(inum);
     return ((inst_inf->instance_property_flags & InstPF_UsesSwipe) != 0);
+}
+
+TbBool instance_action_starts_cooldown(CrInstance inum)
+{
+    struct InstanceInfo* inst_inf = creature_instance_info_get(inum);
+    const Creature_Instf_Func func = creature_instances_func_list[inst_inf->func_idx];
+    return (func == instf_creature_fire_shot) || (func == instf_creature_cast_spell);
+}
+
+ThingModel get_instance_shot_model(CrInstance inum)
+{
+    struct InstanceInfo* inst_inf = creature_instance_info_get(inum);
+    if (creature_instances_func_list[inst_inf->func_idx] != instf_creature_fire_shot) {
+        return 0;
+    }
+    return inst_inf->func_params[0];
 }
 
 TbBool instance_is_ranged_weapon(CrInstance inum)
@@ -628,10 +643,10 @@ CrInstance process_creature_ranged_buff_spell_casting(struct Thing* creatng)
 
 long instf_dig(struct Thing *creatng, int32_t *param)
 {
-    long stl_x;
-    long stl_y;
+    uint32_t stl_x;
+    uint32_t stl_y;
     long taskkind;
-    long gold;
+    GoldAmount gold;
     SYNCDBG(16,"Starting");
     TRACE_THING(creatng);
     struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
@@ -648,14 +663,31 @@ long instf_dig(struct Thing *creatng, int32_t *param)
     if (slabmap_block_invalid(slb)) {
         return 0;
     }
+
+    struct Coord3d hitpos = creatng->mappos;
+    hitpos.x.val = subtile_coord_center(stl_x);
+    hitpos.y.val = subtile_coord_center(stl_y);
+
     long dig_damage = calculate_damage_did_to_slab_with_single_hit(creatng, slb);
     if ((slb->health > dig_damage) || slab_kind_is_indestructible(slb->kind))
     {
         if (!slab_kind_is_indestructible(slb->kind))
             slb->health -= dig_damage;
         struct ShotConfigStats* shotst = get_shot_model_stats(ShM_Dig);
-        thing_play_sample(creatng, shotst->dig.sndsample_idx + SOUND_RANDOM(shotst->dig.sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
-        create_effect(&creatng->mappos, shotst->dig.effect_model, creatng->owner);
+        short sndsample_idx = shotst->dig.sndsample_idx;
+        unsigned char sndsample_range = shotst->dig.sndsample_range;
+        EffectOrEffElModel hit_effect_model = shotst->dig.effect_model;
+        if (hit_effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+        {
+            hit_effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
+        }
+        if (sndsample_idx == 0)
+        {
+            sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
+            sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
+        }
+        thing_play_sample(creatng, sndsample_idx + SOUND_RANDOM(sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
+        create_used_effect_or_element(&creatng->mappos, hit_effect_model, creatng->owner,0);
         if (taskkind == SDDigTask_MineGold)
         {
             gold = calculate_gold_digged_out_of_slab_with_single_hit(dig_damage, slb);
@@ -679,8 +711,9 @@ long instf_dig(struct Thing *creatng, int32_t *param)
             EventIndex evidx = event_create_event_or_update_nearby_existing_event(
                 subtile_coord_center(stl_x), subtile_coord_center(stl_y),
                 EvKind_AreaDiscovered, creatng->owner, 0);
-            if ((evidx > 0) && is_my_player_number(creatng->owner))
-                output_message(SMsg_DugIntoNewArea, 0);
+            if (evidx > 0) {
+                output_player_message(creatng->owner, SMsg_DugIntoNewArea, 0);
+            }
         }
     } else
     if (taskkind == SDDigTask_DigEarth)
@@ -692,8 +725,9 @@ long instf_dig(struct Thing *creatng, int32_t *param)
             EventIndex evidx = event_create_event_or_update_nearby_existing_event(
                 subtile_coord_center(stl_x), subtile_coord_center(stl_y),
                 EvKind_AreaDiscovered, creatng->owner, 0);
-            if ((evidx > 0) && is_my_player_number(creatng->owner))
-                output_message(SMsg_DugIntoNewArea, 0);
+            if (evidx > 0) {
+                output_player_message(creatng->owner, SMsg_DugIntoNewArea, 0);
+            }
         }
     }
     check_map_explored(creatng, stl_x, stl_y);
@@ -710,8 +744,7 @@ long instf_destroy(struct Thing *creatng, int32_t *param)
     struct SlabMap* slb = get_slabmap_block(slb_x, slb_y);
     struct Room* room = room_get(slb->room_index);
     long prev_owner = slabmap_owner(slb);
-    struct PlayerInfo* player;
-    player = get_my_player();
+    const unsigned char my_view_type = get_user_view_type(get_my_user());
     int volume = 32;
 
     if ( !room_is_invalid(room) && (prev_owner != creatng->owner) )
@@ -719,14 +752,15 @@ long instf_destroy(struct Thing *creatng, int32_t *param)
         if (room->health > 1)
         {
             room->health--;
-            if ((player->view_type == PVT_CreatureContrl) || (player->view_type == PVT_CreaturePasngr))
+            if (my_view_type == PVT_CreatureContrl || my_view_type == PVT_CreaturePasngr)
             {
                 volume = FULL_LOUDNESS;
             }
-            thing_play_sample(creatng, snd_foot_spur + SOUND_RANDOM(2), 200, 0, 3, 0, 2, volume);
+            thing_play_sample(creatng, snd_steal_room_hit + SOUND_RANDOM(snd_steal_room_hit_count), 200, 0, 3, 0, 2, volume);
             return 0;
         }
         clear_dig_on_room_slabs(room, creatng->owner);
+        create_effects_on_room_slabs(room, imp_spangle_effects[get_player_color_idx(creatng->owner)], 0, creatng->owner);
         if (room->owner == game.neutral_player_num)
         {
             remove_room_from_players_list(room, game.neutral_player_num);
@@ -739,13 +773,12 @@ long instf_destroy(struct Thing *creatng, int32_t *param)
             claim_enemy_room(room, creatng);
         }
         thing_play_sample(creatng, snd_spell_stars, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
-        create_effects_on_room_slabs(room, imp_spangle_effects[get_player_color_idx(creatng->owner)], 0, creatng->owner);
         return 0;
     }
     if (slb->health > 1)
     {
         slb->health--;
-        if ((player->view_type == PVT_CreatureContrl) || (player->view_type == PVT_CreaturePasngr))
+        if (my_view_type == PVT_CreatureContrl || my_view_type == PVT_CreaturePasngr)
         {
             volume = FULL_LOUDNESS;
         }
@@ -756,7 +789,7 @@ long instf_destroy(struct Thing *creatng, int32_t *param)
         struct Dungeon* prev_dungeon = get_dungeon(prev_owner);
         prev_dungeon->lvstats.territory_lost++;
     }
-    if ((player->view_type == PVT_CreatureContrl) || (player->view_type == PVT_CreaturePasngr))
+    if (my_view_type == PVT_CreatureContrl || my_view_type == PVT_CreaturePasngr)
     {
         volume = FULL_LOUDNESS;
     }
@@ -830,19 +863,18 @@ long instf_damage_wall(struct Thing *creatng, int32_t *param)
         stl_x = stl_num_decode_x(cctrl->damage_wall_coords);
         stl_y = stl_num_decode_y(cctrl->damage_wall_coords);
     }
-    struct Coord3d pos = creatng->mappos;
     struct SlabMap* slb = get_slabmap_for_subtile(stl_x, stl_y);
     if (slb->health > 2)
     {
-        create_effect(&pos, TngEff_RockChips, creatng->owner);
+        create_used_effect_or_element(&creatng->mappos, tileset_dig[path_tileset_id_at_pos(creatng->mappos)].effect_model, creatng->owner, 0);
         slb->health -= 2;
     } else
     {
         MapSlabCoord slb_x = subtile_slab(stl_x);
         MapSlabCoord slb_y = subtile_slab(stl_y);
+        create_tileset_rubble_for_dug_slab(slb_x, slb_y); // create rubble first, so it is owner specific
         place_slab_type_on_map(SlbT_EARTH, stl_x, stl_y, creatng->owner, 0);
         do_slab_efficiency_alteration(slb_x, slb_y);
-        create_dirt_rubble_for_dug_slab(slb_x, slb_y);
         thing_play_sample(creatng, snd_dig_dirt, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
     }
     thing_play_sample(creatng, snd_dig_spell + SOUND_RANDOM(snd_dig_spell_count), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
@@ -867,7 +899,11 @@ long instf_eat(struct Thing *creatng, int32_t *param)
 long instf_first_person_do_imp_task(struct Thing *creatng, int32_t *param)
 {
     struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
-    struct PlayerInfo* player = get_player(get_appropriate_player_for_creature(creatng));
+    const NetUserId user = get_user_controlling_thing(creatng, UCT_Direct | UCT_Other);
+    if (user < 0)
+        return 0;
+    struct PlayerInfo* player = get_user_player(user);
+    struct UserState* ustate = get_user_state(user);
     TRACE_THING(creatng);
     struct SlabMap* slb;
     MapSubtlCoord ahead_stl_x = creatng->mappos.x.stl.num;
@@ -904,7 +940,7 @@ long instf_first_person_do_imp_task(struct Thing *creatng, int32_t *param)
         ahead_stl_x++;
         ahead_slb_x++;
     }
-    if ( (player->selected_fp_thing_pickup != 0) || (cctrl->dragtng_idx != 0) )
+    if ( (ustate->selected_fp_thing_pickup != 0) || (cctrl->dragtng_idx != 0) )
     {
         set_players_packet_action(player, PckA_DirectCtrlDragDrop, 0, 0, 0, 0);
         return 1;
@@ -937,7 +973,7 @@ long instf_first_person_do_imp_task(struct Thing *creatng, int32_t *param)
     slb = get_slabmap_block(slb_x, slb_y);
     if ( check_place_to_convert_excluding(creatng, slb_x, slb_y) )
     {
-        if (!player->first_person_dig_claim_mode)
+        if (!ustate->first_person_dig_claim_mode)
         {
             struct SlabConfigStats* slabst = get_slab_stats(slb);
             instf_destroy(creatng, NULL);
@@ -952,10 +988,7 @@ long instf_first_person_do_imp_task(struct Thing *creatng, int32_t *param)
                         MapCoord coord_y = subtile_coord_center(room->central_stl_y);
                         event_create_event_or_update_nearby_existing_event(coord_x, coord_y,
                             EvKind_RoomUnderAttack, room->owner, 0);
-                        if (is_my_player_number(room->owner))
-                        {
-                            output_message(SMsg_EnemyDestroyRooms, MESSAGE_DURATION_FIGHT);
-                        }
+                        output_player_message(room->owner, SMsg_EnemyDestroyRooms, MESSAGE_DURATION_FIGHT);
                         if (game.active_messages_count > 0)
                         {
                             clear_messages_from_player(MsgType_Room, room->kind);
@@ -974,7 +1007,7 @@ long instf_first_person_do_imp_task(struct Thing *creatng, int32_t *param)
             return 1;
         }
     }
-    else if (player->first_person_dig_claim_mode)
+    else if (ustate->first_person_dig_claim_mode)
     {
         if (slabmap_owner(slb) == creatng->owner)
         {
@@ -1066,10 +1099,9 @@ long instf_reinforce(struct Thing *creatng, int32_t *param)
         cctrl->digger.consecutive_reinforcements++;
         if (!S3DEmitterIsPlayingSample(creatng->snd_emitter_id, 63))
         {
-            struct PlayerInfo* player;
-            player = get_my_player();
+            const unsigned char my_view_type = get_user_view_type(get_my_user());
             int volume = 32;
-            if ((player->view_type == PVT_CreatureContrl) || (player->view_type == PVT_CreaturePasngr))
+            if (my_view_type == PVT_CreatureContrl || my_view_type == PVT_CreaturePasngr)
             {
                 volume = FULL_LOUDNESS;
             }
