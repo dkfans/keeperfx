@@ -36,7 +36,7 @@ public:
         enum Type {
             CMD_TILES,
             CMD_IR_KEEPER_SPRITES,
-            CMD_CLEAR_KSPR_ATLAS,
+            CMD_RELEASE_LEVEL_ASSETS,
             CMD_UPDATE_ANIMATED_TILES,
         } type;
         int vert_start = 0;       // CMD_TILES
@@ -80,8 +80,8 @@ public:
         float x[4], y[4], u[4], v[4];
         float z_ndc;
         float darken;
-        int32_t draw_idx;
-        const unsigned char* data;
+        uint64_t cache_key;                 // creature_frame_cache_key()
+        const unsigned char* data;          // valid until the renderer completes this frame
         int src_w, src_h;
     };
 
@@ -92,7 +92,7 @@ public:
      *  (RendererOpenGL); must outlive this. */
     void SetAtlas(GLTileAtlas* atlas) { m_atlas = atlas; }
     /** Re-upload the animated tile rows of the tile atlas. Queued as a
-     *  render-thread command, same shape as ClearKeeperSpriteAtlas() below --
+     *  render-thread command, same shape as ReleaseLevelAssets() below --
      *  call before drawing, after update_animating_texture_maps() reports changes. */
     void UpdateAnimatedTiles() override;
     // Palette/fade textures: only the handle is stored, resolved fresh at
@@ -165,8 +165,9 @@ public:
 
     void SetPaletteSource(const uint8_t* palette) override { m_palette_data = palette; }
 
-    /** Clear the keeper-sprite atlas + CLUT caches (called between levels). */
-    void ClearKeeperSpriteAtlas() override;
+    /** Drop per-level GPU state between levels: unused tile sets and remap CLUT rows.
+     *  The creature sprite cache is kept. */
+    void ReleaseLevelAssets() override;
 
     /** Largest the creature sprite cache may grow: min(driver layers, budget). Before CompileShaders(). */
     void SetKeeperSpriteCacheLimits(int32_t max_layers, int32_t budget_layers);
@@ -183,7 +184,7 @@ public:
     void SubmitKeeperSprite(const struct SpriteScale* scale,
                             const unsigned char* data, int src_w, int src_h, int32_t content_h,
                             unsigned int draw_flags, const unsigned char* remap,
-                            int32_t sprite_id) override;
+                            uint64_t cache_key) override;
     void BeginWorldSpriteCapture(int32_t bucket_idx) override;
 
     // ── Cursor keeper-sprite ───────────────────────────────────────────────────
@@ -230,7 +231,7 @@ private:
     void free_keeper_sprite_resources();  // called from free_gl_resources()
 
 
-    void execute_clear_atlas();
+    void execute_release_level_assets();
 
     /** Rebuild CLUT row 0 (identity) when the palette has changed since the
      *  last check; invalidates every cached remap row (they bake in RGB
@@ -240,9 +241,9 @@ private:
     using KsprCacheRef = GLKeeperSpriteCache::Ref;
 
     /** Looks a frame up in the creature sprite cache (see GLKeeperSpriteCache).
-     *  Keyed by @p sprite_id (stable across sprite-heap reload). False means
+     *  Keyed by @p cache_key (creature_frame_cache_key()). False means
      *  use the per-sprite path. */
-    bool resolve_kspr_cache(int32_t sprite_id, const unsigned char* data, int src_w, int src_h,
+    bool resolve_kspr_cache(uint64_t cache_key, const unsigned char* data, int src_w, int src_h,
                             KsprCacheRef* out);
     void push_keeper_sprite_instance(const KsprInstance& inst, bool darken);
 
@@ -265,7 +266,7 @@ private:
     void free_shadow_resources();  // called from free_gl_resources()
 
     void append_shadow_quad(const struct BucketKindCreatureShadow* sh,
-                            int32_t draw_idx, const unsigned char* data,
+                            uint64_t cache_key, const unsigned char* data,
                             int src_w, int src_h);
 
     void draw_shadows_gpu();

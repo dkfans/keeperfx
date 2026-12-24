@@ -328,6 +328,13 @@ bool RendererSoftware::SubmitLandviewZoom(const unsigned char* src_buf, int src_
     return true;
 }
 
+// Software reads frame data on the game thread while it draws, so every
+// earlier frame is already finished.
+uint64_t RendererSoftware::CompletedFrame() const
+{
+    return RendererFrameCounter_Current();
+}
+
 void RendererSoftware::PresentFrame()
 {
     SDL_Surface* draw_surface = SwDisplaySurfaceGet();

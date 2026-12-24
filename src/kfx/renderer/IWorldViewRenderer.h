@@ -106,7 +106,7 @@ public:
     /** Draw a keeper-sprite (creature/object/shadow).
      *  scale       = where the sprite's frame lands and where the content sits
      *                in it. Backends map pixels as sprite_scale_axis() says.
-     *  data        = raw RLE palette-index sprite data.
+     *  data        = raw RLE palette-index sprite data; valid until the renderer completes this frame.
      *  src_w/h     = sprite source dimensions (full content -- also the
      *                atlas decode/cache height; always pass the unclipped
      *                value here so a cache hit never has fewer rows decoded
@@ -118,21 +118,22 @@ public:
      *                water_source_cutoff case).
      *  draw_flags  = caller draw flags at time of call (flip, transpar, remap, additive).
      *  remap       = colour remap table (may be NULL).
-     *  sprite_id   = frame-resolved global sprite index (stable cache key; -1 = unknown). */
+     *  cache_key   = creature_frame_cache_key(); CREATURE_FRAME_KEY_NONE bypasses the cache. */
     virtual void SubmitKeeperSprite(const struct SpriteScale* scale,
                                     const unsigned char* data, int src_w, int src_h,
                                     int32_t content_h,
                                     unsigned int draw_flags, const unsigned char* remap,
-                                    int32_t sprite_id) = 0;
+                                    uint64_t cache_key) = 0;
 
     /** Begin capture for one world-sprite entry (one thing) at the given
      *  depth bucket. */
     virtual void BeginWorldSpriteCapture(int32_t /*bucket_idx*/) {}
 
-    /** Clear the keeper sprite atlas (called between levels).
-     *  GPU backends should flush their per-level sprite cache here.
+    /** Drop per-level GPU state (called between levels and before a video-mode
+     *  asset release). Creature frames stay cached; mod frames stop matching
+     *  once their content generation changes.
      *  Default: no-op. */
-    virtual void ClearKeeperSpriteAtlas() {}
+    virtual void ReleaseLevelAssets() {}
 
     /** Re-upload the tile atlas's animated rows (lava, water, dig-tag
      *  cross-hatch, etc.). Call before drawing, after

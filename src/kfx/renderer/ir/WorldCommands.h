@@ -23,6 +23,7 @@
 #include <vector>
 #include "kfx/renderer/WorldVertex.h"
 #include "kfx/renderer/EngineVertex.h"
+#include "kfx/sprites/CreatureFrameKey.h"
 
 /******************************************************************************/
 
@@ -89,7 +90,7 @@ struct IRWorldKeeperSpriteCmd
     int32_t               step_x        = 1;   /**< SpriteScaleAxis::step, 16.16. */
     int32_t               step_y        = 1;
     int32_t               src_w         = 0;   /**< Source sprite width. */
-    int32_t               src_h         = 0;   /**< Source sprite height -- also the atlas decode/cache height (always the sprite's full, unclipped content, so a later full-height draw of the same sprite_id never samples missing rows). */
+    int32_t               src_h         = 0;   /**< Source sprite height -- also the atlas decode/cache height (always the sprite's full, unclipped content, so a later full-height draw of the same cache_key never samples missing rows). */
     /** Visible rows out of @p src_h for THIS draw (water/lava
      *  clipping) -- <= src_h; the destination rect's drawn height and the UV
      *  V-range both scale down by content_h/src_h, matching the CPU path's
@@ -99,12 +100,12 @@ struct IRWorldKeeperSpriteCmd
      *  draw_keepersprite()'s water_source_cutoff case. */
     int32_t               content_h     = 0;
     uint32_t              draw_flags    = 0;   /**< Sprite draw flags (Lb_SPRITE_*). */
-    /** RLE-compressed pixel data (keepersprite_array — stable for level lifetime). */
+    /** RLE-compressed pixel data; valid until the renderer completes this frame
+     *  (creature sprite store lifetime rule). */
     const unsigned char*  data          = nullptr;
-    /** Frame-resolved global sprite index (keepsprite[] / keepersprite_add[]).
-     *  Atlas cache key — stable across sprite-heap eviction, unlike @p data.
-     *  -1 = unknown (submit path without an id); such sprites bypass the atlas. */
-    int32_t               sprite_id     = -1;
+    /** creature_frame_cache_key(): frame, resolution and content generation.
+     *  CREATURE_FRAME_KEY_NONE = bypass the GPU cache. */
+    uint64_t              cache_key     = CREATURE_FRAME_KEY_NONE;
     /** 256-byte remap snapshot, valid when remap_enabled != 0. */
     uint8_t               remap_table[256] = {};
     uint8_t               remap_enabled = 0;

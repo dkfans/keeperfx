@@ -88,7 +88,6 @@
 #include "config_players.h"
 #include "player_computer.h"
 #include "timer.h"
-#include "game_heap.h"
 #include "game_saves.h"
 #include "engine_render.h"
 #include "engine_lenses.h"
@@ -147,6 +146,7 @@
 #include "game_loop.h"
 #include "net_input_lag.h"
 #include "moonphase.h"
+#include "kfx/sprites/CreatureSprites.h"
 #include "frontmenu_ingame_map.h"
 #include "room_library.h"
 #include <cstdint>
@@ -304,6 +304,11 @@ TbBool initial_setup(void)
     if (LbDataLoadAllV2(game_load_files))
     {
         ERRORLOG("Unable to load game_load_files");
+        return false;
+    }
+    if (!CreatureSprites_Init())
+    {
+        ERRORLOG("Unable to load the creature frames");
         return false;
     }
     load_pointer_file(0);
@@ -1673,6 +1678,7 @@ extern "C" void network_yield_draw_frontend()
         poll_inputs();
         frontnet_start_input();
     }
+    CreatureSprites_Pump();
     frontend_draw();
     RendererPresentFrame();
 }
@@ -2283,6 +2289,7 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     reset_game();
     RendererResetScreen(true);
     RendererShutdown();
+    CreatureSprites_Shutdown();
     if ( retval == 0 )
     {
         static const char *msg_text="Setting up game failed.\n";

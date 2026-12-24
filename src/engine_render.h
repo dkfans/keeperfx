@@ -146,11 +146,6 @@ extern Offset vert_offset[3];
 extern Offset hori_offset[3];
 extern Offset high_offset[3];
 
-extern TbSpriteData *keepsprite[KEEPSPRITE_LENGTH];
-extern TbSpriteData sprite_heap_handle[KEEPSPRITE_LENGTH];
-extern struct HeapMgrHeader *graphics_heap;
-extern TbFileHandle jty_file_handle;
-
 extern long x_init_off;
 extern long y_init_off;
 extern struct Thing *thing_being_displayed;
@@ -158,7 +153,6 @@ extern struct Thing *thing_being_displayed;
 extern unsigned char temp_cluedo_mode;
 /******************************************************************************/
 
-extern TbSpriteData keepersprite_add[KEEPERSPRITE_ADD_NUM];
 /*****************************************************************************/
 float interpolate(float previous, float current);
 float interpolate_synced(float previous, float current);
@@ -200,8 +194,9 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr);
 void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr);
 void draw_iso_only_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *spr);
 
-// Resolve a keeper-sprite frame's atlas cache key (draw_idx) + raw RLE data
-// pointer + content dims, without any draw-flag/positioning side effects.
+// Resolve a keeper-sprite frame's GPU cache key + raw RLE data
+// pointer (valid until the renderer completes this frame) + content dims,
+// without any draw-flag/positioning side effects.
 // GLWorldViewRenderer's shadow case calls this directly to reuse
 // the exact same GPU atlas layer a real sprite draw of that frame would use.
 // out_kspr (optional, may be NULL) returns the resolved per-frame entry --
@@ -209,7 +204,7 @@ void draw_iso_only_fastview_mapwho(struct Camera *cam, struct BucketKindJontySpr
 struct KeeperSprite;
 struct SpriteScale;
 TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
-    unsigned char current_frame, int32_t *out_draw_idx,
+    unsigned char current_frame, uint64_t *out_cache_key,
     const unsigned char **out_data, int *out_src_w, int *out_src_h,
     const struct KeeperSprite **out_kspr);
 
@@ -220,12 +215,12 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
 // (game thread) calls this to resolve everything it needs up front before
 // submitting through GLWorldViewRenderer::BeginCursorCapture()/
 // SubmitKeeperSprite()/EndCursorCapture(), so the render thread
-// never touches game-thread-only state (keepersprite_array(), the sprite
-// heap) directly.
+// never touches game-thread-only state (keepersprite_array(), the creature
+// sprite store) directly.
 TbBool resolve_keepersprite_cursor_geometry(short x, short y, unsigned short kspr_base,
     short kspr_angle, unsigned char sprgroup, long scale,
     struct SpriteScale *out_scale,
-    int32_t *out_draw_idx, const unsigned char **out_data, int *out_src_w, int *out_src_h);
+    uint64_t *out_cache_key, const unsigned char **out_data, int *out_src_w, int *out_src_h);
 void draw_map_volume_box(struct MapVolumeBox *box, long cor1_x, long cor1_y, long cor2_x, long cor2_y, long floor_height_z, unsigned char color);
 
 void update_engine_settings(void);

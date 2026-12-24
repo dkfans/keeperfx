@@ -21,6 +21,7 @@ public:
     void SetDisplayPalette(const unsigned char* pal6) override;
     void ClearScreen(unsigned char colour) override;
     void PresentFrame() override;
+    uint64_t CompletedFrame() const override;
     BackendCapabilities GetCapabilities() const override { return BackendCapabilities{ 0 }; }
     bool BeginFrame() override;
     void EndFrame() override;

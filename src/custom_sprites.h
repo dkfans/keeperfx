@@ -1,10 +1,8 @@
 /******************************************************************************/
 // Free implementation of Bullfrog's Dungeon Keeper strategy game.
 /******************************************************************************/
-/** @file game_heap.c
- *     Definition of heap, used for storing memory-expensive sounds and graphics.
- * @par Purpose:
- *     Functions to create and maintain memory heap.
+/** @file custom_sprites.h
+ *     Loads custom sprites (creature, object and GUI) from mod and level folders.
  * @par Comment:
  *     None.
  * @author   KeeperFX Team

@@ -29,7 +29,7 @@
 #include "engine_buckets.h"   // QKinds enum, BasicQ, BucketKind* structs, buckets[]
 #include "engine_render.h"    // BUCKETS_COUNT, orient_to_mapU/V tables
 #include "engine_textures.h"  // TEXTURE_BLOCKS_COUNT, TEXTURE_LAND_MARKED_*, block_ptrs[]
-#include "creature_graphics.h" // struct KeeperSprite, creature_table[], creature_table_add[]
+#include "creature_graphics.h" // struct KeeperSprite
 #include "bflib_render.h"     // struct PolyPoint, render_fade_tables/render_ghost/render_alpha
 #include "bflib_vidraw.h"     // vec_window_width/height
 #include "bflib_video.h"      // LbPaletteGetReadonly(), Lb_SPRITE_* flags
@@ -813,7 +813,7 @@ void GLWorldViewRenderer::ResolveLensComposite()
 }
 
 void GLWorldViewRenderer::append_shadow_quad(const struct BucketKindCreatureShadow* sh,
-                                             int32_t draw_idx, const unsigned char* data,
+                                             uint64_t cache_key, const unsigned char* data,
                                              int src_w, int src_h)
 {
     if (m_shadow_shader_handle == kInvalidGpuResource)
@@ -835,7 +835,7 @@ void GLWorldViewRenderer::append_shadow_quad(const struct BucketKindCreatureShad
     const float dist_sq = (float)sh->vertex_first.S;
     const float t = std::min(std::max((dist_sq - 16.0f) / 15.0f, 0.0f), 1.0f);
     cmd.darken  = 0.55f - 0.35f * t;
-    cmd.draw_idx = draw_idx;
+    cmd.cache_key = cache_key;
     cmd.data     = data;
     cmd.src_w    = src_w;
     cmd.src_h    = src_h;
@@ -858,7 +858,7 @@ void GLWorldViewRenderer::draw_shadows_gpu()
     for (const auto& cmd : m_rt_shadow_cmds)
     {
         KsprCacheRef ref;
-        if (!resolve_kspr_cache(cmd.draw_idx, cmd.data, cmd.src_w, cmd.src_h, &ref))
+        if (!resolve_kspr_cache(cmd.cache_key, cmd.data, cmd.src_w, cmd.src_h, &ref))
             continue;
         const int layer = ref.layer;  // atlas full/unsupported -- shadow silently dropped, matches
                        // the sprite pass's own "no CPU fallback for this beat" scope
@@ -1474,12 +1474,12 @@ void GLWorldViewRenderer::SetKeeperSpriteCacheLimits(int32_t max_layers, int32_t
     m_kspr_cache.SetLimits(max_layers, budget_layers);
 }
 
-void GLWorldViewRenderer::ClearKeeperSpriteAtlas()
+void GLWorldViewRenderer::ReleaseLevelAssets()
 {
     DrawCmd cmd;
-    cmd.type = DrawCmd::CMD_CLEAR_KSPR_ATLAS;
+    cmd.type = DrawCmd::CMD_RELEASE_LEVEL_ASSETS;
     m_draw_cmds.push_back(cmd);
-    SYNCLOG("GLWorldViewRenderer: CMD_CLEAR_KSPR_ATLAS queued");
+    SYNCLOG("GLWorldViewRenderer: level asset release queued");
 }
 
 void GLWorldViewRenderer::UpdateAnimatedTiles()
@@ -1507,16 +1507,19 @@ void GLWorldViewRenderer::LogMemorySummary() const
           m_kspr_cache.Summary().c_str(), tiles.c_str());
 }
 
-void GLWorldViewRenderer::execute_clear_atlas()
+void GLWorldViewRenderer::execute_release_level_assets()
 {
     LogMemorySummary();
-    m_kspr_cache.Clear();
+    // The creature cache stays: its keys carry the content generation, so frames from
+    // another level's mods can never match, and original frames are worth keeping.
+    // Layers the new level doesn't touch are reused before the texture grows.
+    m_kspr_cache.BeginLevel();
     if (m_atlas)
         m_atlas->ResetSets();
     m_kspr_clut_remaps.clear();
     m_kspr_clut_used = 1;
     memset(m_kspr_clut_palette_snap, 0, sizeof(m_kspr_clut_palette_snap));
-    SYNCDBG(6, "GLWorldViewRenderer: keeper-sprite atlas cleared");
+    SYNCDBG(6, "GLWorldViewRenderer: level assets released");
 }
 
 void GLWorldViewRenderer::ensure_clut_valid()
@@ -1553,7 +1556,7 @@ void GLWorldViewRenderer::SubmitKeeperSprite(
     const struct SpriteScale* scale,
     const unsigned char* data, int src_w, int src_h, int32_t content_h,
     unsigned int draw_flags, const unsigned char* remap,
-    int32_t sprite_id)
+    uint64_t cache_key)
 {
     if (src_w <= 0 || src_h <= 0 || src_w > k_kspr_decode_dim || src_h > k_kspr_decode_dim) {
         static int s_dim = 0;
@@ -1593,7 +1596,7 @@ void GLWorldViewRenderer::SubmitKeeperSprite(
     cmd.z_ndc         = m_current_sprite_z;
     cmd.owner         = (int8_t)RendererGetCurrentSpriteOwner();
     cmd.wants_outline = (int8_t)RendererGetCurrentSpriteWantsOutline();
-    cmd.sprite_id     = sprite_id;
+    cmd.cache_key     = cache_key;
     cmd.sort_key      = m_current_sprite_sort_key;
     if (m_capturing_cursor)
         m_cursor_kspr_ir.push_back(cmd);
@@ -1601,13 +1604,13 @@ void GLWorldViewRenderer::SubmitKeeperSprite(
         m_kspr_ir.push_back(cmd);
 }
 
-bool GLWorldViewRenderer::resolve_kspr_cache(int32_t sprite_id, const unsigned char* data,
+bool GLWorldViewRenderer::resolve_kspr_cache(uint64_t cache_key, const unsigned char* data,
                                              int src_w, int src_h, KsprCacheRef* out)
 {
     if (!m_resource_mapper || m_kspr_atlas_shader_handle == kInvalidGpuResource
         || m_resource_mapper->ResolveTexture(m_kspr_clut_tex_handle) == nullptr)
         return false;
-    return m_kspr_cache.Lookup(sprite_id, data, src_w, src_h, out);
+    return m_kspr_cache.Lookup(cache_key, data, src_w, src_h, out);
 }
 
 float GLWorldViewRenderer::resolve_clut_v(const unsigned char* remap)
@@ -1688,7 +1691,7 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
     const bool use_remap = remap && (cmd.draw_flags & Lb_SPRITE_REMAP) && !additive;
 
     KsprCacheRef ref;
-    if (!resolve_kspr_cache(cmd.sprite_id, cmd.data, cmd.src_w, cmd.src_h, &ref))
+    if (!resolve_kspr_cache(cmd.cache_key, cmd.data, cmd.src_w, cmd.src_h, &ref))
     {
         // Atlas full: flush what we have so painter's order holds, then draw
         // this one sprite through the legacy per-sprite path.
@@ -1868,7 +1871,7 @@ int GLWorldViewRenderer::render_keepersprite_gpu(const IRWorldKeeperSpriteCmd& c
     const float z_ndc = cmd.z_ndc;
     const int sprite_owner = (int)cmd.owner;
     const int sprite_wants_outline = (int)cmd.wants_outline;
-    const int32_t sprite_id = cmd.sprite_id;
+    const uint64_t cache_key = cmd.cache_key;
     // No mapper, no run.
     if (!m_resource_mapper) return 1;
     const GLProgram* kspr_prog = m_resource_mapper->ResolveProgram(m_kspr_shader_handle);
@@ -1903,7 +1906,7 @@ int GLWorldViewRenderer::render_keepersprite_gpu(const IRWorldKeeperSpriteCmd& c
     const bool additive = (draw_flags & Lb_SPRITE_ALPHA_ADDITIVE) != 0;
     const bool use_remap = remap && (draw_flags & Lb_SPRITE_REMAP) && !additive;
     KsprCacheRef cache_ref{ -1, 0, 0, false };
-    const int atlas_layer = resolve_kspr_cache(sprite_id, data, src_w, src_h, &cache_ref) ? cache_ref.layer : -1;
+    const int atlas_layer = resolve_kspr_cache(cache_key, data, src_w, src_h, &cache_ref) ? cache_ref.layer : -1;
 
     float clut_v = 0.5f / (float)k_clut_rows;
     if (atlas_layer >= 0 && use_remap && kspr_clut_tex)
@@ -2343,11 +2346,11 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
             glDepthFunc(GL_ALWAYS);
             glDrawArrays(GL_TRIANGLES, cmd.vert_start, cmd.vert_count);
         }
-        else if (cmd.type == DrawCmd::CMD_CLEAR_KSPR_ATLAS)
+        else if (cmd.type == DrawCmd::CMD_RELEASE_LEVEL_ASSETS)
         {
             // Tile sets lose their layers here; give this frame's sets layers
             // again and re-upload the table before the next tile draw.
-            execute_clear_atlas();
+            execute_release_level_assets();
             if (m_atlas)
                 m_atlas->EnsureSets(m_rt_used_sets);
             glUseProgram(world_shader_id);
@@ -2508,14 +2511,14 @@ void GLWorldViewRenderer::DrawIsometricView()
                 break;
             case QK_CreatureShadow:
             {
-                int32_t draw_idx;
+                uint64_t cache_key;
                 const unsigned char* data;
                 int src_w, src_h;
                 if (resolve_keepersprite_draw_data(item.creatureShadow->anim_sprite,
                         (short)item.creatureShadow->angle, item.creatureShadow->current_frame,
-                        &draw_idx, &data, &src_w, &src_h, nullptr))
+                        &cache_key, &data, &src_w, &src_h, nullptr))
                 {
-                    append_shadow_quad(item.creatureShadow, draw_idx, data, src_w, src_h);
+                    append_shadow_quad(item.creatureShadow, cache_key, data, src_w, src_h);
                 }
                 break;
             }

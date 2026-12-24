@@ -72,6 +72,8 @@ void RendererSetPaletteForRenderers(const unsigned char *pal6);
 void RendererClearScreen(unsigned char colour);
 /** Waits until the renderer has finished reading game data for the frame in flight. Game thread only. */
 void RendererWaitIdle(void);
+/** Data last used by a frame numbered below this may be freed: the renderer can no longer draw it. Game thread only. */
+uint64_t RendererCompletedFrame(void);
 
 // Present the drawn frame to the window (blit draw surface + flip).
 void RendererPresentFrame(void);
@@ -227,16 +229,19 @@ void RendererBeginWorldSpriteCapture(int32_t bucket_idx);
 // scale = where the frame lands and where the content sits in it (SpriteScale.h).
 // content_h = visible rows out of src_h for this draw (water/lava
 // clipping) -- pass == src_h for "no clipping".
+// data stays valid until the renderer completes this frame; cache_key is
+// creature_frame_cache_key(), CREATURE_FRAME_KEY_NONE to bypass the GPU cache.
 struct SpriteScale;
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,
     const unsigned char* data, int src_w, int src_h, int32_t content_h,
-    unsigned int draw_flags, const unsigned char* remap, int32_t sprite_id);
+    unsigned int draw_flags, const unsigned char* remap, uint64_t cache_key);
 
 void RendererSetCurrentSpriteContext(int player_idx, int wants_outline);
 int  RendererGetCurrentSpriteOwner(void);
 int  RendererGetCurrentSpriteWantsOutline(void);
 
-void RendererClearKeeperSpriteAtlas(void);
+/** Drop per-level GPU state (unused tile sets, remap CLUT rows). No-op when no renderer is active. */
+void RendererReleaseLevelAssets(void);
 
 /** Re-upload the tile atlas's animated rows (lava, water, dig-tag
  *  cross-hatch). Call before drawing, after update_animating_texture_maps()
