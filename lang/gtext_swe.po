@@ -7645,3 +7645,15 @@ msgstr "Filerna skiljer sig mellan %s och värden"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Enspelarbanor (samarbete)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Skrolla åt vänster"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Skrolla åt höger"

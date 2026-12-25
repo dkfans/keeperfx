@@ -7634,3 +7634,15 @@ msgstr "%s와(과) 호스트의 파일이 다릅니다"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "1인용 맵 (협동)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "마우스 휠 왼쪽으로"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "마우스 휠 오른쪽으로"
