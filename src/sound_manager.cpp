@@ -396,17 +396,17 @@ int SoundManager::getSoundCount(const char* name) const {
     
     std::string name_str(name);
     
-    auto it = sound_registry_.find(name_str);
-    if (it != sound_registry_.end()) {
-        return it->second.count;
-    }
-    
-    // Custom sounds default to count 1
+    // Same order as getSoundId(), so the count belongs to the ID. Custom sounds have count 1.
     auto cit = custom_sounds_.find(name_str);
     if (cit != custom_sounds_.end() && cit->second.loaded) {
         return 1;
     }
     
+    auto it = sound_registry_.find(name_str);
+    if (it != sound_registry_.end()) {
+        return it->second.count;
+    }
+
     return 0;
 }
 

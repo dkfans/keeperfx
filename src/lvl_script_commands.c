@@ -23,6 +23,7 @@
 #include "config_players.h"
 #include "config_powerhands.h"
 #include "config_settings.h"
+#include "config_sounds.h"
 #include "config_spritecolors.h"
 #include "config_trapdoor.h"
 #include "config_translation.h"
@@ -677,6 +678,8 @@ static void set_config_check(const struct NamedFieldSet* named_fields_set, const
                 break;
             }
             value->longs[1 + i] = parse_named_field_value(&named_fields_set->named_fields[property_id + i], valuestrings[i],named_fields_set,id,src_str,ccf_SplitExecution|ccf_DuringLevel);
+            if (i + 1 < MAX_CONFIG_VALUES) // A number after the sound name overwrites this
+                value->longs[2 + i] = sound_count_for_next_field(&named_fields_set->named_fields[property_id + i], valuestrings[i]);
         }
     }
 

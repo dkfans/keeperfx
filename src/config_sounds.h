@@ -355,6 +355,16 @@ int64_t value_sound_id(const struct NamedField* named_field, const char* value_t
                        const char* src_str, unsigned char flags);
 
 /**
+ * @brief Count that a sound name brings along for the count field that follows its sound field.
+ *
+ * With 'STRIKE_WALL = 128 3' in sounds.cfg, 'HitWallSound = STRIKE_WALL' equals 'HitWallSound = STRIKE_WALL 3'.
+ * Call it after value_sound_id(), which loads the sound when value_text is a file path.
+ *
+ * @return The count, or 0 if named_field has no count field or value_text is a number or unknown name.
+ */
+int sound_count_for_next_field(const struct NamedField* named_field, const char* value_text);
+
+/**
  * @brief Parses a config text value into a SpeechRef.
  *
  * Accepts a numeric SMsg_* ID, a named speech message (e.g. "LevelWon"), or a file path (.wav/.mp3).

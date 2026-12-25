@@ -10,6 +10,7 @@
 #include "bflib_endian.h"
 #include "globals.h"
 #include "thing_data.h"
+#include "config_sounds.h"
 #include "config_translation.h"
 #include "creature_states.h"
 #include "creature_states_pray.h"
@@ -1332,6 +1333,9 @@ static void set_configuration(lua_State *L, const struct NamedFieldSet* named_fi
             }
             int64_t value = parse_named_field_value(&named_fields_set->named_fields[property_id + i], lua_tostring(L, i + 3),named_fields_set,id,function_name,ccf_DuringLevel);
             assign_named_field_value(&named_fields_set->named_fields[property_id + i],value,named_fields_set,id,function_name,ccf_DuringLevel);
+            int count = sound_count_for_next_field(&named_fields_set->named_fields[property_id + i], lua_tostring(L, i + 3));
+            if (count > 0) // A number after the sound name overwrites this
+                assign_named_field_value(&named_fields_set->named_fields[property_id + i + 1],count,named_fields_set,id,function_name,ccf_DuringLevel);
             i++;
         }
     }
