@@ -69,15 +69,6 @@ DEPS := \
 	obj/centitoml/toml_api.o \
 	obj/glad/glad.o \
 	deps/luajit/lib/libluajit.a
-FTEST_DEBUG ?= 0
-FTEST_DBGFLAGS := $(if $(filter 1,$(FTEST_DEBUG)),-DFUNCTESTING=1,)
-ifneq (,$(filter 1,$(FTEST_DEBUG)))
-FTEST_OBJS := \
-	obj/ftests/ftest.o \
-	obj/ftests/ftest_util.o \
-	obj/ftests/ftest_list.o \
-	$(patsubst src/ftests/tests/%,obj/ftests/tests/%,$(patsubst %.c,%.o,$(wildcard src/ftests/tests/ftest*.c)))
-endif
 C_SRCS := $(wildcard \
 	src/*.c \
 	src/kfx/*.c \
@@ -93,7 +84,7 @@ CXX_SRCS := $(filter-out src/kfx/platform/PlatformLinux.cpp src/kfx/platform/Pla
 OBJS_CORE := \
 	$(patsubst src/%.c,obj/%.o,$(C_SRCS)) \
 	$(patsubst src/%.cpp,obj/%.o,$(CXX_SRCS))
-OBJS := $(OBJS_CORE) $(FTEST_OBJS) $(DEPS)
+OBJS := $(OBJS_CORE) $(DEPS)
 MAIN_OBJ := obj/main.o
 LINKLIB = -mwindows \
 	-L"sdl/lib" -lSDL3 -lSDL3_image \
@@ -183,7 +174,6 @@ COMMONFLAGS := \
 	$(WARNFLAGS) \
 	$(OPTFLAGS) \
 	$(DBGFLAGS) \
-	$(FTEST_DBGFLAGS) \
 	$(if $(filter 1,$(USE_PRE_FILE)),-DUSE_PRE_FILE=1,)
 CXXFLAGS_NODEP = $(COMMONFLAGS) $(DEFFLAGS) -std=gnu++20
 CXXFLAGS = $(CXXFLAGS_NODEP) $(DEPFLAGS)
@@ -289,7 +279,7 @@ define COMPILE_RULES
 $(patsubst src/%.cpp,$(OBJDIR)/$1/%.o,$(CXX_SRCS) src/main.cpp): \
 	$(OBJDIR)/$1/%.o: src/%.cpp | libexterns $(GENSRC)
 	$$(CPP) $$(CXXFLAGS) $$(PCH_CXX_FLAGS) -o"$$@" "$$<"
-$(patsubst src/%.c,$(OBJDIR)/$1/%.o,$(C_SRCS)) $(subst obj/,$(OBJDIR)/$1/,$(FTEST_OBJS)): \
+$(patsubst src/%.c,$(OBJDIR)/$1/%.o,$(C_SRCS)): \
 	$(OBJDIR)/$1/%.o: src/%.c | libexterns $(GENSRC)
 	$$(CC) $$(CFLAGS) $$(PCH_C_FLAGS) -o"$$@" "$$<"
 endef
