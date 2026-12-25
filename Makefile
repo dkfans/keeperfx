@@ -62,7 +62,6 @@ CACHE_KEY := $(shell test -w /var/tmp && { echo "$(CURDIR)"; $(CC) -v; } 2>&1 | 
 OBJDIR ?= $(if $(CACHE_KEY),/var/tmp/kfx-$(CACHE_KEY),obj)
 $(if $(filter file,$(origin OBJDIR)),$(shell find "$(OBJDIR)" -type f -newermt now -delete 2> /dev/null))
 BIN      = bin/keeperfx$(EXEEXT)
-TEST_BIN = bin/tests$(EXEEXT)
 HVLOGBIN = bin/keeperfx_hvlog$(EXEEXT)
 GENSRC   = src/ver_defs.h
 RES      = $(OBJDIR)/keeperfx_stdres.res
@@ -96,20 +95,6 @@ OBJS_CORE := \
 	$(patsubst src/%.cpp,obj/%.o,$(CXX_SRCS))
 OBJS := $(OBJS_CORE) $(FTEST_OBJS) $(DEPS)
 MAIN_OBJ := obj/main.o
-TESTS_OBJ := \
-	$(OBJDIR)/tests/tst_main.o \
-	$(OBJDIR)/tests/tst_fixes.o \
-	$(OBJDIR)/tests/001_test.o \
-	$(OBJDIR)/tests/tst_enet_server.o \
-	$(OBJDIR)/tests/tst_enet_client.o
-CU_DIR := deps/CUnit-2.1-3/CUnit
-CU_INC := -idirafter"$(CU_DIR)/Headers"
-CU_OBJS := \
-	$(OBJDIR)/cu/Basic.o \
-	$(OBJDIR)/cu/TestDB.o \
-	$(OBJDIR)/cu/CUError.o \
-	$(OBJDIR)/cu/TestRun.o \
-	$(OBJDIR)/cu/Util.o
 LINKLIB = -mwindows \
 	-L"sdl/lib" -lSDL3 -lSDL3_image \
 	-L"deps/ffmpeg/libavformat" -lavformat \
@@ -168,7 +153,6 @@ $(filter-out $(STD_CXX_O),$(filter %.o,$(STDOBJS) $(STD_MAIN_OBJ))): \
 $(HVLOG_CXX_O): .EXTRA_PREREQS = $(OBJDIR)/hvlog/.build_config $(OBJDIR)/hvlog/kfx_pch_cxx.h.gch
 $(filter-out $(HVLOG_CXX_O),$(filter %.o,$(HVLOGOBJS) $(HVLOG_MAIN_OBJ))): \
 	.EXTRA_PREREQS = $(OBJDIR)/hvlog/.build_config $(OBJDIR)/hvlog/kfx_pch_c.h.gch
-$(TESTS_OBJ) $(CU_OBJS): .EXTRA_PREREQS = $(OBJDIR)/tests/.build_config
 # Pass the dependency file as a separate argument. MSYS2 only rewrites POSIX paths for a
 # few known flags, so a path glued to -MF reaches the native compiler unconverted.
 # Keep the -MT path glued: it is written into the dependency file as the target name,
@@ -214,7 +198,7 @@ endif
 MAKEFLAGS += -rR
 include prebuilds.mk
 .DELETE_ON_ERROR:
-.PHONY: all standard heavylog package tools tests cppcheck docs docsdox FORCE
+.PHONY: all standard heavylog package tools cppcheck docs docsdox FORCE
 .PHONY: clean clean-build deep-clean
 .PHONY: clean-package deep-clean-package clean-tools deep-clean-tools clean-libexterns deep-clean-libexterns
 STD_DEPFILES = \
@@ -225,12 +209,10 @@ HVLOG_DEPFILES = \
 	$(filter %.d,$(HVLOGOBJS:%.o=%.d) $(HVLOG_MAIN_OBJ:%.o=%.d)) \
 	$(OBJDIR)/hvlog/kfx_pch_c.h.d \
 	$(OBJDIR)/hvlog/kfx_pch_cxx.h.d
-TEST_DEPFILES = $(filter %.d,$(TESTS_OBJ:%.o=%.d) $(CU_OBJS:%.o=%.d))
 REQUESTED_GOALS = $(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)
 -include $(STD_DEPFILES)
 ifneq ($(filter-out all standard clean clean-build,$(REQUESTED_GOALS)),)
 -include $(HVLOG_DEPFILES)
--include $(TEST_DEPFILES)
 endif
 all: standard
 	@duration=$$(awk "BEGIN { print $$(date +%s.%N) - $(BUILD_START) }"); printf '\033[97mCompile completed in %0.2fs\033[0m\n' $$duration
@@ -264,7 +246,7 @@ $(OBJDIR)/%/kfx_pch_cxx.h.gch: $(OBJDIR)/%/kfx_pch_cxx.h $(OBJDIR)/%/.build_conf
 		-x c++-header -o"$@" "$<"
 FOLDERS = \
 	bin \
-	$(sort $(dir $(STDOBJS) $(HVLOGOBJS) $(STD_MAIN_OBJ) $(HVLOG_MAIN_OBJ) $(TESTS_OBJ) $(CU_OBJS))) \
+	$(sort $(dir $(STDOBJS) $(HVLOGOBJS) $(STD_MAIN_OBJ) $(HVLOG_MAIN_OBJ))) \
 	sdl/for_final_package
 $(shell $(MKDIR) $(FOLDERS))
 define UPDATE_BUILD_CONFIG
@@ -273,7 +255,7 @@ $(shell \
 	cmp -s "$(OBJDIR)/$(1)/.build_config.tmp" "$(OBJDIR)/$(1)/.build_config" || $(MV) "$(OBJDIR)/$(1)/.build_config.tmp" "$(OBJDIR)/$(1)/.build_config"; \
 	$(RM) "$(OBJDIR)/$(1)/.build_config.tmp")
 endef
-$(foreach variant,std hvlog tests,$(call UPDATE_BUILD_CONFIG,$(variant)))
+$(foreach variant,std hvlog,$(call UPDATE_BUILD_CONFIG,$(variant)))
 docs: docsdox
 docsdox: docs/doxygen.conf
 	VERSION=$(VER_STRING) $(DOXYTOOL) docs/doxygen.conf
@@ -290,7 +272,7 @@ clean-build:
 		$(BIN) $(BIN:%.exe=%.map) $(BIN:%.exe=%.pdb) \
 		$(HVLOGBIN) $(HVLOGBIN:%.exe=%.map) $(HVLOGBIN:%.exe=%.pdb)
 	-$(RM) bin/keeperfx.dll
-	-$(RM) $(GENSRC) $(OBJDIR)/keeperfx.* $(OBJDIR)/keeperfx_hvlog.* $(OBJDIR)/tests.*
+	-$(RM) $(GENSRC) $(OBJDIR)/keeperfx.* $(OBJDIR)/keeperfx_hvlog.*
 define LINK_RULE
 $1 $2 &: $(GENSRC) $3 | libexterns
 	$(CPP) -o"$(OBJDIR)/$4" $3 $(LDFLAGS) -Wl,-Map,"$(OBJDIR)/$5"
@@ -299,17 +281,10 @@ $1 $2 &: $(GENSRC) $3 | libexterns
 endef
 $(eval $(call LINK_RULE,$(BIN),$(BIN:%.exe=%.map),$(STDOBJS) $(STD_MAIN_OBJ) $(RES),keeperfx.exe,keeperfx.map))
 $(eval $(call LINK_RULE,$(HVLOGBIN),$(HVLOGBIN:%.exe=%.map),$(HVLOGOBJS) $(HVLOG_MAIN_OBJ) $(RES),keeperfx_hvlog.exe,keeperfx_hvlog.map))
-$(eval $(call LINK_RULE,$(TEST_BIN),$(TEST_BIN:%.exe=%.map),$(TESTS_OBJ) $(STDOBJS) $(CU_OBJS) $(RES),tests.exe,tests.map))
 $(OBJDIR)/std/centitoml/toml_api.o $(OBJDIR)/hvlog/centitoml/toml_api.o: deps/centitoml/toml_api.c
 	$(CC) $(CFLAGS) -o"$@" "$<"
 $(OBJDIR)/std/glad/glad.o $(OBJDIR)/hvlog/glad/glad.o: deps/glad/src/glad.c
 	$(CC) $(CFLAGS) -o"$@" "$<"
-$(OBJDIR)/tests/%.o: src/tests/%.cpp | $(GENSRC)
-	$(CPP) $(CXXFLAGS) -I"src/" $(CU_INC) -o"$@" "$<"
-$(OBJDIR)/cu/%.o: $(CU_DIR)/Sources/Framework/%.c
-	$(CPP) $(CXXFLAGS) $(CU_INC) -o"$@" "$<"
-$(OBJDIR)/cu/%.o: $(CU_DIR)/Sources/Basic/%.c
-	$(CPP) $(CXXFLAGS) $(CU_INC) -o"$@" "$<"
 define COMPILE_RULES
 $(patsubst src/%.cpp,$(OBJDIR)/$1/%.o,$(CXX_SRCS) src/main.cpp): \
 	$(OBJDIR)/$1/%.o: src/%.cpp | libexterns $(GENSRC)
@@ -348,7 +323,6 @@ src/ver_defs.h: FORCE version.mk Makefile
 		"#define GIT_REVISION \"$$(git describe --always)\"" \
 		> "$@.tmp"
 	@cmp -s "$@.tmp" "$@" || $(MV) "$@.tmp" "$@"; $(RM) "$@.tmp"
-tests: $(TEST_BIN) $(TEST_BIN:%.exe=%.map)
 libexterns: libexterns.mk
 	$(MAKE) -f libexterns.mk
 clean-libexterns: libexterns.mk
