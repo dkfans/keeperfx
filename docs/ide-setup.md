@@ -84,6 +84,18 @@ For a path you don't want to type every time, copy
 `CMakeUserPresets.json.example` to `CMakeUserPresets.json` (gitignored,
 personal) and set `CMAKE_INSTALL_PREFIX` there instead.
 
+## Tests
+
+The tests in `tests/` build without the game (needs CMake, a C++ compiler, zlib and bash; the SDL3 headers are downloaded):
+
+```
+cmake -S tests -B out/tests
+cmake --build out/tests --parallel
+ctest --test-dir out/tests --output-on-failure
+```
+
+To build them with the game, configure it with `-DKFX_TESTS=ON`. New tests go in `tests/<area>/<name>_tests.cpp` and are picked up automatically.
+
 ## What's out of scope here
 
 - CI still builds via the Makefile only; this doesn't change that.

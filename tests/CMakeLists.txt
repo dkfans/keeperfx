@@ -64,3 +64,66 @@ elseif(KFX_TESTS_REQUIRE_LUA)
 else()
     message(STATUS "luajit not usable here: lua_anon_functions skipped")
 endif()
+
+set(KFX_SDL_INCLUDE_DIR "" CACHE PATH "SDL3 include directory for the save tests; downloaded when empty")
+if(KFX_TESTS_STANDALONE)
+    if(MINGW)
+        set(ZLIB_USE_STATIC_LIBS ON)
+    endif()
+    find_package(ZLIB REQUIRED)
+    set(KFX_TEST_ZLIB ZLIB::ZLIB)
+    if(KFX_SDL_INCLUDE_DIR)
+        set(KFX_TEST_SDL_INCLUDES "${KFX_SDL_INCLUDE_DIR}")
+    else()
+        execute_process(
+            COMMAND bash "${KFX_ROOT}/tools/save-layout/fetch_sdl_headers.sh" "${KFX_ROOT}" "${CMAKE_BINARY_DIR}/sdl"
+            OUTPUT_VARIABLE sdl_flag OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE sdl_result)
+        if(NOT sdl_result EQUAL 0)
+            message(FATAL_ERROR "Downloading the SDL3 headers failed; set KFX_SDL_INCLUDE_DIR to an SDL3 include directory")
+        endif()
+        string(REGEX REPLACE "^-I" "" KFX_TEST_SDL_INCLUDES "${sdl_flag}")
+    endif()
+else()
+    set(KFX_TEST_SDL_INCLUDES $<TARGET_PROPERTY:kfx_sdl3,INTERFACE_INCLUDE_DIRECTORIES>)
+    if(WIN32)
+        set(KFX_TEST_ZLIB zlib_static)
+    else()
+        set(KFX_TEST_ZLIB PkgConfig::ZLIB)
+    endif()
+endif()
+
+function(kfx_save_setup target)
+    target_include_directories(${target} PRIVATE
+        "${KFX_ROOT}/tools/save-layout/stub" "${KFX_ROOT}/tools/save-tool" "${KFX_ROOT}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/save" "${KFX_ROOT}/deps/centitoml" ${KFX_TEST_SDL_INCLUDES})
+    target_compile_definitions(${target} PRIVATE BFDEBUG_LEVEL=0 DEBUG=0)
+    set_target_properties(${target} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON CXX_STANDARD 17 CXX_EXTENSIONS OFF)
+endfunction()
+
+file(GLOB KFX_SAVE_CODEC CONFIGURE_DEPENDS
+    "${KFX_ROOT}/src/kfx/save/core/*.cpp" "${KFX_ROOT}/src/kfx/save/core/schema/*.c")
+add_library(kfx_save_codec OBJECT ${KFX_SAVE_CODEC})
+kfx_save_setup(kfx_save_codec)
+kfx_sanitize(kfx_save_codec)
+target_link_libraries(kfx_save_codec PRIVATE ${KFX_TEST_ZLIB})
+if(NOT MSVC)
+    target_compile_options(kfx_save_codec PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>
+        $<$<COMPILE_LANGUAGE:CXX>:-Wall -W -Wshadow -Wno-sign-compare -Wno-unused-parameter>)
+endif()
+
+add_executable(kfx_save_tests save/kfx_save_tests.c
+    "${KFX_ROOT}/tools/save-tool/save_digest.c" "${KFX_ROOT}/tools/save-tool/save_validate.c"
+    $<TARGET_OBJECTS:kfx_save_codec>)
+kfx_save_setup(kfx_save_tests)
+target_compile_options(kfx_save_tests PRIVATE -w)
+set_target_properties(kfx_save_tests PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(kfx_save_tests PRIVATE ${KFX_TEST_ZLIB})
+kfx_test_target(kfx_save_tests)
+
+add_executable(kfx_save_records_tests save/kfx_record_file_tests.cpp support/log.cpp
+    "${KFX_ROOT}/src/kfx/save/SaveRecordFiles.cpp" "${KFX_ROOT}/src/kfx/save/SaveCampaignProgress.cpp"
+    $<TARGET_OBJECTS:kfx_save_codec>)
+kfx_save_setup(kfx_save_records_tests)
+target_compile_options(kfx_save_records_tests PRIVATE -w)
+target_link_libraries(kfx_save_records_tests PRIVATE ${KFX_TEST_ZLIB})
+kfx_test_target(kfx_save_records_tests)
