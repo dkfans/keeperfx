@@ -7583,3 +7583,15 @@ msgstr "%s とホストのファイルが異なります"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "一人用（協力）..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "マウスホイールを左に回す"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "マウスホイールを右に回す"

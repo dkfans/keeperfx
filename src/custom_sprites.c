@@ -1,10 +1,8 @@
 /******************************************************************************/
 // Free implementation of Bullfrog's Dungeon Keeper strategy game.
 /******************************************************************************/
-/** @file game_heap.c
- *     Definition of heap, used for storing memory-expensive sounds and graphics.
- * @par Purpose:
- *     Functions to create and maintain memory heap.
+/** @file custom_sprites.c
+ *     Loads custom sprites (creature, object and GUI) from mod and level folders.
  * @par Comment:
  *     None.
  * @author   KeeperFX Team
@@ -36,6 +34,7 @@
 #include <json-dom.h>
 #include <minizip/unzip.h>
 #include "kfx/renderer/RendererManager.h" // RendererPhysicalWidth
+#include "kfx/sprites/CreatureSprites.h"
 #include "post_inc.h"
 #include "bflib_sprite.h"
 
@@ -57,14 +56,6 @@ struct TbSpriteSheet * custom_sprites = NULL;
 
 unsigned short td_to_fp_sprite_add[KEEPERSPRITE_ADD_NUM];
 unsigned short fp_to_td_sprite_add[KEEPERSPRITE_ADD_NUM];
-
-TbSpriteData keepersprite_add[KEEPERSPRITE_ADD_NUM] = {
-        0
-};
-
-struct KeeperSprite creature_table_add[KEEPERSPRITE_ADD_NUM] = {
-        {0}
-};
 
 struct SpriteContext
 {
@@ -484,15 +475,8 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         ERRORLOG("Invalid level number %d for loading custom sprites", lvnum);
     }
-    // Clear sprite data
-    for (int i = 0; i < KEEPERSPRITE_ADD_NUM; i++)
-    {
-        if (keepersprite_add[i] != NULL)
-        {
-            free(keepersprite_add[i]);
-            keepersprite_add[i] = NULL;
-        }
-    }
+    // The store retires the previous level's mod frames; they are freed once the renderer is done with them.
+    CreatureSprites_BeginModSet();
     // Clear added sprites
     for (int i = 0; i < num_added_sprite; i++)
     {
@@ -519,8 +503,6 @@ void init_custom_sprites(LevelNumber lvnum)
 
     clear_lens_assets();
 
-    // Clear creature table (there sprites live)
-    memset(creature_table_add, 0, sizeof(creature_table_add));
     memset(td_to_fp_sprite_add, 0, sizeof(td_to_fp_sprite_add));
     memset(fp_to_td_sprite_add, 0, sizeof(fp_to_td_sprite_add));
     next_free_sprite = 0;
@@ -927,13 +909,19 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
         return 0;
     }
 
-    unsigned char *dst_buf = big_scratch;
+    unsigned char *dst_buf = malloc(out_size);
+    if (dst_buf == NULL)
+    {
+        spng_ctx_free(ctx);
+        return 0;
+    }
 
     r = spng_decode_image(ctx, dst_buf, out_size, fmt, SPNG_DECODE_TRNS);
     if (r)
     {
         ERRORLOG("Unable to decode %s/%s: %s",
                  path, subpath, spng_strerror(r));
+        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -945,6 +933,7 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
     {
         ERRORLOG("Unable to allocate sprite data for %s/%s",
                  path, subpath);
+        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -955,6 +944,7 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
                  sprite->SHeight,
                  conversion_table);
 
+    free(dst_buf);
     spng_ctx_free(ctx);
 
     return sz;
@@ -985,7 +975,7 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
                          int is_fp, VALUE *def, VALUE *itm)
 {
     struct TbHugeSprite *sprite = &context->sprite;
-    size_t out_size;
+    size_t out_size = 0;
     sprite->SHeight = 0;
     sprite->SWidth = 0;
 
@@ -1022,18 +1012,30 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
 
     int fmt = SPNG_FMT_RGBA8; // for indexed should be SPNG_FMT_PNG
 
-    spng_decoded_image_size(ctx, fmt, &out_size);
+    r = spng_decoded_image_size(ctx, fmt, &out_size);
+    if (r)
+    {
+        ERRORLOG("Unable to determine decoded size for %s/%s: %s", path, subpath, spng_strerror(r));
+        spng_ctx_free(ctx);
+        return 0;
+    }
     if (limit < out_size) // Image is too big
     {
-        ERRORLOG("Unable to decode %s error: %s", path, spng_strerror(r));
+        ERRORLOG("Decoded PNG is too large: %s/%s", path, subpath);
         spng_ctx_free(ctx);
         return 0;
     }
 
-    unsigned char *dst_buf = big_scratch;
+    unsigned char *dst_buf = malloc(out_size);
+    if (dst_buf == NULL)
+    {
+        spng_ctx_free(ctx);
+        return 0;
+    }
     if (spng_decode_image(ctx, dst_buf, out_size, fmt, SPNG_DECODE_TRNS))
     {
         ERRORLOG("Unable to decode %s/%s", path, subpath);
+        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -1045,25 +1047,45 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (dst_w >= 255 || dst_h >= 255)
     {
         ERRORLOG("Sprites more than 255x255 are not supported");
+        free(dst_buf);
+        spng_ctx_free(ctx);
         return 0;
     }
 
     if (next_free_sprite >= KEEPERSPRITE_ADD_NUM)
     {
         ERRORLOG("Too many custom sprites allocated");
+        free(dst_buf);
+        spng_ctx_free(ctx);
         return 0;
     }
     int32_t sprite_idx = next_free_sprite;
+    struct KeeperSprite *ksprite = CreatureSprites_ModMetaSlot((uint32_t)sprite_idx);
+    if (ksprite == NULL)
+    {
+        ERRORLOG("No creature frame slot %d for %s/%s", (int)sprite_idx, path, subpath);
+        free(dst_buf);
+        spng_ctx_free(ctx);
+        return 0;
+    }
+    size_t sz = (dst_w + 2) * (dst_h + 3);
+    context->sprite.Data = malloc(sz);
+    if (context->sprite.Data == NULL)
+    {
+        ERRORLOG("Unable to allocate sprite data for %s/%s", path, subpath);
+        free(dst_buf);
+        spng_ctx_free(ctx);
+        return 0;
+    }
     next_free_sprite++;
     if (*context->id_ptr == 0) // First sprite for current view (FP/TD)
         *context->id_ptr = sprite_idx + KEEPERSPRITE_ADD_OFFSET;
     (*context->id_sz_ptr)++; // Add new sprite for current view (FP/TD)
 
-    size_t sz = (dst_w + 2) * (dst_h + 3);
-    keepersprite_add[sprite_idx] = malloc(sz);
-    context->sprite.Data = keepersprite_add[sprite_idx];
     compress_raw(&context->sprite, dst_buf, context->x, context->y, dst_w, dst_h, NULL);
-    struct KeeperSprite *ksprite = &creature_table_add[sprite_idx];
+    free(dst_buf);
+    CreatureSprites_AdoptModFrame((uint32_t)sprite_idx, context->sprite.Data, (uint32_t)sz);
+    context->sprite.Data = NULL;
 
     if (context->ksp_first == NULL)
     {

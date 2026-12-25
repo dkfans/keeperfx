@@ -7901,3 +7901,15 @@ msgstr "Dateien von %s und Host weichen ab"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Einzelspielerkarten (Koop)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Mausrad nach links"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Mausrad nach rechts"

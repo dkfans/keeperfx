@@ -7877,3 +7877,15 @@ msgstr "Los archivos de %s y el anfitrión difieren"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Mapas de un jugador (cooperativo)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Rueda del ratón a la izquierda"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Rueda del ratón a la derecha"

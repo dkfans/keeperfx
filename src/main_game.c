@@ -32,7 +32,6 @@
 #include "front_network.h"
 #include "frontmenu_ingame_tabs.h"
 #include "frontmenu_ingame_map.h"
-#include "game_heap.h"
 #include "game_legacy.h"
 #include "replay.h"
 #include "game_merge.h"
@@ -183,14 +182,9 @@ static TbBool init_level(void)
     game.paused_at_gameturn = false;
     game_flags2 &= (GF2_PERSISTENT_FLAGS | GF2_Timer);
     clear_game();
-    reset_heap_manager();
-    // GL's keeper-sprite atlas caches by draw_idx, stable only within one
-    // sprite-heap generation -- clear it in lockstep with the heap reset
-    // above. No-op on software / before GL is active.
-    RendererClearKeeperSpriteAtlas();
+    RendererReleaseLevelAssets();
     lens_mode = 0;
     reset_lens_failures();
-    setup_heap_manager();
 
     wait_for_all_players();
     init_seeds();

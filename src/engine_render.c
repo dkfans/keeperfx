@@ -59,7 +59,6 @@
 #include "map_utils.h"
 #include "front_simple.h"
 #include "frontend.h"
-#include "game_heap.h"
 #include "game_lghtshdw.h"
 #include "gui_draw.h"
 #include "keeperfx.hpp"
@@ -72,6 +71,7 @@
 #include "thing_traps.h"
 #include "vidfade.h"
 #include "vidmode.h"
+#include "kfx/sprites/CreatureSprites.h"
 
 #include <math.h>
 #include "post_inc.h"
@@ -258,11 +258,6 @@ short mz;
 unsigned char temp_cluedo_mode; // This is true(1) if the "short wall" have been enabled in the graphics options
 struct Thing *thing_being_displayed;
 
-TbSpriteData *keepsprite[KEEPSPRITE_LENGTH];
-TbSpriteData sprite_heap_handle[KEEPSPRITE_LENGTH];
-struct HeapMgrHeader *graphics_heap;
-TbFileHandle jty_file_handle;
-
 struct MapVolumeBox map_volume_box;
 long view_height_over_2;
 long view_width_over_2;
@@ -285,7 +280,8 @@ static const char splittypes[64] = {
 static void draw_things_on_map_block(struct Map *mapblk, MapSubtlCoord stl_x, MapSubtlCoord stl_y, struct Camera *frontview_cam);
 static void (*render_sprite_debug_fn) (struct Thing*, long scrpos_x, long scrpos_y) = NULL;
 static int render_sprite_debug_level = 0;
-static void draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame, unsigned char *outbuf);
+static TbBool draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame,
+    unsigned char *outbuf, size_t outbuf_size);
 void draw_jonty_mapwho(struct BucketKindJontySprite *jspr);
 
 static TbBool animation_sprite_id_invalid(unsigned short animation_sprite)
@@ -6564,6 +6560,12 @@ static void draw_subdivided_near_polygon(struct BucketKindPolygonNearFP *polygon
     }
 
 }
+/** Decode target for one creature shadow, 256-byte rows. The shadow sampler reads the first
+ *  256x256. The extra rows keep the shadow of a mod frame whose offset plus height passes
+ *  row 255 (its visible part still draws, as it did before); anything larger is rejected
+ *  by the decode's bounds check. */
+static unsigned char s_shadow_decode_buf[256 * 512];
+
 void display_drawlist(void) // Draws isometric and 1st person view. Not frontview.
 {
     const struct Camera *cam;
@@ -6609,8 +6611,10 @@ void display_drawlist(void) // Draws isometric and 1st person view. Not frontvie
                 break;
             case QK_CreatureShadow: // Shadows of creatures in isometric and 1st person view
                 // TODO: this could be cached
-                draw_keepsprite_unscaled_in_buffer(item.creatureShadow->anim_sprite, item.creatureShadow->angle, item.creatureShadow->current_frame, big_scratch);
-                vec_map = big_scratch;
+                if (!draw_keepsprite_unscaled_in_buffer(item.creatureShadow->anim_sprite, item.creatureShadow->angle, item.creatureShadow->current_frame,
+                        s_shadow_decode_buf, sizeof(s_shadow_decode_buf)))
+                    break;
+                vec_map = s_shadow_decode_buf;
                 vec_mode = VM_SpriteTranslucent;
                 vec_colour = item.creatureShadow->vertex_first.S;
                 trig(&item.creatureShadow->vertex_first, &item.creatureShadow->vertex_second, &item.creatureShadow->vertex_third);
@@ -7496,51 +7500,19 @@ static unsigned short get_thing_shade(struct Thing* thing)
     return shval;
 }
 
-static long load_single_frame(TbSpriteData *data_ptr, unsigned short kspr_idx)
+static TbBool require_keepersprite(uint32_t kspr_idx)
 {
-    long nlength;
-    nlength = creature_table[kspr_idx+1].DataOffset - creature_table[kspr_idx].DataOffset;
-    *data_ptr = he_alloc(nlength);
-
-    LbFileSeek(jty_file_handle, creature_table[kspr_idx].DataOffset, 0);
-    LbFileRead(jty_file_handle, *data_ptr, nlength);
-
-    keepsprite[kspr_idx] = data_ptr;
-    return 1;
+    return CreatureSprites_RequireAnimation(kspr_idx);
 }
 
-static long load_keepersprite_if_needed(unsigned short kspr_idx)
+/** Frame bytes for one draw; false if the frame is out of range or missing. */
+static TbBool acquire_keepersprite_frame(int32_t frame_idx, struct CreatureFrameView *view)
 {
-    int frame_num;
-    int frame_count;
-    struct KeeperSprite *kspr_arr;
-    kspr_arr = &creature_table[kspr_idx];
-    if (kspr_arr->Rotable) {
-        frame_count = 5 * kspr_arr->FramesCount;
-    } else {
-        frame_count = kspr_arr->FramesCount;
-    }
-    for (frame_num=0; frame_num < frame_count; frame_num++)
-    {
-        TbSpriteData *sprite_data_ptr = &sprite_heap_handle[kspr_idx+frame_num];
-        if ((*sprite_data_ptr) == NULL)
-        {
-            if (!load_single_frame(sprite_data_ptr, kspr_idx+frame_num))
-            {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
-static long heap_manage_keepersprite(unsigned short kspr_idx)
-{
-    long result;
-    if (kspr_idx >= KEEPERSPRITE_ADD_OFFSET)
-        return 1;
-    result = load_keepersprite_if_needed(kspr_idx);
-    return result;
+    if ((frame_idx < 0)
+        || ((frame_idx >= KEEPSPRITE_LENGTH) && (frame_idx < KEEPERSPRITE_ADD_OFFSET))
+        || (frame_idx >= KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM))
+        return false;
+    return CreatureSprites_Acquire((uint32_t)frame_idx, view);
 }
 
 static void set_sprite_scale(struct SpriteScale *out, long frame_x, long frame_y,
@@ -7559,7 +7531,7 @@ static void set_sprite_scale(struct SpriteScale *out, long frame_x, long frame_y
 }
 
 TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
-    unsigned char current_frame, int32_t *out_draw_idx,
+    unsigned char current_frame, uint64_t *out_cache_key,
     const unsigned char **out_data, int *out_src_w, int *out_src_h,
     const struct KeeperSprite **out_kspr)
 {
@@ -7571,7 +7543,7 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
         current_frame = creature_sprites->FramesCount - 1;
     }
     long kspr_idx = keepersprite_index(anim_sprite);
-    if (!heap_manage_keepersprite(kspr_idx)) {
+    if (!require_keepersprite((uint32_t)kspr_idx)) {
         return false;
     }
 
@@ -7594,22 +7566,13 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
         return false;
     }
 
-    const TbSpriteData *sprite_data_ptr = NULL;
-    if (draw_idx >= 0) {
-        if (draw_idx >= KEEPERSPRITE_ADD_OFFSET) {
-            if (draw_idx - KEEPERSPRITE_ADD_OFFSET < KEEPERSPRITE_ADD_NUM) {
-                sprite_data_ptr = &keepersprite_add[draw_idx - KEEPERSPRITE_ADD_OFFSET];
-            }
-        } else if (draw_idx < KEEPSPRITE_LENGTH) {
-            sprite_data_ptr = keepsprite[draw_idx];
-        }
-    }
-    if (sprite_data_ptr == NULL || *sprite_data_ptr == NULL) {
+    struct CreatureFrameView view;
+    if (!acquire_keepersprite_frame((int32_t)draw_idx, &view)) {
         return false;
     }
 
-    *out_draw_idx = (int32_t)draw_idx;
-    *out_data = *sprite_data_ptr;
+    *out_cache_key = view.cache_key;
+    *out_data = view.data;
     *out_src_w = kspr->SWidth;
     *out_src_h = kspr->SHeight;
     if (out_kspr != NULL)
@@ -7620,7 +7583,7 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
 TbBool resolve_keepersprite_cursor_geometry(short x, short y, unsigned short kspr_base,
     short kspr_angle, unsigned char sprgroup, long scale,
     struct SpriteScale *out_scale,
-    int32_t *out_draw_idx, const unsigned char **out_data, int *out_src_w, int *out_src_h)
+    uint64_t *out_cache_key, const unsigned char **out_data, int *out_src_w, int *out_src_h)
 {
     struct KeeperSprite *creature_sprites = keepersprite_array(kspr_base);
     if (creature_sprites == NULL || creature_sprites->FramesCount == 0) {
@@ -7629,7 +7592,7 @@ TbBool resolve_keepersprite_cursor_geometry(short x, short y, unsigned short ksp
 
     const struct KeeperSprite *kspr = NULL;
     if (!resolve_keepersprite_draw_data(kspr_base, kspr_angle, sprgroup,
-            out_draw_idx, out_data, out_src_w, out_src_h, &kspr))
+            out_cache_key, out_data, out_src_w, out_src_h, &kspr))
     {
         return false;
     }
@@ -7684,26 +7647,17 @@ static void draw_keepersprite(const struct SpriteScale *sprite_scale, const stru
     if (clipped_height <= 0) {
         return;
     }
-    const TbSpriteData * sprite_data_ptr = NULL;
-    if (kspr_idx >= 0) {
-        if (kspr_idx >= KEEPERSPRITE_ADD_OFFSET) {
-            if (kspr_idx - KEEPERSPRITE_ADD_OFFSET < KEEPERSPRITE_ADD_NUM) {
-                sprite_data_ptr = &keepersprite_add[kspr_idx - KEEPERSPRITE_ADD_OFFSET];
-            }
-        } else if (kspr_idx < KEEPSPRITE_LENGTH) {
-            sprite_data_ptr = keepsprite[kspr_idx];
-        }
-    }
-    if (sprite_data_ptr == NULL || *sprite_data_ptr == NULL) {
+    struct CreatureFrameView view;
+    if (!acquire_keepersprite_frame((int32_t)kspr_idx, &view)) {
         WARNDBG(9,"Unallocated KeeperSprite %ld can't be drawn at (%ld,%ld)",kspr_idx,(long)sprite_scale->content_x,(long)sprite_scale->content_y);
         return;
     }
 
     RendererSubmitKeeperSprite(sprite_scale,
-            *sprite_data_ptr, kspr->SWidth, kspr->SHeight, (int32_t)clipped_height,
+            view.data, kspr->SWidth, kspr->SHeight, (int32_t)clipped_height,
             (unsigned int)RendererGetDrawFlags(),
             (RendererGetDrawFlags() & Lb_SPRITE_REMAP) ? lbSpriteReMapPtr : NULL,
-            (int32_t)kspr_idx);
+            view.cache_key);
     SYNCDBG(18,"Finished");
 }
 
@@ -7904,7 +7858,7 @@ void process_keeper_sprite(short x, short y, unsigned short kspr_base, short ksp
     scaled_y += water_y_offset;
     if (creature_sprites->Rotable == 0)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!require_keepersprite((uint32_t)kspr_idx))
         {
             return;
         }
@@ -7920,7 +7874,7 @@ void process_keeper_sprite(short x, short y, unsigned short kspr_base, short ksp
     } else
     if (creature_sprites->Rotable == 2)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!require_keepersprite((uint32_t)kspr_idx))
         {
             return;
         }
@@ -8300,131 +8254,102 @@ static void sprite_to_sbuff_xflip(const TbSpriteData sprdata, unsigned char *out
     }
 }
 
-static void draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame, unsigned char *outbuf)
+/** True if decoding a height-row, width-column frame at outbuf + base stays inside the buffer.
+ *  A mirrored decode runs leftwards from base, a normal one rightwards; rows are 256 bytes. */
+static TbBool shadow_decode_fits(int32_t base, int32_t width, int32_t height, TbBool flip, size_t outbuf_size)
+{
+    if ((width <= 0) || (height <= 0))
+        return false;
+    const int64_t lowest = flip ? (int64_t)base - (width - 1) : (int64_t)base;
+    const int64_t highest = (int64_t)base + 256 * (int64_t)(height - 1) + (flip ? 0 : width - 1);
+    return (lowest >= 0) && (highest < (int64_t)outbuf_size);
+}
+
+/** Decodes one frame's shadow mask into outbuf (256-byte rows). False if nothing was decoded:
+ *  frame missing, or its metadata would place any write outside the buffer. */
+static TbBool draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame,
+    unsigned char *outbuf, size_t outbuf_size)
 {
     struct KeeperSprite *kspr_arr;
     unsigned long kspr_idx;
     struct KeeperSprite *kspr;
-    TbSpriteData sprite_data;
-    unsigned int keepsprite_id;
-    unsigned char *tmpbuf;
-    int skip_w;
-    int skip_h;
-    int fill_w;
-    int fill_h;
+    struct CreatureFrameView view;
+    int32_t fill_w;
+    int32_t fill_h;
+    int32_t base;
     TbBool flip_range;
-    short quarter;
     int i;
     if ( ((angle & ANGLE_MASK) <= 1151) || ((angle & ANGLE_MASK) >= 1919) )
         flip_range = false;
     else
         flip_range = true;
     i = ((angle + DEGREES_22_5) & ANGLE_MASK);
-    quarter = abs(4 - (i >> 8)); // i is restricted by "&" so (i>>8) is 0..7
+    const short quarter = abs(4 - (i >> 8)); // i is restricted by "&" so (i>>8) is 0..7
     kspr_arr = keepersprite_array(kspr_n);
     if (kspr_arr == NULL) {
-        return;
+        return false;
     }
     if (kspr_arr->FramesCount == 0) {
-        return;
+        return false;
     }
     if (current_frame >= kspr_arr->FramesCount) {
         current_frame = kspr_arr->FramesCount - 1;
     }
     kspr_idx = keepersprite_index(kspr_n);
+    if (!require_keepersprite((uint32_t)kspr_idx))
+    {
+        return false;
+    }
 
     if (kspr_arr->Rotable == 0)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!acquire_keepersprite_frame((int32_t)(current_frame + kspr_idx), &view))
         {
-            return;
-        }
-        keepsprite_id = current_frame + kspr_idx;
-        if (keepsprite_id >= KEEPERSPRITE_ADD_OFFSET)
-        {
-            sprite_data = keepersprite_add[keepsprite_id - KEEPERSPRITE_ADD_OFFSET];
-        }
-        else if (keepsprite_id >= KEEPSPRITE_LENGTH)
-        {
-            ERRORLOG("Sprite %d outside of valid range.", keepsprite_id);
-            return;
-        }
-        else
-        {
-            sprite_data = *keepsprite[keepsprite_id];
+            return false;
         }
         kspr = &kspr_arr[current_frame];
         fill_w = kspr->FrameWidth;
         fill_h = kspr->FrameHeight;
-        if ( flip_range )
-        {
-            tmpbuf = outbuf;
-            skip_w = kspr->FrameWidth - kspr->FrameOffsW;
-            skip_h = kspr->FrameOffsH;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff_xflip(sprite_data, &outbuf[256 * skip_h + skip_w], kspr->SHeight, 256);
-        }
+        if (flip_range)
+            base = 256 * (int32_t)kspr->FrameOffsH + ((int32_t)kspr->FrameWidth - (int32_t)kspr->FrameOffsW);
         else
-        {
-
-            tmpbuf = outbuf;
-            skip_w = kspr->FrameOffsW;
-            skip_h = kspr->FrameOffsH;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff(sprite_data, &outbuf[256 * skip_h + skip_w], kspr->SHeight, 256);
-        }
+            base = 256 * (int32_t)kspr->FrameOffsH + (int32_t)kspr->FrameOffsW;
     }
     else if (kspr_arr->Rotable == 2)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
-        {
-            return;
-        }
         kspr = &kspr_arr[current_frame + quarter * kspr_arr->FramesCount];
+        if (!acquire_keepersprite_frame((int32_t)(current_frame + quarter * kspr->FramesCount + kspr_idx), &view))
+        {
+            return false;
+        }
         fill_w = kspr->SWidth;
         fill_h = kspr->SHeight;
-        keepsprite_id = current_frame + quarter * kspr->FramesCount + kspr_idx;
-        if (keepsprite_id >= KEEPERSPRITE_ADD_OFFSET)
-        {
-            sprite_data = keepersprite_add[keepsprite_id - KEEPERSPRITE_ADD_OFFSET];
-        }
-        else if (keepsprite_id >= KEEPSPRITE_LENGTH)
-        {
-            return; // WTF?!!
-        }
-        else
-        {
-            sprite_data = *keepsprite[keepsprite_id];
-        }
-        if ( flip_range )
-        {
-            tmpbuf = outbuf;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff_xflip(sprite_data, &outbuf[kspr->SWidth], kspr->SHeight, 256);
-        }
-        else
-        {
-            tmpbuf = outbuf;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff(sprite_data, &outbuf[0], kspr->SHeight, 256);
-        }
+        base = flip_range ? (int32_t)kspr->SWidth : 0;
     }
+    else
+    {
+        return false;
+    }
+    if (!shadow_decode_fits(base, kspr->SWidth, kspr->SHeight, flip_range, outbuf_size))
+    {
+        return false;
+    }
+
+    // Clear the frame's box; clamped so a large FrameWidth/FrameHeight never runs past the buffer.
+    const int32_t clear_w = min(fill_w, 256);
+    const int32_t clear_h = min(fill_h, (int32_t)(outbuf_size / 256));
+    unsigned char *row = outbuf;
+    for (i = clear_h; i > 0; i--)
+    {
+        memset(row, 0, clear_w);
+        row += 256;
+    }
+    const TbSpriteData sprite_data = (TbSpriteData)view.data;
+    if (flip_range)
+        sprite_to_sbuff_xflip(sprite_data, &outbuf[base], kspr->SHeight, 256);
+    else
+        sprite_to_sbuff(sprite_data, &outbuf[base], kspr->SHeight, 256);
+    return true;
 }
 
 static void update_frontview_pointed_block(unsigned long laaa, unsigned char qdrant, long w, long h, long qx, long qy)

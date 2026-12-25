@@ -7871,3 +7871,15 @@ msgstr "Les fichiers diffèrent entre %s et l'hôte"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Cartes solo (coop)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Défilement de la molette vers la gauche"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Défilement de la molette vers la droite"

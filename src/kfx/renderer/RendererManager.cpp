@@ -9,6 +9,7 @@
 #include "kfx/renderer/ITextRenderer.h"
 #include "kfx/renderer/IUIRenderer.h"
 #include "kfx/renderer/ICursorLayer.h"
+#include "kfx/renderer/RendererFrameCounter.h"
 #include "kfx/renderer/IWorldViewRenderer.h"
 #include "kfx/renderer/ir/WorldCommands.h"
 #include "kfx/lense/LensManager.h"
@@ -171,6 +172,11 @@ void RendererWaitIdle(void)
 {
     if (s_active_renderer != nullptr)
         s_active_renderer->WaitIdle();
+}
+
+uint64_t RendererCompletedFrame(void)
+{
+    return s_active_renderer != nullptr ? s_active_renderer->CompletedFrame() : RendererFrameCounter_Current();
 }
 
 void RendererPresentFrame(void)
@@ -476,12 +482,12 @@ void RendererBeginWorldSpriteCapture(int32_t bucket_idx)
 
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,
     const unsigned char* data, int src_w, int src_h, int32_t content_h,
-    unsigned int draw_flags, const unsigned char* remap, int32_t sprite_id)
+    unsigned int draw_flags, const unsigned char* remap, uint64_t cache_key)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
         world->SubmitKeeperSprite(scale, data, src_w, src_h,
-                                  content_h, draw_flags, remap, sprite_id);
+                                  content_h, draw_flags, remap, cache_key);
 }
 
 /******************************************************************************/
@@ -507,11 +513,11 @@ int RendererGetCurrentSpriteWantsOutline(void)
     return s_current_sprite_wants_outline;
 }
 
-void RendererClearKeeperSpriteAtlas(void)
+void RendererReleaseLevelAssets(void)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
-        world->ClearKeeperSpriteAtlas();
+        world->ReleaseLevelAssets();
 }
 
 void RendererUpdateAnimatedTiles(void)

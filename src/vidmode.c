@@ -37,7 +37,6 @@
 #include "front_simple.h"
 #include "front_landview.h"
 #include "frontend.h"
-#include "game_heap.h"
 #include "gui_draw.h"
 #include "gui_parchment.h"
 #include "gui_topmsg.h"
@@ -498,8 +497,7 @@ static void release_current_assets(void)
 {
     if (screen_assets == SAS_Game) {
         reset_eye_lenses();
-        reset_heap_manager();
-        RendererClearKeeperSpriteAtlas();
+        RendererReleaseLevelAssets();
         if (game_art_low_res)
             FreeMcgaData();
         else
@@ -570,7 +568,6 @@ static TbBool load_game_assets(TbBool force)
     if (parchment_loaded)
         reload_parchment_file(!game_art_low_res);
     RendererSetDrawFlags(flg_mem);
-    setup_heap_manager();
     return true;
 }
 

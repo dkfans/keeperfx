@@ -38,6 +38,9 @@ public:
     /** Blocks until the backend has stopped reading game-thread data for the
      *  frame in flight. Game thread only. */
     virtual void WaitIdle() {}
+    /** Data last used by a frame numbered below this may be freed; the last drawn
+     *  frame is not below it if it can be drawn again. Game thread only. */
+    virtual uint64_t CompletedFrame() const = 0;
 
     struct BackendCapabilities {
         // True when the backend composites the minimap over the panel artwork

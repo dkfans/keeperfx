@@ -7244,3 +7244,15 @@ msgstr "%s 與房主的檔案不同"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "單人地圖（合作）..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "滾輪左滑"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "滾輪右滑"

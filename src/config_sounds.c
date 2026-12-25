@@ -1194,6 +1194,14 @@ int64_t value_sound_id(const struct NamedField* named_field, const char* value_t
     return 0;
 }
 
+int sound_count_for_next_field(const struct NamedField* named_field, const char* value_text)
+{
+    const struct NamedField* next_field = named_field + 1;
+    if (named_field->parse_func != value_sound_id || next_field->name == NULL || strcmp(next_field->name, named_field->name) != 0)
+        return 0;
+    return sound_manager_get_count(value_text);
+}
+
 /******************************************************************************/
 // SpeechRef helpers
 /******************************************************************************/

@@ -7698,3 +7698,15 @@ msgstr "Файли у %s та хоста відрізняються"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Одиночні мапи (кооператив)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Прокрутити коліщатко ліворуч"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Прокрутити коліщатко праворуч"

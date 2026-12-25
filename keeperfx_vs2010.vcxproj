@@ -181,7 +181,6 @@
     <ClCompile Include="src\front_simple.c" />
     <ClCompile Include="src\front_torture.c" />
     <ClCompile Include="src\front_torture_data.cpp" />
-    <ClCompile Include="src\game_heap.c" />
     <ClCompile Include="src\game_legacy.c" />
     <ClCompile Include="src\game_lghtshdw.c" />
     <ClCompile Include="src\game_loop.c" />
@@ -363,6 +362,8 @@
     <ClCompile Include="src\kfx\display\DisplaySettings.cpp" />
     <ClCompile Include="src\kfx\tilesets\TileSetLoader.cpp" />
     <ClCompile Include="src\kfx\tilesets\TileSetScan.c" />
+    <ClCompile Include="src\kfx\sprites\CreatureSpriteStore.cpp" />
+    <ClCompile Include="src\kfx\sprites\JtyFrameSource.cpp" />
     <ClCompile Include="src\kfx\renderer\RendererThread.cpp" />
     <ClCompile Include="src\kfx\renderer\TileAtlasPacker.cpp" />
     <ClCompile Include="src\kfx\renderer\backends\SoftwareCursorLayer.cpp" />
@@ -561,7 +562,6 @@
     <ClInclude Include="src\front_network.h" />
     <ClInclude Include="src\front_simple.h" />
     <ClInclude Include="src\front_torture.h" />
-    <ClInclude Include="src\game_heap.h" />
     <ClInclude Include="src\game_legacy.h" />
     <ClInclude Include="src\game_lghtshdw.h" />
     <ClInclude Include="src\game_loop.h" />
@@ -733,6 +733,12 @@
     <ClInclude Include="src\kfx\tilesets\TileSetLoader.h" />
     <ClInclude Include="src\kfx\tilesets\TileSetScan.h" />
     <ClInclude Include="src\kfx\tilesets\TileSetsLog.h" />
+    <ClInclude Include="src\kfx\sprites\CreatureFrameKey.h" />
+    <ClInclude Include="src\kfx\sprites\CreatureSpriteStore.h" />
+    <ClInclude Include="src\kfx\sprites\CreatureSprites.h" />
+    <ClInclude Include="src\kfx\sprites\ICreatureFrameSource.h" />
+    <ClInclude Include="src\kfx\sprites\JtyFrameSource.h" />
+    <ClInclude Include="src\kfx\sprites\SpritesLog.h" />
     <ClInclude Include="src\kfx\renderer\RendererThread.h" />
     <ClInclude Include="src\kfx\renderer\SpriteHandle.h" />
     <ClInclude Include="src\kfx\renderer\TileAtlasPacker.h" />

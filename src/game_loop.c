@@ -68,6 +68,7 @@
 #include "timer.h"
 
 #include "kfx/save/SaveManager.h"
+#include "kfx/sprites/CreatureSprites.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -468,6 +469,7 @@ static void update_multiplayer_clock_adjust(void)
 // if networking had its own thread, it wouldn't need the yield that calls this function, but for now it does
 void gameplay_loop_draw()
 {
+    CreatureSprites_Pump();
     if (network_is_active()) {
         netstate.sp->update(NULL);
     }
@@ -960,6 +962,7 @@ static TbBool wait_at_frontend(void)
 
       if ((!finish_menu) && (LbIsActive() || !freeze_game_on_focus_lost()))
       {
+        CreatureSprites_Pump();
         frontend_draw();
         RendererPresentFrame();
       }
