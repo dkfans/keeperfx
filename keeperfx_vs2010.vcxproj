@@ -181,7 +181,6 @@
     <ClCompile Include="src\front_simple.c" />
     <ClCompile Include="src\front_torture.c" />
     <ClCompile Include="src\front_torture_data.cpp" />
-    <ClCompile Include="src\ftests\ftest.c" />
     <ClCompile Include="src\game_heap.c" />
     <ClCompile Include="src\game_legacy.c" />
     <ClCompile Include="src\game_lghtshdw.c" />
@@ -316,15 +315,6 @@
     <ClCompile Include="src\vidfade.c" />
     <ClCompile Include="src\vidmode.c" />
     <ClCompile Include="src\vidmode_data.cpp" />
-    <ClCompile Include="src\ftests\ftest_list.c" />
-    <ClCompile Include="src\ftests\ftest_util.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_ai_bridge.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_imp_goldseam_dig.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_imp_tp_job_attack_door.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_invisible_units_cant_select.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_pathing_pillar_circling.c" />
-    <ClCompile Include="src\ftests\tests\ftest_bug_pathing_stair_treasury.c" />
-    <ClCompile Include="src\ftests\tests\ftest_template.c" />
     <ClCompile Include="src\kfx\platform\GLContextSDL.cpp" />
     <ClCompile Include="src\kfx\platform\WindowCompositorWin.cpp" />
     <ClCompile Include="src\kfx\renderer\PaletteTransform.cpp" />
@@ -571,7 +561,6 @@
     <ClInclude Include="src\front_network.h" />
     <ClInclude Include="src\front_simple.h" />
     <ClInclude Include="src\front_torture.h" />
-    <ClInclude Include="src\ftests\ftest.h" />
     <ClInclude Include="src\game_heap.h" />
     <ClInclude Include="src\game_legacy.h" />
     <ClInclude Include="src\game_lghtshdw.h" />
@@ -695,14 +684,6 @@
     <ClInclude Include="src\vidfade.h" />
     <ClInclude Include="src\vidmode.h" />
     <ClInclude Include="src\engine_buckets.h" />
-    <ClInclude Include="src\ftests\ftest_util.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_ai_bridge.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_imp_goldseam_dig.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_imp_tp_job_attack_door.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_invisible_units_cant_select.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_pathing_pillar_circling.h" />
-    <ClInclude Include="src\ftests\tests\ftest_bug_pathing_stair_treasury.h" />
-    <ClInclude Include="src\ftests\tests\ftest_template.h" />
     <ClInclude Include="src\kfx\platform\GLContextSDL.h" />
     <ClInclude Include="src\kfx\platform\IGLContext.h" />
     <ClInclude Include="src\kfx\platform\WindowCompositorWin.h" />

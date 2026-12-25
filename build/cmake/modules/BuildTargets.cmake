@@ -3,10 +3,6 @@
 file(GLOB_RECURSE KEEPERFX_SOURCES_C   CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.c")
 file(GLOB_RECURSE KEEPERFX_SOURCES_CXX CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.cpp")
 
-# Functional-test harness is off by default (FTEST_DEBUG defaults to 0).
-list(FILTER KEEPERFX_SOURCES_C   EXCLUDE REGEX "/src/ftests/")
-list(FILTER KEEPERFX_SOURCES_CXX EXCLUDE REGEX "/src/ftests/")
-
 # Desktop platform filtering (matches the hand Makefiles).
 # Each platform compiles exactly one Platform<Name>.cpp (see PlatformManager.cpp).
 if(WIN32)

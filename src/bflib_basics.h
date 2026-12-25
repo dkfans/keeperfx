@@ -157,9 +157,6 @@ int LbNetLog(const char *format, ...) __attribute__ ((format(printf, 1, 2), nonn
 int LbJustLog(const char *format, ...) __attribute__ ((format(printf, 1, 2), nonnull(1)));
 int LbNaviLog(const char *format, ...) __attribute__ ((format(printf, 1, 2), nonnull(1)));
 
-#ifdef FUNCTESTING
-int LbFTestLog(const char *format, ...) __attribute__ ((format(printf, 1, 2), nonnull(1)));
-#endif
 int LbScriptLog(int32_t line, const char *format, ...) __attribute__ ((format(printf, 2, 3), nonnull(2)));
 int LbConfigLog(int32_t line, const char *format, ...) __attribute__ ((format(printf, 2, 3), nonnull(2)));
 

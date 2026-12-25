@@ -8,8 +8,6 @@
             "options": [
                 "Make: DEBUG=0\t[default]\t(debug symbols OFF)",
                 "Make: DEBUG=1\t\t\t(debug symbols ON)",
-                "Make: FTEST_DEBUG=1\t\t(debug symbols ON, functional tests ON)",
-                "Make: FTEST_DEBUG=0\t\t(debug symbols OFF, functional tests ON)",
                 "CMake: x86-MinGW32-Debug",
                 "CMake: Debug-MSVC",
                 "CMake: Debug-Clang"

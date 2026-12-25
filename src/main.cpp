@@ -152,10 +152,6 @@
 #include <cstdint>
 #include "timer.h"
 
-#ifdef FUNCTESTING
-  #include "ftests/ftest.h"
-#endif
-
 #include "post_inc.h"
 
 #ifdef _MSC_VER
@@ -2035,42 +2031,9 @@ static short process_command_line(unsigned short argc, char *argv[])
       {
         set_flag(start_params.startup_flags, SFlg_EA);
       }
-      else if (strcasecmp(parstr, "ftests") == 0)
-      {
-#ifdef FUNCTESTING
-        if(ftest_parse_arg(pr2str)) // handle arg on ftest build
-#else
-        if(strlen(pr2str) > 0 && pr2str[0] != '-') // ignore arg on regular build
-#endif // FUNCTESTING
-        {
-            ++narg;
-        }
-
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_Enabled);
-#else
-        WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
-      }
       else if (strcasecmp(parstr, "log") == 0)
       {
           narg++;
-      }
-      else if(strcasecmp(parstr, "exitonfailedtest") == 0)
-      {
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_ExitOnTestFailure);
-#else
-       WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
-      }
-      else if(strcasecmp(parstr, "includelongtests") == 0)
-      {
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_IncludeLongTests);
-#else
-       WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
       }
       else
       {
@@ -2109,10 +2072,6 @@ static short process_command_line(unsigned short argc, char *argv[])
   {
       start_params.no_intro = true;
   }
-
-#ifdef FUNCTESTING
-  ftest_init(); // initialise test framework on ftest build
-#endif
 
   if(bad_param != 0)
   {
@@ -2167,12 +2126,6 @@ static short resolve_startup_config(void)
         ERRORLOG("Configuration load error.");
         return 0;
     }
-
-#ifdef FUNCTESTING
-    start_params.startup_flags &= ~SFlg_Legal;
-    start_params.startup_flags &= ~SFlg_FX;
-    features_enabled |= Ft_SkipHeartZoom;
-#endif
 
     process_cmdline_overrides();
 
@@ -2249,10 +2202,6 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     RendererSetDoubleBuffering(true);
     srand(LbTimerClock());
 
-#ifdef FUNCTESTING
-    ftest_srand();
-#endif // FUNCTESTING
-
     if (!retval)
     {
         static const char *msg_text="Basic engine initialization failed.\n";
@@ -2312,14 +2261,6 @@ int kfxmain(int argc, char *argv[])
       error_dialog(__func__, 1, "Exception raised!");
       return 1;
   }
-
-#ifdef FUNCTESTING
-  TbBool should_report_failure = flag_is_set(start_params.functest_flags, FTF_TestFailed) && flag_is_set(start_params.functest_flags, FTF_ExitOnTestFailure);
-  if(flag_is_set(start_params.functest_flags, FTF_Enabled) && (flag_is_set(start_params.functest_flags, FTF_Abort) || should_report_failure))
-  {
-      return -1;
-  }
-#endif
 
   return 0;
 }
