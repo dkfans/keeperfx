@@ -46,11 +46,7 @@ jobs:
             "pkgs": "gcc-mingw-w64-i686 g++-mingw-w64-i686 libz-mingw-w64-dev wine wine32:i386 wine64 curl" },
           { "name": "windows-x86_64", "runner": "ubuntu-24.04", "cmake": "-DCMAKE_TOOLCHAIN_FILE=../build/cmake/toolchains/mingw64.cmake",
             "exe": ".exe", "wine": true, "i386": true,
-            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" },
-          { "name": "macos-arm64", "runner": "macos-15", "cmake": "",
-            "exe": "", "wine": false, "i386": false, "pkgs": "" },
-          { "name": "macos-x86_64", "runner": "macos-15-intel", "cmake": "",
-            "exe": "", "wine": false, "i386": false, "pkgs": "" }
+            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" }
         ]
         EOF
         echo "legs=$(jq -c . legs.json)" >> "$GITHUB_OUTPUT"
@@ -179,7 +175,6 @@ jobs:
       RUNNER: ${{ matrix.wine && 'wine' || '' }}
     steps:
     - name: Install runtime packages
-      if: runner.os == 'Linux'
       run: |
         set -eux
         if [ "${{ matrix.i386 }}" = "true" ]; then sudo dpkg --add-architecture i386; fi
@@ -240,3 +235,33 @@ jobs:
         done
         [ "$status" -eq 0 ] && echo "$(ls | wc -l) digests, all identical"
         exit "$status"
+
+  # macOS runners can queue for a long time, so no other job waits for these
+  macos:
+    name: "Test (${{ matrix.name }})"
+    needs: compare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x86_64, runner: macos-15-intel }
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: ./.github/actions/kfx-tests
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: '*-linux-x64'
+        merge-multiple: true
+        path: dl
+
+    - name: Same sample save and digest as Linux
+      run: |
+        set -eux
+        out-tests/kfx_save_tests --write-sample sample.kfxs
+        cmp sample.kfxs dl/sample-linux-x64.kfxs
+        out-tests/kfx_save_tests --digest sample.kfxs > digest.txt
+        diff digest.txt dl/linux-x64-reads-sample-linux-x64.txt
