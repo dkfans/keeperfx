@@ -43,8 +43,9 @@ fi
 
 if [ "$what" = valgrind ] || [ "$what" = all ]; then
     echo "== valgrind"
-    CFLAGS_EXTRA="-g -O0" bash tests/save/build.sh /tmp/kfx_save_tests > /dev/null
-    for t in /tmp/kfx_save_tests /tmp/kfx_save_tests_records; do
+    cmake -S tests -B /tmp/out -DCMAKE_BUILD_TYPE=Debug > /dev/null
+    cmake --build /tmp/out --target kfx_save_tests kfx_save_records_tests --parallel > /dev/null
+    for t in /tmp/out/kfx_save_tests /tmp/out/kfx_save_records_tests; do
         valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=9 -q "$t" > /dev/null || status=1
     done
 fi
