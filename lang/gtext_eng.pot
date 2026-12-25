@@ -6067,25 +6067,25 @@ msgstr ""
 #, c-format
 msgctxt "Network game message"
 msgid "%s has joined as a spectator."
-msgstr "%s has joined as a spectator."
+msgstr ""
 
 #: guitext:1152
 #, c-format
 msgctxt "Network game message"
 msgid "%s has stopped spectating."
-msgstr "%s has stopped spectating."
+msgstr ""
 
 #: guitext:1153
 #, c-format
 msgctxt "Network game interface"
 msgid "Required map pack \"%s\" is missing."
-msgstr "Required map pack \"%s\" is missing."
+msgstr ""
 
 #: guitext:1154
 #, c-format
 msgctxt "Network game interface"
 msgid "Your map pack \"%s\" is missing level %d."
-msgstr "Your map pack \"%s\" is missing level %d."
+msgstr ""
 
 #: guitext:1155
 msgctxt "Menu interface message"
@@ -6105,75 +6105,85 @@ msgstr ""
 #: guitext:1158
 msgctxt "Network game interface"
 msgid "You were disconnected because your game went out of sync."
-msgstr "You were disconnected because your game went out of sync."
+msgstr ""
 
 #: guitext:1159
 #, c-format
 msgctxt "Network game message"
 msgid "%s lost connection (timed out)."
-msgstr "%s lost connection (timed out)."
+msgstr ""
 
 #: guitext:1160
 #, c-format
 msgctxt "Network game message"
 msgid "%s has become a spectator."
-msgstr "%s has become a spectator."
+msgstr ""
 
 #: guitext:1161
 msgctxt "Network game interface"
 msgid "Team"
-msgstr "Team"
+msgstr ""
 
 #: guitext:1162
 msgctxt "Network game interface"
 msgid "Ping"
-msgstr "Ping"
+msgstr ""
 
 #: guitext:1163
 msgctxt "Network game interface"
 msgid "Add computer players"
-msgstr "Add computer players"
+msgstr ""
 
 #: guitext:1164
 msgctxt "Network game interface"
 msgid "Allow cheats"
-msgstr "Allow cheats"
+msgstr ""
 
 #: guitext:1165
 msgctxt "Network game interface"
 msgid "Allow computer assistant"
-msgstr "Allow computer assistant"
+msgstr ""
 
 #: guitext:1166
 #, c-format
 msgctxt "Network game message"
 msgid "%s has joined the game."
-msgstr "%s has joined the game."
+msgstr ""
 
 #: guitext:1167
 msgctxt "In-game interface description"
 msgid "Click to unpause"
-msgstr "Click to unpause"
+msgstr ""
 
 #: guitext:1168
 #, c-format
 msgctxt "On-screen message"
 msgid "Waiting on %s: %d.%d"
-msgstr "Waiting on %s: %d.%d"
+msgstr ""
 
 #: guitext:1169
 #, c-format
 msgctxt "On-screen message"
 msgid "Connection unstable: %d.%d"
-msgstr "Connection unstable: %d.%d"
+msgstr ""
 
 #: guitext:1170
 #, c-format
 msgctxt "Network game message"
 msgid "Files differ between %s and host"
-msgstr "Files differ between %s and host"
+msgstr ""
 
 #: guitext:1171
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
-msgstr "Single-Player Maps (co-op)..."
+msgstr ""
+
+#: guitext:1172
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr ""
+
+#: guitext:1173
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr ""

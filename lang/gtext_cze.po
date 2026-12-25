@@ -7619,3 +7619,15 @@ msgstr "Soubory se liší mezi %s a hostitelem"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Mapy pro jednoho hráče (kooperace)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Rolovací kolečko doleva"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Rolovací kolečko doprava"
