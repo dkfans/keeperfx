@@ -1,0 +1,75 @@
+name: Tests
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'deps/**'
+      - 'tools/save-tool/**'
+      - 'tools/save-layout/**'
+      - 'build/cmake/**'
+      - 'config/fxdata/lua/**'
+      - 'CMakeLists.txt'
+      - '.github/actions/kfx-tests/**'
+      - '.github/workflows/tests.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'deps/**'
+      - 'tools/save-tool/**'
+      - 'tools/save-layout/**'
+      - 'build/cmake/**'
+      - 'config/fxdata/lua/**'
+      - 'CMakeLists.txt'
+      - '.github/actions/kfx-tests/**'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64-asan
+            packages: g++ luajit zlib1g-dev
+            cmake-args: -DKFX_TESTS_SANITIZE=address,undefined -DKFX_TESTS_REQUIRE_LUA=ON
+          - name: linux-x64-tsan
+            packages: g++ zlib1g-dev
+            cmake-args: -DKFX_TESTS_SANITIZE=thread
+          - name: linux-i386
+            packages: g++-multilib zlib1g-dev:i386
+            i386: 'true'
+            cmake-args: -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DZLIB_LIBRARY=/usr/lib/i386-linux-gnu/libz.so
+          - name: windows-i686
+            packages: g++-mingw-w64-i686 libz-mingw-w64-dev wine wine32:i386
+            i386: 'true'
+            wine: 'true'
+            cmake-args: -DCMAKE_TOOLCHAIN_FILE=../build/cmake/toolchains/mingw32.cmake
+    steps:
+    - uses: actions/checkout@v4
+
+    # the runner kernel's address randomisation is too high for TSan
+    - name: Lower mmap randomisation
+      if: matrix.name == 'linux-x64-tsan'
+      run: sudo sysctl vm.mmap_rnd_bits=28
+
+    - uses: ./.github/actions/kfx-tests
+      with:
+        packages: ${{ matrix.packages }}
+        i386: ${{ matrix.i386 || 'false' }}
+        wine: ${{ matrix.wine || 'false' }}
+        cmake-args: ${{ matrix.cmake-args }}
