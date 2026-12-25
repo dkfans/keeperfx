@@ -242,6 +242,5 @@ Builds you compiled yourself are not affected.
   framebuffer must be bound at swap time and SDL must update the
   `NSOpenGLContext` asynchronously (`SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH`),
   otherwise the window stays black.
-- CI: `.github/workflows/build-macos.yml` (build + save format tests on
-  `macos-15`); `.github/workflows/save-tests.yml` also writes and reads sample
+- CI: `.github/workflows/build-macos.yml` (build + tests on `macos-15`); `.github/workflows/save-tests.yml` also writes and reads sample
   saves on macOS arm64 and x86_64 and compares them with the other platforms.
