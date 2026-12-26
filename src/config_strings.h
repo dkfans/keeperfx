@@ -471,8 +471,6 @@ enum GUIStrings {
     GUIStr_NetUnused3,
     GUIStr_FxdataZipNotLoaded,
     GUIStr_FxdataZipInstallAsMod,
-    GUIStr_MouseScrollWheelLeft,
-    GUIStr_MouseScrollWheelRight,
     GUIStr_NetLobbyConnectionLost,
     GUIStr_NetOutOfSync,
     GUIStr_MnuCampaign,
@@ -523,6 +521,8 @@ enum GUIStrings {
     GUIStr_NetConnectionUnstable,
     GUIStr_NetFilesDiffer,
     GUIStr_NetLevelPacks,
+    GUIStr_MouseScrollWheelLeft,
+    GUIStr_MouseScrollWheelRight,
     GuiStrEnd
 };
 

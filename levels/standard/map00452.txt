@@ -242,7 +242,7 @@ IF_ACTION_POINT(5,PLAYER0)
 		REM	"Great, you can now make bridges. Use them to get a horned reaper to join you."
 		DISPLAY_OBJECTIVE(35,ALL_PLAYERS)
 		TUTORIAL_FLASH_BUTTON(18,100)
-		CREATE_EFFECT(EFFECT_ERUPTION,5)
+		CREATE_EFFECT_AT_POS(EFFECT_ERUPTION,163,214)
 		SET_FLAG(PLAYER_GOOD,FLAG2,1)
 	ENDIF
 ENDIF
@@ -316,9 +316,9 @@ REM Once you have horny you can't lose him and you shouldn't make more.
 IF(PLAYER0,FLAG0 == 1)
 	REMOVE_SACRIFICE_RECIPE(TROLL,BILE_DEMON,DARK_MISTRESS)
 	IF(PLAYER0,HORNY <= 0)
-		LOSE_GAME
 		REM	"You've lost horny. No second chances."
 		DISPLAY_OBJECTIVE(38,ALL_PLAYERS)
+		LOSE_GAME
 	ENDIF
 ENDIF
 
