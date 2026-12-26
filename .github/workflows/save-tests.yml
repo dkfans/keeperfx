@@ -1,10 +1,6 @@
 name: Save tests
 
-# The save codec tests (tests/save) on every platform the game targets. Each platform builds the
-# tests, runs them, and writes a sample save from
-# the same deterministic state. Then each platform reads every sample and prints what it holds;
-# all of those outputs have to be identical, which checks that the format doesn't depend on the
-# compiler, word size or char signedness. Runs untrusted PR code, so read-only permissions.
+# Save codec tests on every platform, then a check that every platform reads every sample save the same way.
 
 on:
   pull_request:
@@ -13,7 +9,12 @@ on:
       - 'src/**.hpp'
       - 'src/kfx/save/**'
       - 'tools/save-tool/**'
+      - 'tools/save-layout/**'
       - 'tests/save/**'
+      - 'tests/CMakeLists.txt'
+      - 'tests/support/**'
+      - 'build/cmake/toolchains/**'
+      - '.github/actions/kfx-tests/**'
       - '.github/workflows/save-tests.yml'
   workflow_dispatch:
 
@@ -30,35 +31,22 @@ jobs:
     - id: legs
       run: |
         set -eu
-        # name: used in artifact names. i386: needs the 32-bit package architecture.
-        # wine: run the .exe under Wine. Linux x64 also runs ASan and UBSan.
-        # macOS: Apple clang and the SDK's zlib, nothing to install; cxx is given because
-        # build.sh can only derive the C++ compiler from a gcc name.
+        # i386: needs the 32-bit package architecture. wine: run the .exe under Wine.
         cat > legs.json <<'EOF'
         [
-          { "name": "linux-x64", "runner": "ubuntu-24.04", "cc": "gcc",
-            "cflags": "-fsanitize=address,undefined -fno-sanitize-recover=undefined", "ldflags": "",
+          { "name": "linux-x64", "runner": "ubuntu-24.04", "cmake": "-DKFX_TESTS_SANITIZE=address,undefined",
             "exe": "", "wine": false, "i386": false, "pkgs": "gcc g++ zlib1g-dev curl" },
-          { "name": "linux-i386", "runner": "ubuntu-24.04", "cc": "gcc",
-            "cflags": "-m32", "ldflags": "",
+          { "name": "linux-i386", "runner": "ubuntu-24.04",
+            "cmake": "-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DZLIB_LIBRARY=/usr/lib/i386-linux-gnu/libz.so",
             "exe": "", "wine": false, "i386": true, "pkgs": "gcc g++ gcc-multilib g++-multilib zlib1g-dev zlib1g-dev:i386 curl" },
-          { "name": "linux-arm64", "runner": "ubuntu-24.04-arm", "cc": "gcc",
-            "cflags": "", "ldflags": "",
+          { "name": "linux-arm64", "runner": "ubuntu-24.04-arm", "cmake": "",
             "exe": "", "wine": false, "i386": false, "pkgs": "gcc g++ zlib1g-dev curl" },
-          { "name": "windows-i686", "runner": "ubuntu-24.04", "cc": "i686-w64-mingw32-gcc",
-            "cflags": "", "ldflags": "-static",
+          { "name": "windows-i686", "runner": "ubuntu-24.04", "cmake": "-DCMAKE_TOOLCHAIN_FILE=../build/cmake/toolchains/mingw32.cmake",
             "exe": ".exe", "wine": true, "i386": true,
             "pkgs": "gcc-mingw-w64-i686 g++-mingw-w64-i686 libz-mingw-w64-dev wine wine32:i386 wine64 curl" },
-          { "name": "windows-x86_64", "runner": "ubuntu-24.04", "cc": "x86_64-w64-mingw32-gcc",
-            "cflags": "", "ldflags": "-static",
+          { "name": "windows-x86_64", "runner": "ubuntu-24.04", "cmake": "-DCMAKE_TOOLCHAIN_FILE=../build/cmake/toolchains/mingw64.cmake",
             "exe": ".exe", "wine": true, "i386": true,
-            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" },
-          { "name": "macos-arm64", "runner": "macos-15", "cc": "clang", "cxx": "clang++",
-            "cflags": "", "ldflags": "",
-            "exe": "", "wine": false, "i386": false, "pkgs": "" },
-          { "name": "macos-x86_64", "runner": "macos-15-intel", "cc": "clang", "cxx": "clang++",
-            "cflags": "", "ldflags": "",
-            "exe": "", "wine": false, "i386": false, "pkgs": "" }
+            "pkgs": "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev wine wine32:i386 wine64 curl" }
         ]
         EOF
         echo "legs=$(jq -c . legs.json)" >> "$GITHUB_OUTPUT"
@@ -85,29 +73,30 @@ jobs:
       run: |
         set -eux
         sudo apt-get update
-        sudo apt-get install -y gcc g++ zlib1g-dev curl
-        bash tests/save/build.sh /tmp/kfx_save_tests_native
-        /tmp/kfx_save_tests_native --write-arms /tmp/arms_native.bin
-        /tmp/kfx_save_tests_native --write-sample /tmp/sample_native.kfxs
+        sudo apt-get install -y gcc g++ zlib1g-dev curl cmake
+        cmake -S tests -B /tmp/native
+        cmake --build /tmp/native --target kfx_save_tests kfx_save_records_tests --parallel
+        /tmp/native/kfx_save_tests --write-arms /tmp/arms_native.bin
+        /tmp/native/kfx_save_tests --write-sample /tmp/sample_native.kfxs
 
     - name: Build and run the tests under qemu, and exchange files with the native build
       run: |
         docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -v /tmp:/tmp/host -w /src debian:trixie bash -c '
           set -eux
           apt-get update
-          apt-get install -y gcc g++ zlib1g-dev curl ca-certificates
-          export SDL_INCLUDES="$(bash tools/save-layout/fetch_sdl_headers.sh /src /tmp/sdl)"
-          bash tests/save/build.sh /tmp/kfx_save_tests
-          /tmp/kfx_save_tests
-          /tmp/kfx_save_tests_records
-          /tmp/kfx_save_tests --check-arms /tmp/host/arms_native.bin
-          /tmp/kfx_save_tests --write-arms /tmp/host/arms_${{ matrix.name }}.bin
-          /tmp/kfx_save_tests --write-sample /tmp/host/sample_${{ matrix.name }}.kfxs'
+          apt-get install -y make cmake gcc g++ zlib1g-dev curl ca-certificates
+          cmake -S tests -B /tmp/out
+          cmake --build /tmp/out --target kfx_save_tests kfx_save_records_tests --parallel
+          /tmp/out/kfx_save_tests
+          /tmp/out/kfx_save_records_tests
+          /tmp/out/kfx_save_tests --check-arms /tmp/host/arms_native.bin
+          /tmp/out/kfx_save_tests --write-arms /tmp/host/arms_${{ matrix.name }}.bin
+          /tmp/out/kfx_save_tests --write-sample /tmp/host/sample_${{ matrix.name }}.kfxs'
 
     - name: Read the emulated file natively
       run: |
         set -eux
-        /tmp/kfx_save_tests_native --check-arms /tmp/arms_${{ matrix.name }}.bin
+        /tmp/native/kfx_save_tests --check-arms /tmp/arms_${{ matrix.name }}.bin
         cmp /tmp/arms_native.bin /tmp/arms_${{ matrix.name }}.bin
 
     # The sample holds raw memory, which differs between byte orders, so only a little endian machine has to
@@ -147,29 +136,19 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Install tools
-      if: runner.os == 'Linux'
-      run: |
-        set -eux
-        if [ "${{ matrix.i386 }}" = "true" ]; then sudo dpkg --add-architecture i386; fi
-        sudo apt-get update
-        sudo apt-get install -y ${{ matrix.pkgs }}
+    - uses: ./.github/actions/kfx-tests
+      with:
+        packages: ${{ matrix.pkgs }}
+        i386: ${{ matrix.i386 }}
+        wine: ${{ matrix.wine }}
+        cmake-args: ${{ matrix.cmake }}
 
-    - name: Build
+    - name: Write the sample save
       run: |
         set -eux
         mkdir -p out
-        CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" CFLAGS_EXTRA="${{ matrix.cflags }}" LDFLAGS_EXTRA="${{ matrix.ldflags }}" \
-          bash tests/save/build.sh "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}"
-
-    - name: Run the tests
-      run: $RUNNER "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}"
-
-    - name: Run the file tests
-      run: $RUNNER "out/kfx_save_tests-${{ matrix.name }}_records${{ matrix.exe }}"
-
-    - name: Write the sample save
-      run: $RUNNER "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}" --write-sample "out/sample-${{ matrix.name }}.kfxs"
+        cp "out-tests/kfx_save_tests${{ matrix.exe }}" "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}"
+        $RUNNER "out/kfx_save_tests-${{ matrix.name }}${{ matrix.exe }}" --write-sample "out/sample-${{ matrix.name }}.kfxs"
 
     - uses: actions/upload-artifact@v4
       with:
@@ -196,7 +175,6 @@ jobs:
       RUNNER: ${{ matrix.wine && 'wine' || '' }}
     steps:
     - name: Install runtime packages
-      if: runner.os == 'Linux'
       run: |
         set -eux
         if [ "${{ matrix.i386 }}" = "true" ]; then sudo dpkg --add-architecture i386; fi
@@ -257,3 +235,33 @@ jobs:
         done
         [ "$status" -eq 0 ] && echo "$(ls | wc -l) digests, all identical"
         exit "$status"
+
+  # macOS runners can queue for a long time, so no other job waits for these
+  macos:
+    name: "Test (${{ matrix.name }})"
+    needs: compare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x86_64, runner: macos-15-intel }
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: ./.github/actions/kfx-tests
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: '*-linux-x64'
+        merge-multiple: true
+        path: dl
+
+    - name: Same sample save and digest as Linux
+      run: |
+        set -eux
+        out-tests/kfx_save_tests --write-sample sample.kfxs
+        cmp sample.kfxs dl/sample-linux-x64.kfxs
+        out-tests/kfx_save_tests --digest sample.kfxs > digest.txt
+        diff digest.txt dl/linux-x64-reads-sample-linux-x64.txt

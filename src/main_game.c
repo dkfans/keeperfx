@@ -67,10 +67,6 @@
 #include "net_resync.h"
 #include "timer.h"
 
-#ifdef FUNCTESTING
-  #include "ftests/ftest.h"
-#endif
-
 #include "post_inc.h"
 
 extern TbBool force_player_num;
@@ -489,10 +485,6 @@ static CoroutineLoopState startup_network_game_tail(CoroutineLoop *context)
     }
     set_selected_level_number(0);
 
-#ifdef FUNCTESTING
-    set_flag(start_params.functest_flags, FTF_LevelLoaded);
-#endif
-
     return CLS_CONTINUE;
 }
 
@@ -566,29 +558,20 @@ void clear_complete_game(void)
 
 void init_seeds()
 {
-#if FUNCTESTING
-    if (flag_is_set(start_params.functest_flags, FTF_Enabled))
-    {
-        ftest_srand();
-    }
-    else
-#endif
-    {
-        // Unsynced seeds - these values will be different per-player in multiplayer
-        unsigned long calender_time = (unsigned long)LbTimeSec();
-        game.unsync_random_seed = calender_time * 9007 + 9011;  // Use prime multipliers for different seeds
-        game.sound_random_seed = calender_time * 7919 + 7927;
+    // Unsynced seeds - these values will be different per-player in multiplayer
+    unsigned long calender_time = (unsigned long)LbTimeSec();
+    game.unsync_random_seed = calender_time * 9007 + 9011;  // Use prime multipliers for different seeds
+    game.sound_random_seed = calender_time * 7919 + 7927;
 
-        // If doing -packetload then use the replay's stored seed
-        if ((replay.head.action_seed != 0) && (replay.load_enable == true)) {
-            game.action_random_seed = replay.head.action_seed;
-        } else {
-            game.action_random_seed = calender_time * 9311 + 9319;
-        }
-
-        game.ai_random_seed = game.action_random_seed * 9377 + 9391;
-        game.player_random_seed = game.action_random_seed * 9473 + 9479;
-        
-        initial_replay_seed = game.action_random_seed;
+    // If doing -packetload then use the replay's stored seed
+    if ((replay.head.action_seed != 0) && (replay.load_enable == true)) {
+        game.action_random_seed = replay.head.action_seed;
+    } else {
+        game.action_random_seed = calender_time * 9311 + 9319;
     }
+
+    game.ai_random_seed = game.action_random_seed * 9377 + 9391;
+    game.player_random_seed = game.action_random_seed * 9473 + 9479;
+
+    initial_replay_seed = game.action_random_seed;
 }

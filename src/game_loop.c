@@ -579,18 +579,6 @@ static void gameplay_loop_logic()
             return;
     }
 
-#ifdef FUNCTESTING
-    if(flag_is_set(start_params.functest_flags, FTF_Enabled))
-    {
-        FTestFrameworkState ftstate = ftest_update(NULL);
-        if(ftstate == FTSt_InvalidState || ftstate == FTSt_TestsCompletedSuccessfully)
-        {
-            quit_game = true;
-            exit_keeper = true;
-            return;
-        }
-    }
-#endif // FUNCTESTING
     do_draw = display_should_be_updated_this_turn() || (!LbIsActive());
     poll_inputs();
     const TbBool rewind_held = is_game_key_pressed(Gkey_DumpToOldPos, false, true) && !a_menu_window_is_active()
@@ -889,32 +877,6 @@ static TbBool wait_at_frontend(void)
     }
     // Init load/save catalogue
     SaveManager_InitialiseSlots();
-
-    #ifdef FUNCTESTING
-    if(flag_is_set(start_params.functest_flags, FTF_Enabled)) //override for functional tests
-    {
-        FTestFrameworkState ft_prev_state = FTSt_InvalidState;
-        FTestFrameworkState ft_current_state = ftest_update(&ft_prev_state);
-
-        TbBool user_aborted_tests = ft_prev_state == FTSt_TestIsProcessingActions && ft_current_state == FTSt_TestIsProcessingActions;
-        if(user_aborted_tests)
-        {
-            FTEST_FAIL_TEST("User aborted tests");
-        }
-
-        if(ft_current_state == FTSt_InvalidState || ft_current_state == FTSt_TestsCompletedSuccessfully || user_aborted_tests)
-        {
-            quit_game = true;
-            exit_keeper = true;
-            return true;
-        }
-        faststartup_network_game(&loop);
-        coroutine_process(&loop);
-        if (loop.error)
-            exit_keeper = true;
-        return true;
-    }
-    #endif
 
     // Prepare to enter PacketLoad game
     if (replay.load_enable)
