@@ -47,6 +47,9 @@ public:
      *  ideally, format is agnostic but 8bit it is for now.*/
     void PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, int h);
 
+    /** Frees the space of sprites that are gone, for later sprites of the same size. */
+    void Release(const std::vector<SpriteHandle>& handles);
+
     bool GetUV(SpriteHandle handle, SpriteUV& out) const;
     bool Contains(SpriteHandle handle) const;
 
@@ -79,6 +82,8 @@ private:
     };
     std::unordered_map<SpriteHandle, AtlasEntry> m_entries;
     std::function<bool(SpriteHandle)> m_is_live;
+    // Released rects by size, keyed (w << 16) | h
+    std::unordered_map<uint32_t, std::vector<AtlasEntry>> m_free;
 
     mutable std::mutex m_mutex;
 
@@ -90,6 +95,9 @@ private:
      *  the rect still doesn't fit.
      *  Caller already holds m_mutex. */
     bool alloc_shelf_rect(int w, int h, int* out_x, int* out_y, const char* what);
+
+    /** Takes over a released rect of exactly w x h, zeroed. Caller already holds m_mutex. */
+    bool reuse_free_rect(int w, int h, int* out_x, int* out_y);
 
     /** True when unused sprites cover a quarter or more of the layout.
      *  Caller already holds m_mutex. */

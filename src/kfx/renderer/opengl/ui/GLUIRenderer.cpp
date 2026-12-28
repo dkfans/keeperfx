@@ -173,6 +173,12 @@ SpriteHandle GLUIRenderer::ResolveSprite(const struct TbSprite* spr)
     return h;
 }
 
+void GLUIRenderer::OnSpritesForgotten(const std::vector<SpriteHandle>& handles)
+{
+    if (m_atlas)
+        m_atlas->Release(handles);
+}
+
 void GLUIRenderer::draw_textured_quad(GpuResourceHandle shader_handle, float x, float y, float w, float h,
                                       float u0, float v0, float u1, float v1,
                                       float r, float g, float b, float a,

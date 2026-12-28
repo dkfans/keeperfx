@@ -47,6 +47,8 @@ public:
      *  at the same address would otherwise pick up the old sprite's handle
      *  and atlas pixels. Returns the number of entries dropped. */
     int32_t ForgetSprites(const struct TbSprite* first, size_t count);
+    /** Lets a renderer release what it holds for forgotten handles. */
+    virtual void OnSpritesForgotten(const std::vector<SpriteHandle>& handles) {}
 
     virtual TbResult SubmitRawSprite(int32_t x, int32_t y, const struct TbSprite* spr,
                                      KfxDrawState state);

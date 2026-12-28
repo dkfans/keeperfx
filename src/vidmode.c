@@ -551,8 +551,8 @@ static TbBool load_game_assets(TbBool force)
         exit_keeper = 1;
         return false;
     }
-    if (screen_assets == SAS_Game)
-        unload_pointer_file(true);
+    // Still loaded if a level or the menu after one left it behind
+    unload_pointer_file(true);
     release_current_assets();
     screen_assets = SAS_Game;
     game_art_low_res = screen_uses_low_res_art();

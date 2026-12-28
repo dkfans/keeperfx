@@ -66,22 +66,27 @@ int32_t IUIRenderer::ForgetSprites(const struct TbSprite* first, size_t count)
         return 0;
     const std::less<const struct TbSprite*> before;
     const struct TbSprite* const end = first + count;
-    std::lock_guard<std::mutex> guard(m_handle_mutex);
-    int32_t dropped = 0;
-    for (auto it = m_sprite_to_handle.begin(); it != m_sprite_to_handle.end(); )
+    std::vector<SpriteHandle> forgotten;
     {
-        if (!before(it->first, first) && before(it->first, end))
+        std::lock_guard<std::mutex> guard(m_handle_mutex);
+        for (auto it = m_sprite_to_handle.begin(); it != m_sprite_to_handle.end(); )
         {
-            m_handle_to_sprite.erase(it->second);
-            it = m_sprite_to_handle.erase(it);
-            ++dropped;
-        }
-        else
-        {
-            ++it;
+            if (!before(it->first, first) && before(it->first, end))
+            {
+                forgotten.push_back(it->second);
+                m_handle_to_sprite.erase(it->second);
+                it = m_sprite_to_handle.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
         }
     }
-    return dropped;
+    // Outside the lock: the atlas holds its own while asking which handles are live
+    if (!forgotten.empty())
+        OnSpritesForgotten(forgotten);
+    return (int32_t)forgotten.size();
 }
 
 void IUIRenderer::RegisterSpriteSheet(const struct TbSpriteSheet* sheet)
