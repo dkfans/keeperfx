@@ -123,8 +123,9 @@ enum SoundStackMode {
  * @param mode           SStack_Limit or SStack_Duck.
  * @param max_instances  For SStack_Limit: hard cap (clamped to >= 1).
  *                        For SStack_Duck: 0 means uncapped, >0 also caps concurrency.
+ * @param stock          Set for the shipped sounds.cfg; such rules only apply with SOUND_MIXING=BALANCED.
  */
-void sound_register_stack_policy(SoundSmplTblID smptbl_id, unsigned char mode, short max_instances);
+void sound_register_stack_policy(SoundSmplTblID smptbl_id, unsigned char mode, short max_instances, TbBool stock);
 
 /**
  * @brief Clear all registered stacking policies (samples with no policy revert to the

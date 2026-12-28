@@ -163,6 +163,14 @@ TbBool pause_music_when_game_paused(void);
 TbBool mute_audio_on_focus_lost(void);
 unsigned char get_parchment_map_fade_turns(void);
 long get_max_sound_voices(void);
+
+/** SOUND_MIXING in keeperfx.cfg: how copies of one sound stack. */
+enum SoundMixingMode {
+    SndMix_Balanced = 1, /**< Copies share a volume budget, with the stock caps. */
+    SndMix_Unlimited,    /**< Every copy at full volume. */
+    SndMix_Classic,      /**< Full volume, 100 voices, a full pool drops the new sound. */
+};
+int get_sound_mixing_mode(void);
 /******************************************************************************/
 const char *get_language_lwrstr(int lang_id);
 /******************************************************************************/

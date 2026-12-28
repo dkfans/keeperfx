@@ -265,6 +265,7 @@
     <ClCompile Include="src\config_translation.c" />
     <ClCompile Include="src\gui_vscroll.c" />
     <ClCompile Include="src\kfx\audio\AudioCallback.cpp" />
+    <ClCompile Include="src\kfx\audio\BusLimiter.cpp" />
     <ClCompile Include="src\kfx\audio\AudioDecoder.cpp" />
     <ClCompile Include="src\kfx\audio\VorbisDecoder.c" />
     <ClCompile Include="src\kfx\audio\AudioFormats.cpp" />
@@ -629,13 +630,13 @@
     <ClInclude Include="src\engine_buckets.h" />
     <ClInclude Include="src\gui_vscroll.h" />
     <ClInclude Include="src\kfx\audio\AudioCallback.h" />
+    <ClInclude Include="src\kfx\audio\BusLimiter.h" />
     <ClInclude Include="src\kfx\audio\AudioDecoder.h" />
     <ClInclude Include="src\kfx\audio\AudioFormats.h" />
     <ClInclude Include="src\kfx\audio\AudioStream.h" />
     <ClInclude Include="src\kfx\audio\AudioLog.h" />
     <ClInclude Include="src\kfx\audio\Commands.h" />
     <ClInclude Include="src\kfx\audio\SoundInternal.h" />
-    <ClInclude Include="src\kfx\audio\SoftLimiter.h" />
     <ClInclude Include="src\kfx\audio\SpscRing.h" />
     <ClInclude Include="src\kfx\audio\StreamConfig.h" />
     <ClInclude Include="src\kfx\audio\StreamConverter.h" />

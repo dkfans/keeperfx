@@ -90,6 +90,7 @@ struct sound_sample {
 struct SoundStackPolicy {
 	unsigned char mode = SStack_Limit;
 	short max_instances = 1;
+	bool stock = false;
 };
 
 extern std::array<std::vector<sound_sample>, 2> g_banks;

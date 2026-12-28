@@ -96,6 +96,9 @@ endif()
 target_sources(kfx_tests PRIVATE "${KFX_ROOT}/src/kfx/sprites/CreatureSpriteStore.cpp")
 target_include_directories(kfx_tests PRIVATE "${KFX_ROOT}/tools/save-layout/stub" ${KFX_TEST_SDL_INCLUDES})
 
+# The output limiter is self-contained.
+target_sources(kfx_tests PRIVATE "${KFX_ROOT}/src/kfx/audio/BusLimiter.cpp")
+
 # GL renderer bookkeeping that makes no GL calls.
 target_sources(kfx_tests PRIVATE
     "${KFX_ROOT}/src/kfx/renderer/opengl/atlas/ShelfPacker.cpp"

@@ -6,6 +6,7 @@
 #include "game_legacy.h"
 #include "game_merge.h"
 #include "player_data.h"
+#include <algorithm>
 #include <cmath>
 #include "post_inc.h"
 
@@ -19,6 +20,15 @@ constexpr long VOICE_STEAL_PRIORITY_GAP = 2;
 constexpr uint32_t VOICE_STEAL_GRACE_TICKS = 4;
 
 constexpr int VOICE_FLAG_BB_KING = 1;
+
+// Ten copies sum to about +3 dB over one.
+constexpr float kBudgetExponent = 0.35f;
+// STACK=duck in a mod: equal loudness however many copies play.
+constexpr float kEqualPowerExponent = 0.5f;
+
+SoundVolume scaled_volume(const VoiceSlot & slot) {
+    return static_cast<SoundVolume>(std::lround(float(slot.base_gain) * slot.duck_scale));
+}
 }
 
 Command VoiceMirror::make_command(CommandType type, size_t slot_index) const {
@@ -102,11 +112,7 @@ void VoiceMirror::release_slot(size_t slot_index) {
 void VoiceMirror::free_slot(size_t slot_index, CommandRing & commands) {
     const SoundSmplTblID finished_smptbl_id = slots_[slot_index].smptbl_id;
     release_slot(slot_index);
-    // Remaining Duck-mode instances get louder now that one has ended.
-    StackPolicy policy{};
-    if (find_stack_policy(finished_smptbl_id, policy) && policy.mode == SStack_Duck) {
-        apply_duck_gain(finished_smptbl_id, commands);
-    }
+    lost_copies_.push_back(finished_smptbl_id); // the remaining copies get louder
 }
 
 void VoiceMirror::init(size_t voice_count) {
@@ -125,27 +131,41 @@ bool VoiceMirror::push_command(CommandRing & commands, const Command & cmd) {
     return false;
 }
 
-bool VoiceMirror::find_stack_policy(SoundSmplTblID smptbl_id, StackPolicy & out) const {
-    return stack_policy_lookup_ != nullptr && stack_policy_lookup_(smptbl_id, out);
+VoiceMirror::StackRule VoiceMirror::stack_rule(SoundSmplTblID smptbl_id) const {
+    StackRule rule;
+    StackPolicy policy{};
+    if (stack_policy_lookup_ != nullptr && stack_policy_lookup_(smptbl_id, policy)
+     && (!policy.stock || shared_budget_)) {
+        rule.max_instances = policy.max_instances;
+        rule.tick_gate = policy.stock; // a mod's STACK= replaces the gate, a stock cap adds to it
+        if (policy.mode == SStack_Duck) {
+            rule.duck_exponent = policy.stock ? kBudgetExponent : kEqualPowerExponent;
+        }
+    } else if (shared_budget_) {
+        rule.duck_exponent = kBudgetExponent;
+    }
+    return rule;
 }
 
-// Recomputes duck-scaled gain for every active instance of a sample.
+// Recomputes the scaled gain of every active copy of a sample.
 void VoiceMirror::apply_duck_gain(SoundSmplTblID smptbl_id, CommandRing & commands) {
-    int count = 0;
-    for (const auto & slot : slots_) {
-        // A stolen, fading voice isn't a real instance; touching its gain would undo the silencing.
-        if (slot.emit_id != 0 && !slot.pending_free && slot.smptbl_id == smptbl_id) {
-            ++count;
-        }
+    const float exponent = stack_rule(smptbl_id).duck_exponent;
+    if (exponent <= 0.0f) {
+        return;
     }
+    // A stolen, fading voice isn't a real copy; touching its gain would undo the silencing.
+    const auto is_copy = [smptbl_id](const VoiceSlot & slot) {
+        return slot.emit_id != 0 && !slot.pending_free && slot.smptbl_id == smptbl_id;
+    };
+    const auto count = std::count_if(slots_.begin(), slots_.end(), is_copy);
     if (count == 0) {
         return;
     }
-    const float scale = 1.0f / std::sqrt(float(count));
+    const float scale = std::pow(float(count), -exponent);
     for (size_t i = 0; i < slots_.size(); ++i) {
-        const auto & slot = slots_[i];
-        if (slot.emit_id != 0 && !slot.pending_free && slot.smptbl_id == smptbl_id) {
-            push_volume(i, static_cast<SoundVolume>(std::lround(float(slot.base_gain) * scale)), commands);
+        if (is_copy(slots_[i])) {
+            slots_[i].duck_scale = scale;
+            push_volume(i, scaled_volume(slots_[i]), commands);
         }
     }
 }
@@ -153,8 +173,7 @@ void VoiceMirror::apply_duck_gain(SoundSmplTblID smptbl_id, CommandRing & comman
 SoundMilesID VoiceMirror::allocate(SoundEmitterID emit_id, uint32_t buffer_id, SoundSmplTblID smptbl_id,
         SoundVolume volume, SoundPan pan, SoundPitch pitch, char repeats, unsigned char ctype,
         long priority, bool is_positional, CommandRing & commands) {
-    StackPolicy stack_policy{};
-    const bool has_explicit_stack_policy = find_stack_policy(smptbl_id, stack_policy);
+    const StackRule rule = stack_rule(smptbl_id);
 
     // ctype 2/3: restart in place if this emitter already plays the sample.
     if (ctype == 2 || ctype == 3) {
@@ -178,41 +197,35 @@ SoundMilesID VoiceMirror::allocate(SoundEmitterID emit_id, uint32_t buffer_id, S
                 slot.priority = priority;
                 slot.tick_started = tick_counter_;
                 slot.pending_free = false; // restarted; the steal-fade is moot
-                if (has_explicit_stack_policy && stack_policy.mode == SStack_Duck) {
-                    // Rescale within a Duck-mode group instead of leaving it un-ducked.
-                    apply_duck_gain(smptbl_id, commands);
-                }
+                apply_duck_gain(smptbl_id, commands); // the restart went out at full volume
                 return slot.mss_id;
             }
         }
     }
-    // Cross-emitter stacking policy; applies only to genuinely new voices.
-    if (!has_explicit_stack_policy) {
-        // No STACK= policy: the sample starts at most once per tick.
+    // Cross-emitter stacking rules; apply only to genuinely new voices.
+    if (rule.tick_gate) {
         const auto tick_it = tick_samples_last_tick_.find(smptbl_id);
         if (tick_it != tick_samples_last_tick_.end() && tick_it->second == tick_counter_) {
             ++drops_tick_gate_;
             return 0; // dropped: already triggered this tick
         }
-    } else {
-        if (stack_policy.max_instances > 0) {
-            int active_count = 0;
-            for (const auto & slot : slots_) {
-                if (slot.emit_id != 0 && slot.smptbl_id == smptbl_id) {
-                    ++active_count;
-                }
-            }
-            if (active_count >= stack_policy.max_instances) {
-                ++drops_stack_cap_;
-                return 0; // dropped: at this sample's concurrency cap
-            }
+    }
+    if (rule.max_instances > 0) {
+        const auto copies = std::count_if(slots_.begin(), slots_.end(), [smptbl_id](const VoiceSlot & slot) {
+            return slot.emit_id != 0 && slot.smptbl_id == smptbl_id;
+        });
+        if (copies >= rule.max_instances) {
+            ++drops_stack_cap_;
+            return 0; // dropped: at this sample's concurrency cap
         }
     }
+    const size_t usable_slots = std::min(voice_limit_, slots_.size());
     for (int attempt = 0; attempt < 2; ++attempt) {
-        for (size_t i = 0; i < slots_.size(); ++i) {
+        for (size_t i = 0; i < usable_slots; ++i) {
             auto & slot = slots_[i];
             if (slot.emit_id == 0 && !slot.pending_free) {
                 slot.base_gain = volume;
+                slot.duck_scale = 1.0f;
                 SoundPitch start_pitch = pitch;
                 if (bb_king_mode_) {
                     // ben enjoyed dofi's stream so much I made random pitch an easter egg
@@ -237,19 +250,17 @@ SoundMilesID VoiceMirror::allocate(SoundEmitterID emit_id, uint32_t buffer_id, S
                 slot.smptbl_id = smptbl_id;
                 slot.priority = priority;
                 slot.tick_started = tick_counter_;
-                if (!has_explicit_stack_policy) {
+                if (rule.tick_gate) {
                     // Mark the tick only once a voice is secured, so a failed start doesn't block retries.
                     tick_samples_last_tick_[smptbl_id] = tick_counter_;
                 }
-                if (has_explicit_stack_policy && stack_policy.mode == SStack_Duck) {
-                    apply_duck_gain(smptbl_id, commands);
-                }
+                apply_duck_gain(smptbl_id, commands);
                 return slot.mss_id;
             }
         }
         // Pool full: replace the lowest-priority voice (needs a priority gap and a grace period),
         // then start the new sound in its slot on the second pass.
-        if (attempt == 1) {
+        if (attempt == 1 || !stealing_) {
             break;
         }
         VoiceSlot * steal_candidate = nullptr;
@@ -291,10 +302,11 @@ SoundMilesID VoiceMirror::allocate(SoundEmitterID emit_id, uint32_t buffer_id, S
 void VoiceMirror::set_volume(SoundEmitterID emit_id, SoundSmplTblID smptbl_id, SoundVolume volume,
         CommandRing & commands) {
     for (size_t i = 0; i < slots_.size(); ++i) {
-        const auto & slot = slots_[i];
+        auto & slot = slots_[i];
         // Skip a stolen, fading voice; updating it would undo its silencing.
         if (slot.emit_id == emit_id && slot.smptbl_id == smptbl_id && !slot.pending_free) {
-            push_volume(i, volume, commands);
+            slot.base_gain = volume;
+            push_volume(i, scaled_volume(slot), commands);
         }
     }
 }
@@ -334,6 +346,7 @@ void VoiceMirror::stop(SoundEmitterID emit_id, SoundSmplTblID smptbl_id, Command
             }
         }
     }
+    lost_copies_.push_back(smptbl_id);
 }
 
 // emit_id stays set until the VoiceFinishedEvent arrives, like StopAllSamples; stolen voices are freed now
@@ -399,6 +412,16 @@ void VoiceMirror::process_events(EventRing & events, CommandRing & commands) {
             push_stop(i, commands);
         }
     }
+    rebalance_stopped(commands); // last, so Stops are queued first
+}
+
+void VoiceMirror::rebalance_stopped(CommandRing & commands) {
+    std::sort(lost_copies_.begin(), lost_copies_.end());
+    const auto last = std::unique(lost_copies_.begin(), lost_copies_.end());
+    for (auto it = lost_copies_.begin(); it != last; ++it) {
+        apply_duck_gain(*it, commands);
+    }
+    lost_copies_.clear();
 }
 
 // The mirror can't query AL_SOURCE_STATE: a voice counts as playing until its
