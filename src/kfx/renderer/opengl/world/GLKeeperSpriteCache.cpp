@@ -144,8 +144,8 @@ void GLKeeperSpriteCache::Clear()
 
 void GLKeeperSpriteCache::BeginLevel()
 {
-    // +1: the release runs inside the old level's last frame, whose layers are stale too.
-    m_layers.SetLevelStart(m_frame + 1);
+    // Layers used only before this frame belong to the old level.
+    m_layers.SetLevelStart(m_frame);
     m_hits = 0;
     m_misses = 0;
     m_full_logged = false;

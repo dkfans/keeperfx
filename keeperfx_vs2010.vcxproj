@@ -362,8 +362,10 @@
     <ClCompile Include="src\kfx\display\DisplaySettings.cpp" />
     <ClCompile Include="src\kfx\tilesets\TileSetLoader.cpp" />
     <ClCompile Include="src\kfx\tilesets\TileSetScan.c" />
+    <ClCompile Include="src\kfx\sprites\CreatureSpriteLoader.cpp" />
     <ClCompile Include="src\kfx\sprites\CreatureSpriteStore.cpp" />
     <ClCompile Include="src\kfx\sprites\JtyFrameSource.cpp" />
+    <ClCompile Include="src\kfx\sprites\ModZipFrameSource.cpp" />
     <ClCompile Include="src\kfx\renderer\RendererThread.cpp" />
     <ClCompile Include="src\kfx\renderer\TileAtlasPacker.cpp" />
     <ClCompile Include="src\kfx\renderer\backends\SoftwareCursorLayer.cpp" />
@@ -734,10 +736,12 @@
     <ClInclude Include="src\kfx\tilesets\TileSetScan.h" />
     <ClInclude Include="src\kfx\tilesets\TileSetsLog.h" />
     <ClInclude Include="src\kfx\sprites\CreatureFrameKey.h" />
+    <ClInclude Include="src\kfx\sprites\CreatureSpriteLoader.h" />
     <ClInclude Include="src\kfx\sprites\CreatureSpriteStore.h" />
     <ClInclude Include="src\kfx\sprites\CreatureSprites.h" />
     <ClInclude Include="src\kfx\sprites\ICreatureFrameSource.h" />
     <ClInclude Include="src\kfx\sprites\JtyFrameSource.h" />
+    <ClInclude Include="src\kfx\sprites\ModZipFrameSource.h" />
     <ClInclude Include="src\kfx\sprites\SpritesLog.h" />
     <ClInclude Include="src\kfx\renderer\RendererThread.h" />
     <ClInclude Include="src\kfx\renderer\SpriteHandle.h" />

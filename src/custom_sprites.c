@@ -119,8 +119,8 @@ enum CustomLoadFlags {
 static unsigned char big_scratch_data[1024*1024*16] = {0};
 unsigned char *big_scratch = big_scratch_data;
 
-static void compress_raw(struct TbHugeSprite *sprite, unsigned char *src_buf, int x, int y, int w, int h, const uint8_t *conversion_table);
 static uint8_t *create_rgb_to_pal_table(const uint8_t *palette);
+static void load_rgb_to_pal_table(void);
 struct SheetLoadContext
 {
     struct TbSpriteSheet *sheet;
@@ -476,7 +476,9 @@ void init_custom_sprites(LevelNumber lvnum)
         ERRORLOG("Invalid level number %d for loading custom sprites", lvnum);
     }
     // The store retires the previous level's mod frames; they are freed once the renderer is done with them.
-    CreatureSprites_BeginModSet();
+    // Mod frames are decoded later, off this thread, with the palette table handed over here.
+    load_rgb_to_pal_table();
+    CreatureSprites_BeginModSet(rgb_to_pal_table, MAX_COLOR_VALUE * MAX_COLOR_VALUE * MAX_COLOR_VALUE);
     // Clear added sprites
     for (int i = 0; i < num_added_sprite; i++)
     {
@@ -559,7 +561,8 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         load_sprites_for_mod_list(lvnum, mods_conf.after_map_item, mods_conf.after_map_cnt, normal_load_flags);
     }
-
+    // Every mod frame is registered; from here the loader thread may read them.
+    CreatureSprites_SealModSet();
 }
 
 /**
@@ -817,19 +820,23 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
 
 static int read_png_icon(unzFile zip, const char *path, const char *subpath, int *icon_ptr)
 {
-    struct TbHugeSprite sprite = {0};
-    size_t sz = decode_png_to_sprite(zip, path, subpath, &sprite, NULL);
-
-    if (sz == 0)
-        return 0;
-
     if (next_free_icon >= GUI_PANEL_SPRITES_NEW)
     {
         ERRORLOG("Too many custom icons allocated");
         return 0;
     }
 
-    add_sprite(custom_sprites, sprite.SWidth, sprite.SHeight, sz, sprite.Data);
+    struct TbHugeSprite sprite = {0};
+    size_t sz = decode_png_to_sprite(zip, path, subpath, &sprite, NULL);
+
+    if (sz == 0)
+        return 0;
+
+    if (!add_sprite(custom_sprites, sprite.SWidth, sprite.SHeight, sz, sprite.Data))
+    {
+        free(sprite.Data);
+        return 0;
+    }
     free(sprite.Data);
     *icon_ptr = next_free_icon + GUI_PANEL_SPRITES_COUNT;
     next_free_icon++;
@@ -926,9 +933,8 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
         return 0;
     }
 
-    size_t sz = (sprite->SWidth + 2) * (sprite->SHeight + 3);
-
-    sprite->Data = malloc(sz);
+    const size_t capacity = compress_raw_max_size((int)sprite->SWidth, (int)sprite->SHeight);
+    sprite->Data = (capacity > 0) ? malloc(capacity) : NULL;
     if (sprite->Data == NULL)
     {
         ERRORLOG("Unable to allocate sprite data for %s/%s",
@@ -938,15 +944,20 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
         return 0;
     }
 
-    compress_raw(sprite, dst_buf,
+    size_t sz = compress_raw(sprite, dst_buf,
                  0, 0,
                  sprite->SWidth,
                  sprite->SHeight,
-                 conversion_table);
+                 conversion_table, capacity);
 
     free(dst_buf);
     spng_ctx_free(ctx);
-
+    if (sz == 0)
+    {
+        ERRORLOG("Unable to encode sprite %s/%s", path, subpath);
+        free(sprite->Data);
+        sprite->Data = NULL;
+    }
     return sz;
 }
 
@@ -1003,10 +1014,6 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
         spng_ctx_free(ctx);
         return 0;
     }
-    struct spng_plte plte = {0};
-    r = spng_get_plte(ctx, &plte);
-    // TODO: should we check palette?
-
     sprite->SWidth = ihdr.width;
     sprite->SHeight = ihdr.height;
 
@@ -1026,20 +1033,6 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
         return 0;
     }
 
-    unsigned char *dst_buf = malloc(out_size);
-    if (dst_buf == NULL)
-    {
-        spng_ctx_free(ctx);
-        return 0;
-    }
-    if (spng_decode_image(ctx, dst_buf, out_size, fmt, SPNG_DECODE_TRNS))
-    {
-        ERRORLOG("Unable to decode %s/%s", path, subpath);
-        free(dst_buf);
-        spng_ctx_free(ctx);
-        return 0;
-    }
-
     // This should be enough except rare cases like transparent checkerboard
     int dst_w = (int) context->sprite.SWidth;
     int dst_h = (int) context->sprite.SHeight;
@@ -1047,7 +1040,6 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (dst_w >= 255 || dst_h >= 255)
     {
         ERRORLOG("Sprites more than 255x255 are not supported");
-        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -1055,7 +1047,6 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (next_free_sprite >= KEEPERSPRITE_ADD_NUM)
     {
         ERRORLOG("Too many custom sprites allocated");
-        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -1064,16 +1055,17 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (ksprite == NULL)
     {
         ERRORLOG("No creature frame slot %d for %s/%s", (int)sprite_idx, path, subpath);
-        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
-    size_t sz = (dst_w + 2) * (dst_h + 3);
-    context->sprite.Data = malloc(sz);
-    if (context->sprite.Data == NULL)
+    // Only the header is read here; the pixels are decoded when the frame is first needed.
+    unz64_file_pos zip_pos = {0};
+    if ((unzGetFilePos64(zip, &zip_pos) != UNZ_OK)
+        || !CreatureSprites_RegisterModFrame((uint32_t)sprite_idx, path, subpath,
+            (uint64_t)zip_pos.pos_in_zip_directory, (uint64_t)zip_pos.num_of_file,
+            (int32_t)context->x, (int32_t)context->y, dst_w, dst_h))
     {
-        ERRORLOG("Unable to allocate sprite data for %s/%s", path, subpath);
-        free(dst_buf);
+        ERRORLOG("Unable to register creature frame %s/%s", path, subpath);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -1081,11 +1073,6 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (*context->id_ptr == 0) // First sprite for current view (FP/TD)
         *context->id_ptr = sprite_idx + KEEPERSPRITE_ADD_OFFSET;
     (*context->id_sz_ptr)++; // Add new sprite for current view (FP/TD)
-
-    compress_raw(&context->sprite, dst_buf, context->x, context->y, dst_w, dst_h, NULL);
-    free(dst_buf);
-    CreatureSprites_AdoptModFrame((uint32_t)sprite_idx, context->sprite.Data, (uint32_t)sz);
-    context->sprite.Data = NULL;
 
     if (context->ksp_first == NULL)
     {
@@ -1191,7 +1178,7 @@ static uint8_t *create_rgb_to_pal_table(const uint8_t *palette)
     return table;
 }
 
-static void load_rgb_to_pal_table()
+static void load_rgb_to_pal_table(void)
 {
     if (rgb_to_pal_table) {
         return; // already done, skip
@@ -1218,9 +1205,21 @@ static void load_rgb_to_pal_table()
     rgb_to_pal_table = create_rgb_to_pal_table(palette);
 }
 
-static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, int x, int y, int w, int h, const uint8_t *conversion_table)
+size_t compress_raw_max_size(int w, int h)
+{
+    if (w <= 0 || h <= 0)
+        return 0;
+    // Worst row alternates single opaque (2 bytes) and transparent (1 byte) pixels, plus the row terminator.
+    return (size_t)h * ((size_t)w + ((size_t)w + 1) / 2 + 1);
+}
+
+size_t compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, int x, int y, int w, int h, const uint8_t *conversion_table, size_t capacity)
 {
     #define TEST_TRANSP(x) ((x & 0xFF000000u) < 0x40000000u)
+    if (sprite == NULL || sprite->Data == NULL || capacity < compress_raw_max_size(w, h) || compress_raw_max_size(w, h) == 0)
+    {
+        return 0;
+    }
     if (conversion_table == NULL)
     {
         load_rgb_to_pal_table();
@@ -1228,7 +1227,7 @@ static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, in
     }
     if (conversion_table == NULL)
     {
-        return;
+        return 0;
     }
     unsigned char *buf = sprite->Data;
     uint32_t *src_buf = (uint32_t *) inp_buf;
@@ -1290,6 +1289,7 @@ static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, in
         src_buf += tail;
     }
     #undef TEST_TRANSP
+    return (size_t)(buf - sprite->Data);
 }
 
 #if BFDEBUG_LEVEL > 0

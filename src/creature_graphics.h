@@ -109,6 +109,8 @@ void set_creature_model_graphics(long crmodel, unsigned short frame, unsigned lo
 void set_creature_graphic(struct Thing *thing);
 void update_creature_graphic_anim(struct Thing *thing, const struct CreatureControl *cctrl);
 void update_creature_rendering_flags(struct Thing *thing);
+/** Starts background loads of every creature model's animations. Reads config only. */
+void CreatureSprites_PrefetchLevel(void);
 
 /******************************************************************************/
 #ifdef __cplusplus

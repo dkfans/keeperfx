@@ -92,6 +92,8 @@ bool JtyFrameSource::Open(const char* table_path, const char* frames_path, std::
         SPRITESERROR("Could not open the creature frame file \"%s\"", frames_path);
         return false;
     }
+    m_frames_path = frames_path;
+    m_owner_thread = std::this_thread::get_id();
     m_offsets.clear();
     m_offsets.reserve(out_meta.size() + 1);
     for (const KeeperSprite& frame : out_meta)
@@ -103,7 +105,7 @@ bool JtyFrameSource::Open(const char* table_path, const char* frames_path, std::
 
 bool JtyFrameSource::Read(uint32_t frame_id, uint8_t resolution, FrameBytes& out)
 {
-    if (resolution != CFR_32 || !m_file || (size_t)frame_id + 1 >= m_offsets.size())
+    if (resolution != CFR_32 || (size_t)frame_id + 1 >= m_offsets.size())
         return false;
     const uint32_t start = m_offsets[frame_id];
     const uint32_t end = m_offsets[frame_id + 1];
@@ -112,9 +114,16 @@ bool JtyFrameSource::Read(uint32_t frame_id, uint8_t resolution, FrameBytes& out
     const uint32_t size = end - start;
     out.bytes.reset(new uint8_t[size]);
     out.size = size;
-    if (LbFileSeek(m_file, start, Lb_FILE_SEEK_BEGINNING) < 0)
+    // A file position cannot be shared between threads; a frame is small enough to reopen per read.
+    const bool owner = std::this_thread::get_id() == m_owner_thread;
+    const TbFileHandle file = owner ? m_file : LbFileOpen(m_frames_path.c_str(), Lb_FILE_MODE_READ_ONLY);
+    if (!file)
         return false;
-    return LbFileRead(m_file, out.bytes.get(), size) == (int)size;
+    const bool ok = LbFileSeek(file, start, Lb_FILE_SEEK_BEGINNING) >= 0
+        && LbFileRead(file, out.bytes.get(), size) == (int)size;
+    if (!owner)
+        LbFileClose(file);
+    return ok;
 }
 
 JtyFrameSource::~JtyFrameSource()
