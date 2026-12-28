@@ -14,7 +14,8 @@ struct FrameBytes {
 class ICreatureFrameSource {
 public:
     virtual ~ICreatureFrameSource() = default;
-    /** Reads one frame. Game thread only. */
+    /** Reads one frame. Called from the game thread and the loader thread, so it must
+     *  be thread-safe and must not log or touch game state off the game thread. */
     virtual bool Read(uint32_t frame_id, uint8_t resolution, FrameBytes& out) = 0;
 };
 

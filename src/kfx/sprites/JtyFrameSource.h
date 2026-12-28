@@ -6,6 +6,8 @@
 #include "kfx/sprites/ICreatureFrameSource.h"
 #include "bflib_fileio.h"        // TbFileHandle
 #include "creature_graphics.h"   // struct KeeperSprite
+#include <string>
+#include <thread>
 #include <vector>
 
 class JtyFrameSource : public ICreatureFrameSource {
@@ -21,7 +23,9 @@ public:
 
 private:
     std::vector<uint32_t> m_offsets;   // data offset per frame, plus the end of the file
-    TbFileHandle m_file = nullptr;     // game-thread handle
+    TbFileHandle m_file = nullptr;     // only for the thread that called Open
+    std::thread::id m_owner_thread;
+    std::string m_frames_path;         // other threads open their own handle from this
 };
 
 #endif

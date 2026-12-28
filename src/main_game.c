@@ -61,6 +61,7 @@
 #include "vidfade.h"
 #include "vidmode.h"
 #include "custom_sprites.h"
+#include "creature_graphics.h"
 #include "gui_boxmenu.h"
 #include "sounds.h"
 #include "api.h"
@@ -215,6 +216,8 @@ static TbBool init_level(void)
     load_stats_files();
     level_load_time_phase(LevelLoadTime_GameSetup);
     check_and_auto_fix_stats();
+    // Needs both the mod frames from init_custom_sprites and the creature config just loaded.
+    CreatureSprites_PrefetchLevel();
     // Config is fully loaded and fixed up here, and the level script hasn't run
     // any commands yet: this is the baseline the save-time config overlay diffs
     // against (save-format spec 5.3/13.1 P5.3).

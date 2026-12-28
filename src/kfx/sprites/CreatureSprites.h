@@ -27,15 +27,27 @@ TbBool CreatureSprites_Init(void);
 void   CreatureSprites_Shutdown(void);
 void   CreatureSprites_Pump(void);
 
-TbBool CreatureSprites_RequireAnimation(uint32_t first_frame_id);
+/** Starts loading the animation's frames in the background; never blocks.
+ *  False if the animation is out of range. */
+TbBool CreatureSprites_RequestAnimation(uint32_t first_frame_id);
+/** Like RequestAnimation, but served after every request made for a draw. */
+TbBool CreatureSprites_PrefetchAnimation(uint32_t first_frame_id);
+/** A frame not loaded yet is read on the spot; each such read counts as a miss. */
 TbBool CreatureSprites_Acquire(uint32_t frame_id, struct CreatureFrameView* out);
+uint32_t CreatureSprites_Misses(void);
 
 struct KeeperSprite* CreatureSprites_Meta(uint32_t frame_id);
 uint32_t CreatureSprites_OriginalCount(void);
 
 struct KeeperSprite* CreatureSprites_ModMetaSlot(uint32_t slot);
-void   CreatureSprites_AdoptModFrame(uint32_t slot, unsigned char* rle_bytes, uint32_t size);
-void   CreatureSprites_BeginModSet(void);
+/** Records where a mod frame's PNG is; it is decoded when first needed. Between BeginModSet and SealModSet. */
+TbBool CreatureSprites_RegisterModFrame(uint32_t slot, const char* zip_path, const char* entry_name,
+                                       uint64_t zip_dir_pos, uint64_t zip_file_num,
+                                       int32_t x, int32_t y, int32_t width, int32_t height);
+/** conversion_table maps 6-bit RGB to palette indices; the store keeps its own copy. */
+void   CreatureSprites_BeginModSet(const uint8_t* conversion_table, uint32_t table_size);
+/** No more mod frames will be registered; they may now load in the background. */
+void   CreatureSprites_SealModSet(void);
 
 #ifdef __cplusplus
 }

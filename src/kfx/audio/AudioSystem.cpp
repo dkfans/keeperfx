@@ -22,6 +22,7 @@
 
 // Sound effects: game-thread voice bookkeeping and the audio-thread OpenAL renderer.
 kfx::audio::VoiceMirror g_voice_mirror;
+namespace { constexpr size_t kClassicVoices = 100; } // the sample limit before the audio core
 kfx::audio::AudioCallback g_audio_callback;
 kfx::audio::CommandRing g_command_ring;
 kfx::audio::EventRing g_event_ring;
@@ -224,6 +225,9 @@ extern "C" TbBool InitAudio(const SoundSettings * settings) {
 #endif
 		g_voice_mirror.init(size_t(settings->max_number_of_samples) + kfx::audio::VOICE_SPARE);
 		g_voice_mirror.set_stack_policy_lookup(lookup_stack_policy);
+		const bool classic = get_sound_mixing_mode() == SndMix_Classic;
+		g_voice_mirror.set_mixing(get_sound_mixing_mode() == SndMix_Balanced,
+			classic ? kClassicVoices : kfx::audio::MAX_VOICES, !classic);
 		g_voice_mirror.set_bb_king_mode(g_bb_king_mode);
 		// Must run after g_audio_callback.init(): buffers must live on the loopback context.
 		load_sound_banks();

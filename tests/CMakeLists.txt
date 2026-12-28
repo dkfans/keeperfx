@@ -92,6 +92,19 @@ else()
     endif()
 endif()
 
+# The creature sprite store, with the engine and its loader thread stood in by tests/sprites/stubs.cpp.
+target_sources(kfx_tests PRIVATE "${KFX_ROOT}/src/kfx/sprites/CreatureSpriteStore.cpp")
+target_include_directories(kfx_tests PRIVATE "${KFX_ROOT}/tools/save-layout/stub" ${KFX_TEST_SDL_INCLUDES})
+
+# The output limiter is self-contained.
+target_sources(kfx_tests PRIVATE "${KFX_ROOT}/src/kfx/audio/BusLimiter.cpp")
+
+# GL renderer bookkeeping that makes no GL calls.
+target_sources(kfx_tests PRIVATE
+    "${KFX_ROOT}/src/kfx/renderer/opengl/atlas/ShelfPacker.cpp"
+    "${KFX_ROOT}/src/kfx/renderer/opengl/atlas/SpriteCacheLayers.cpp"
+    "${KFX_ROOT}/src/kfx/renderer/opengl/core/GLCaps.cpp")
+
 function(kfx_save_setup target)
     target_include_directories(${target} PRIVATE
         "${KFX_ROOT}/tools/save-layout/stub" "${KFX_ROOT}/tools/save-tool" "${KFX_ROOT}/src"

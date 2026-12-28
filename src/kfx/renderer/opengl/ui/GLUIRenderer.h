@@ -46,6 +46,7 @@ public:
     // Packs into the atlas as a side effect, so every handle IUIRenderer
     // hands out is guaranteed drawable.
     SpriteHandle ResolveSprite(const struct TbSprite* spr) override;
+    void OnSpritesForgotten(const std::vector<SpriteHandle>& handles) override;
 
     void DrawFromIR(const UICommandBuffers& ui, const TextCommandBuffers& text,
                     GLTextRenderer* text_renderer);

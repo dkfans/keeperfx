@@ -350,6 +350,28 @@ int32_t get_creature_anim(struct Thing *thing, unsigned short seq_idx)
     return get_td_animation_sprite(idx);
 }
 
+void CreatureSprites_PrefetchLevel(void)
+{
+    for (ThingModel crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
+    {
+        for (unsigned short seq_idx = 0; seq_idx < CREATURE_GRAPHICS_INSTANCES; seq_idx++)
+        {
+            // These two hold icon indices, not animations.
+            if ((seq_idx == CGI_QuerySymbol) || (seq_idx == CGI_HandSymbol))
+                continue;
+            const int32_t anim = get_creature_model_graphics(crmodel, seq_idx);
+            if (anim <= 0)
+                continue;
+            // Same conversion get_creature_anim() gives a thing's anim_sprite.
+            const int32_t anim_sprite = get_td_animation_sprite(anim);
+            const TbBool is_mod = (anim_sprite >= KEEPERSPRITE_ADD_OFFSET) && (anim_sprite < KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM);
+            if (!is_mod && ((anim_sprite <= 0) || (anim_sprite >= CREATURE_FRAMELIST_LENGTH)))
+                continue;
+            CreatureSprites_PrefetchAnimation((uint32_t)keepersprite_index((unsigned short)anim_sprite));
+        }
+    }
+}
+
 void untint_thing(struct Thing *thing)
 {
     thing->tint_colour = 0;

@@ -31,6 +31,7 @@ bool GLSpriteAtlas::Init()
     m_dirty_y_min = m_h;
     m_dirty_y_max = -1;
     m_entries.clear();
+    m_free.clear();
 
     if (m_resource_mapper != nullptr)
     {
@@ -83,7 +84,7 @@ void GLSpriteAtlas::PackSprite(SpriteHandle handle, const struct TbSprite* spr)
     }
 
     int x, y;
-    if (!alloc_shelf_rect(w, h, &x, &y, "sprite")) return;
+    if (!reuse_free_rect(w, h, &x, &y) && !alloc_shelf_rect(w, h, &x, &y, "sprite")) return;
 
     uint8_t* dst = m_pixels.data() + (size_t)y * m_w + x;
     LbSpriteDecode(dst, m_w, spr->Data, w, h);
@@ -108,7 +109,7 @@ void GLSpriteAtlas::PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, i
     if (m_entries.find(handle) != m_entries.end()) return; // already packed
 
     int x, y;
-    if (!alloc_shelf_rect(w, h, &x, &y, "raw glyph")) return;
+    if (!reuse_free_rect(w, h, &x, &y) && !alloc_shelf_rect(w, h, &x, &y, "raw glyph")) return;
 
     for (int row = 0; row < h; ++row)
     {
@@ -125,6 +126,33 @@ void GLSpriteAtlas::PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, i
 
     if (y < m_dirty_y_min) m_dirty_y_min = y;
     if (y + h > m_dirty_y_max) m_dirty_y_max = y + h;
+}
+
+void GLSpriteAtlas::Release(const std::vector<SpriteHandle>& handles)
+{
+    std::lock_guard<std::mutex> guard(m_mutex);
+    for (SpriteHandle handle : handles)
+    {
+        auto it = m_entries.find(handle);
+        if (it == m_entries.end()) continue;
+        const AtlasEntry& e = it->second;
+        m_free[((uint32_t)e.w << 16) | (uint32_t)e.h].push_back(e);
+        m_entries.erase(it);
+    }
+}
+
+// Caller already holds m_mutex.
+bool GLSpriteAtlas::reuse_free_rect(int w, int h, int* out_x, int* out_y)
+{
+    auto it = m_free.find(((uint32_t)w << 16) | (uint32_t)h);
+    if (it == m_free.end() || it->second.empty())
+        return false;
+    *out_x = it->second.back().x;
+    *out_y = it->second.back().y;
+    it->second.pop_back();
+    for (int row = 0; row < h; ++row)
+        std::memset(m_pixels.data() + (size_t)(*out_y + row) * m_w + *out_x, 0, (size_t)w);
+    return true;
 }
 
 SpriteUV GLSpriteAtlas::make_sprite_uv(int x, int y, int w, int h, int tex_w, int tex_h)
@@ -210,6 +238,11 @@ bool GLSpriteAtlas::unused_share_is_large() const
         if (!m_is_live(kv.first))
             unused += (int64_t)(kv.second.w + 1) * (kv.second.h + 1);
     }
+    for (const auto& kv : m_free)
+    {
+        for (const AtlasEntry& e : kv.second)
+            unused += (int64_t)(e.w + 1) * (e.h + 1);
+    }
     return unused * 4 >= (int64_t)m_w * m_h;
 }
 
@@ -240,6 +273,7 @@ void GLSpriteAtlas::compact(int32_t target_w, int32_t target_h)
     m_h = target_h;
     m_pixels.assign((size_t)m_w * m_h, 0u);
     m_entries.clear();
+    m_free.clear();
     m_cursor_x = 1; // reserve (0,0) as a safe fallback UV
     m_shelf_y  = 0;
     m_shelf_h  = 0;

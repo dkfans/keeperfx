@@ -24,6 +24,7 @@
 extern "C" {
 #endif
 struct ObjectConfigStats;
+struct TbHugeSprite;
 
 #define SPRITE_LAST_LEVEL -1
 #define CUSTOM_ENSIGN_BASE 50
@@ -63,6 +64,12 @@ const struct TbSprite *get_panel_sprite(short sprite_idx);
 struct TbSpriteSheet *load_custom_sheet_from_zip(const char *path, const unsigned char *palette);
 int is_custom_icon(short icon_idx);
 int get_custom_icon_frame_count(short icon_idx);
+/** Largest output compress_raw can write for a w x h block. */
+size_t compress_raw_max_size(int w, int h);
+/** RLE-encodes a w x h block of RGBA pixels into sprite->Data; sprite->SWidth is the source stride.
+ *  Returns the bytes written, or 0 with nothing written if capacity is below compress_raw_max_size or there is no table.
+ *  Given a conversion table it touches no shared state, so the creature frame loader may call it. */
+size_t compress_raw(struct TbHugeSprite *sprite, unsigned char *src_buf, int x, int y, int w, int h, const uint8_t *conversion_table, size_t capacity);
 // Lens overlay data structure
 struct LensOverlayData {
     char *name;

@@ -489,6 +489,9 @@ static enum StackTokenResult parse_stack_token(const char* tok, unsigned char* o
     return StackToken_Valid;
 }
 
+// Set while the shipped fxdata/sounds.cfg is parsed, as opposed to a campaign or map override.
+static TbBool loading_stock_sounds = false;
+
 /**
  * @brief Register a stacking policy across a contiguous range of unified sample IDs
  * (used for "count" > 1, e.g. several sequential variant files registered under one name).
@@ -496,7 +499,7 @@ static enum StackTokenResult parse_stack_token(const char* tok, unsigned char* o
 static void register_stack_policy_range(SoundSmplTblID first_id, int count, unsigned char mode, short max_instances)
 {
     for (int i = 0; i < count; i++)
-        sound_register_stack_policy((SoundSmplTblID)(first_id + i), mode, max_instances);
+        sound_register_stack_policy((SoundSmplTblID)(first_id + i), mode, max_instances, loading_stock_sounds);
 }
 
 /**
@@ -560,11 +563,14 @@ static TbBool parse_sound_line(const char* buf, int32_t* pos, long len, const ch
 
     // Try to get optional count parameter
     int count = 1;
+    const int32_t after_value = *pos;
     if (get_conf_parameter_single(buf, pos, len, count_buf, sizeof(count_buf)) > 0)
     {
         int parsed_count = atoi(count_buf);
         if (parsed_count > 0)
             count = parsed_count;
+        else
+            *pos = after_value; // not a count: leave it for the alias or STACK= parsing
     }
 
     // -----------------------------------------------------------------------
@@ -891,6 +897,10 @@ static TbBool load_sounds_config_file(const char *fname, unsigned short flags)
     }
     
     TbBool result = true;
+
+    char stock_fname[2048];
+    prepare_file_path_buf(stock_fname, sizeof(stock_fname), FGrp_FxData, "sounds.cfg");
+    loading_stock_sounds = (strcmp(fname, stock_fname) == 0);
 
     parse_system_section(buf, len, fname, flags);  
     if (!parse_sounds_section(buf, len, fname, flags, "sounds"))

@@ -19,6 +19,7 @@
 #include "config_compp.h"
 #include "sound_manager.h"
 #include "custom_sprites.h"
+#include "creature_graphics.h"
 #include "front_simple.h"
 #include "frontend.h"
 #include "front_landview.h"
@@ -260,6 +261,8 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
         }
     }
     rebuild_derived_game_state();
+    // After the config overlay, so creature graphics the save changed are the ones loaded.
+    CreatureSprites_PrefetchLevel();
     return true;
 }
 

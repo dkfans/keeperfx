@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 #include "SpscRing.h"
 #include "Commands.h"
+#include "BusLimiter.h"
 
 namespace kfx::audio {
 
@@ -57,6 +58,8 @@ private:
     bool sources_created_ = false;
     std::vector<SourceSlot> slots_; // audio callback only (flush() under the stream lock)
     std::vector<float> scratch_; // interleaved stereo render buffer, reused every callback
+    BusLimiter effects_limiter_; // before music and speech, so sound effects never pump them
+    BusLimiter master_limiter_;
     CommandRing * commands_ = nullptr;
     EventRing * events_ = nullptr;
     StreamPool * streams_ = nullptr;

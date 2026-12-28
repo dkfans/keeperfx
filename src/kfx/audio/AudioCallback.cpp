@@ -4,7 +4,6 @@
 #include "bflib_basics.h"
 #include "AudioLog.h"
 #include "StreamConfig.h"
-#include "SoftLimiter.h"
 #include "sounds.h" // FULL_LOUDNESS, NORMAL_PITCH
 #include <algorithm>
 #include <cmath>
@@ -15,6 +14,8 @@ namespace kfx::audio {
 namespace {
 constexpr int kSampleRate = static_cast<int>(kCoreSampleRate);
 constexpr int kChannels = 2;
+constexpr float kEffectsCeiling = 0.891f; // -1 dBFS
+constexpr float kMasterCeiling = 0.966f; // -0.3 dBFS
 // Initial scratch size; grown only if SDL ever asks for more in one callback.
 constexpr size_t kScratchFrames = 8192;
 
@@ -117,6 +118,8 @@ bool AudioCallback::init(size_t voice_count, CommandRing & commands, EventRing &
         slots_[i].source = ids[i];
     }
     scratch_.assign(kScratchFrames * kChannels, 0.0f);
+    effects_limiter_.init(kEffectsCeiling, kSampleRate);
+    master_limiter_.init(kMasterCeiling, kSampleRate);
 
     // The default-device ID lets SDL follow OS default output changes.
     SDL_AudioSpec spec{};
@@ -251,12 +254,11 @@ void AudioCallback::render(SDL_AudioStream * stream, int additional_amount) {
             scratch_.resize(samples);
         }
         render_samples_(loopback_device_, scratch_.data(), static_cast<ALCsizei>(frames));
+        effects_limiter_.process(scratch_.data(), frames);
         if (streams_) {
             streams_->mix_into(scratch_.data(), frames);
         }
-        for (size_t i = 0; i < samples; ++i) {
-            scratch_[i] = soft_limit(scratch_[i]);
-        }
+        master_limiter_.process(scratch_.data(), frames);
         SDL_PutAudioStreamData(stream, scratch_.data(), static_cast<int>(samples * sizeof(float)));
     }
 

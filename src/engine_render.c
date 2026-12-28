@@ -7500,9 +7500,10 @@ static unsigned short get_thing_shade(struct Thing* thing)
     return shval;
 }
 
+/** Starts loading the animation without waiting; a frame still loading is read when drawn. */
 static TbBool require_keepersprite(uint32_t kspr_idx)
 {
-    return CreatureSprites_RequireAnimation(kspr_idx);
+    return CreatureSprites_RequestAnimation(kspr_idx);
 }
 
 /** Frame bytes for one draw; false if the frame is out of range or missing. */
