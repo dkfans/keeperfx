@@ -119,12 +119,14 @@ struct ReadResult {
     uint8_t *conf_data; uint32_t conf_len;
     char *lua_data; uint32_t lua_len;
     char *custom_ilvl_data; uint32_t custom_ilvl_len;
+    uint8_t *sprn_data; uint32_t sprn_len;
 };
 
-/** Encodes a full KFXS buffer (META + SCHM + NAMS + CONF + GAME + ILVL + CILD + LUA). baseline may be NULL (no
- *  level set up yet); the CONF chunk is then an empty overlay. */
+/** Encodes a full KFXS buffer (META + SCHM + NAMS + CONF + GAME + ILVL + CILD + LUA + SPRN). baseline may be NULL (no
+ *  level set up yet); the CONF chunk is then an empty overlay. sprite_names may be NULL: no SPRN chunk. */
 enum SaveResult Build(const Game *game_state, const IntralevelData *ilvl, const char *custom_ilvl_data, uint32_t custom_ilvl_len,
-    const Configs *baseline, const char *lua_data, uint32_t lua_len, const CatalogueEntry *centry, SaveBuffer *out, SaveError *err);
+    const Configs *baseline, const char *lua_data, uint32_t lua_len, const SaveBuffer *sprite_names, const CatalogueEntry *centry,
+    SaveBuffer *out, SaveError *err);
 
 /** Builds the save from the running game and writes it. */
 bool Write(IFileSystem &filesystem, const char *fname, const CatalogueEntry *centry);
