@@ -14,6 +14,7 @@
 #include "kfx/save/core/save_codec.h"
 
 struct Configs;
+struct SaveSpriteRemap;
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,9 +26,10 @@ enum SaveResult save_config_overlay_write(const struct Configs *current, const s
     struct SaveBuffer *out, struct SaveError *err);
 
 /** Applies a CONF chunk body onto cur (normally freshly loaded from config files). A path
- *  this build has no matching field for is skipped, not refused. */
+ *  this build has no matching field for is skipped, not refused. remap, when not NULL, maps the
+ *  values of graphics-number fields; one it can't map is skipped. */
 enum SaveResult save_config_overlay_apply(const uint8_t *conf_data, uint32_t conf_len,
-    struct Configs *current, struct SaveError *err);
+    struct Configs *current, const struct SaveSpriteRemap *remap, struct SaveError *err);
 /******************************************************************************/
 #ifdef __cplusplus
 }

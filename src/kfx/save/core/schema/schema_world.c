@@ -29,7 +29,7 @@ SAVE_STRUCT(Event, struct Event,
     SAVE_FIELD(struct Event, kind, SV_U8),
     SAVE_FIELD(struct Event, target, SV_I32),
     SAVE_FIELD(struct Event, lifespan_turns, SV_U32),
-    SAVE_FIELD(struct Event, icon_idx, SV_I16),
+    SAVE_FIELD_EX(struct Event, icon_idx, SV_I16, .sprite_ref = SSR_Icon, .default_value = -1),
 );
 
 SAVE_STRUCT(GoldLookup, struct GoldLookup,

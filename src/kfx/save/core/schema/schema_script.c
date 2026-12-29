@@ -89,7 +89,7 @@ SAVE_STRUCT(ScriptVariable, struct ScriptVariable,
     SAVE_FIELD(struct ScriptVariable, variable_target, SV_I32),
     SAVE_FIELD(struct ScriptVariable, variable_target_type, SV_U8),
     SAVE_FIELD(struct ScriptVariable, include_icon, SV_BOOL8),
-    SAVE_FIELD(struct ScriptVariable, icon_idx, SV_I16),
+    SAVE_FIELD_EX(struct ScriptVariable, icon_idx, SV_I16, .sprite_ref = SSR_Icon, .default_value = -1),
     SAVE_FIELD(struct ScriptVariable, is_active, SV_BOOL8),
 );
 

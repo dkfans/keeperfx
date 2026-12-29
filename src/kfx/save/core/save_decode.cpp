@@ -65,6 +65,7 @@ struct SubOp {
     FileShape file;
     BuildShape build;
     Plan *plan;
+    bool fill_defaults;                             /* build elements the file may not have get field defaults */
 };
 
 /** Both have a union: read the member the file used, if this build still has it. */
@@ -187,6 +188,26 @@ static BuildShape describe_build_field(const SaveFieldDesc *build_field, const F
     return shape;
 }
 
+/** Whether a struct, or one nested in it, has a field with a default other than zero. */
+static bool struct_has_defaults(const SaveStructDesc *desc, enum SaveMode mode, int depth)
+{
+    if (depth > SAVE_MAX_DEPTH)
+        return false;
+    for (uint32_t field_index = 0; field_index < desc->field_count; field_index++)
+    {
+        const SaveFieldDesc *field = &desc->fields[field_index];
+        if (!save_field_included(field, mode))
+            continue;
+        if (field->stored_type == SV_STRUCT)
+        {
+            if ((field->sub != nullptr) && struct_has_defaults(field->sub, mode, depth + 1))
+                return true;
+        } else if ((field->stored_type != SV_STR) && (field->stored_type != SV_UNION) && (field->default_value != 0))
+            return true;
+    }
+    return false;
+}
+
 /** Which of the file's union members this build still has, and the plan to read each one that is a struct. */
 static enum SaveResult build_union_op(SaveDecoder *decoder, const SaveFileField *file_field, const SaveFieldDesc *build_field,
     UnionOp &op, SaveError *err, int depth)
@@ -246,7 +267,7 @@ static enum SaveResult make_field_op(SaveDecoder *decoder, const SaveFileField *
     {
         Plan *plan = nullptr;
         result = build_plan(decoder, file.struct_index, build_field->sub, &plan, err, depth + 1);
-        op = SubOp{ file, build, plan };
+        op = SubOp{ file, build, plan, !build.same_dims && struct_has_defaults(build_field->sub, decoder->mode, depth + 1) };
         return result;
     }
     const bool block = build.same_dims && (file_field->stored_type == build_field->stored_type) &&
@@ -295,7 +316,11 @@ static enum SaveResult fill_plan(SaveDecoder *decoder, Plan &plan, SaveError *er
     {
         const SaveFieldDesc *build_field = &build_struct->fields[build_field_index];
         if (matched[build_field_index] || !save_field_included(build_field, decoder->mode) ||
-            (build_field->stored_type == SV_STRUCT) || (build_field->stored_type == SV_STR) || (build_field->default_value == 0))
+            (build_field->stored_type == SV_STR) || (build_field->stored_type == SV_UNION))
+            continue;
+        if ((build_field->stored_type == SV_STRUCT) ?
+                ((build_field->sub == nullptr) || !struct_has_defaults(build_field->sub, decoder->mode, depth + 1)) :
+                (build_field->default_value == 0))
             continue;
         const uint32_t count = save_field_count(build_field);
         plan.ops.emplace_back(DefaultOp{ build_field, count, build_field->mem_size / count });
@@ -429,14 +454,44 @@ static void terminate_strings(const BuildShape &build, uint8_t *base)
         base[(static_cast<size_t>(row_index) * row) + row - 1] = 0;
 }
 
-static enum SaveResult apply_default(const DefaultOp &op, uint8_t *base, SaveError *err)
+static enum SaveResult fill_struct_defaults(const SaveStructDesc *desc, uint8_t *base, uint32_t count, uint32_t elem,
+    enum SaveMode mode, SaveError *err, int depth);
+
+/** Sets count elements of a field to its default; a struct field gets the defaults of its own fields. */
+static enum SaveResult apply_default(const DefaultOp &op, uint8_t *base, enum SaveMode mode, SaveError *err, int depth)
 {
+    if (op.field->stored_type == SV_STRUCT)
+        return fill_struct_defaults(op.field->sub, base, op.count, op.elem, mode, err, depth + 1);
     SaveValue value{};
     value.neg = op.field->default_value < 0;
     value.mag = value.neg ? static_cast<uint64_t>(-static_cast<int64_t>(op.field->default_value)) : static_cast<uint64_t>(op.field->default_value);
     for (uint32_t element_index = 0; element_index < op.count; element_index++)
         if (save_value_store_mem(base + (static_cast<size_t>(element_index) * op.elem), op.elem, op.field->stored_type, &value, 1) < 0)
             return save_fail(err, SVR_Unsupported, "%s: default value doesn't fit", op.field->name);
+    return SVR_Ok;
+}
+
+static enum SaveResult fill_struct_defaults(const SaveStructDesc *desc, uint8_t *base, uint32_t count, uint32_t elem,
+    enum SaveMode mode, SaveError *err, int depth)
+{
+    if ((desc == nullptr) || (depth > SAVE_MAX_DEPTH))
+        return SVR_Ok;
+    for (uint32_t element_index = 0; element_index < count; element_index++)
+    {
+        uint8_t *element = base + (static_cast<size_t>(element_index) * elem);
+        for (uint32_t field_index = 0; field_index < desc->field_count; field_index++)
+        {
+            const SaveFieldDesc *field = &desc->fields[field_index];
+            if (!save_field_included(field, mode) || (field->stored_type == SV_STR) || (field->stored_type == SV_UNION) ||
+                ((field->stored_type != SV_STRUCT) && (field->default_value == 0)))
+                continue;
+            const uint32_t field_count = save_field_count(field);
+            const enum SaveResult result = apply_default(DefaultOp{ field, field_count, field->mem_size / field_count },
+                element + field->offset, mode, err, depth);
+            if (result != SVR_Ok)
+                return result;
+        }
+    }
     return SVR_Ok;
 }
 
@@ -497,7 +552,7 @@ private:
 
     enum SaveResult Apply(const Target &target, const DefaultOp &op)
     {
-        return apply_default(op, target.dst + op.field->offset, err_);
+        return apply_default(op, target.dst + op.field->offset, decoder_->mode, err_, target.depth);
     }
 
     enum SaveResult Apply(const Target &target, const SkipOp &op)
@@ -532,7 +587,8 @@ private:
         }
         if (!op.build.same_dims && (build_field->stored_type != SV_STR) && (build_field->default_value != 0))
         {
-            const enum SaveResult result = apply_default(DefaultOp{ build_field, op.build.count, op.build.elem }, base, err_);
+            const enum SaveResult result = apply_default(DefaultOp{ build_field, op.build.count, op.build.elem }, base,
+                decoder_->mode, err_, target.depth);
             if (result != SVR_Ok)
                 return result;
         }
@@ -551,6 +607,13 @@ private:
     enum SaveResult Apply(const Target &target, const SubOp &op)
     {
         uint8_t *base = target.dst + op.build.field->offset;
+        if (op.fill_defaults)
+        {
+            const enum SaveResult result = fill_struct_defaults(op.build.field->sub, base, op.build.count, op.build.elem,
+                decoder_->mode, err_, target.depth + 1);
+            if (result != SVR_Ok)
+                return result;
+        }
         for (uint32_t element_index = 0; element_index < op.file.count; element_index++)
         {
             uint32_t build_element_index;

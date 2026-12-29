@@ -333,6 +333,7 @@
     <ClCompile Include="src\kfx\save\SaveContinue.cpp" />
     <ClCompile Include="src\kfx\save\SaveGameFile.cpp" />
     <ClCompile Include="src\kfx\save\SaveManager.cpp" />
+    <ClCompile Include="src\kfx\save\SaveSpriteNames.cpp" />
     <ClCompile Include="src\kfx\save\SaveReplayHeader.cpp" />
     <ClCompile Include="src\kfx\save\SaveUnionSelectors.cpp" />
     <ClCompile Include="src\kfx\save\SaveRecordFiles.cpp" />
@@ -714,6 +715,7 @@
     <ClInclude Include="src\kfx\save\core\save_config_overlay.h" />
     <ClInclude Include="src\kfx\save\SaveManager.h" />
     <ClInclude Include="src\kfx\save\SaveManager_Internal.h" />
+    <ClInclude Include="src\kfx\save\SaveSpriteNames.h" />
     <ClInclude Include="src\kfx\save\SaveTypes.h" />
     <ClInclude Include="src\kfx\save\SaveUnionArms.h" />
     <ClInclude Include="src\kfx\save\core\save_inspect.h" />

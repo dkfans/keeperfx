@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "kfx/save/SaveManager_Internal.h"
+#include "kfx/save/SaveSpriteNames.h"
 #include "kfx/save/core/save_bytes.h"
 #include "kfx/save/core/save_inspect.h"
 #include "kfx/save/core/save_migrate.h"
@@ -27,7 +28,8 @@
 namespace savegame {
 
 enum SaveResult Build(const Game *game_state, const IntralevelData *ilvl, const char *custom_ilvl_data, uint32_t custom_ilvl_len,
-    const Configs *baseline, const char *lua_data, uint32_t lua_len, const CatalogueEntry *centry, SaveBuffer *out, SaveError *err)
+    const Configs *baseline, const char *lua_data, uint32_t lua_len, const SaveBuffer *sprite_names, const CatalogueEntry *centry,
+    SaveBuffer *out, SaveError *err)
 {
     SaveBufferOwner meta, schema_buffer, nams, conf, gamebuf, ilvlbuf;
     uint32_t root_count;
@@ -64,6 +66,8 @@ enum SaveResult Build(const Game *game_state, const IntralevelData *ilvl, const 
         succeeded = succeeded && (save_chunk_add(out, SCID_CustomIntralevelData, 0, custom_ilvl_data, custom_ilvl_len, false) == 0);
     if (lua_len > 0)
         succeeded = succeeded && (save_chunk_add(out, SCID_Lua, 0, lua_data, lua_len, true) == 0);
+    if ((sprite_names != nullptr) && (sprite_names->len > 0))
+        succeeded = succeeded && (save_chunk_add_buffer(out, SCID_SpriteNames, 0, sprite_names, true) == 0);
     if ((result == SVR_Ok) && !succeeded)
         result = save_fail(err, SVR_NoMemory, "out of memory");
     if (result != SVR_Ok)
@@ -88,7 +92,11 @@ bool Write(IFileSystem &filesystem, const char *fname, const CatalogueEntry *cen
         free(lua_data);
         return false;
     }
-    enum SaveResult result = Build(&game, &intralvl, custom_intralevel_data, custom_intralevel_data_len, conf_baseline, lua_data, (uint32_t)lua_len, centry, &out, &err);
+    SaveBufferOwner sprite_names;
+    enum SaveResult result = WriteSpriteNames(&sprite_names, &err);
+    if (result == SVR_Ok)
+        result = Build(&game, &intralvl, custom_intralevel_data, custom_intralevel_data_len, conf_baseline, lua_data, (uint32_t)lua_len,
+            &sprite_names, centry, &out, &err);
     free(lua_data);
     if (result != SVR_Ok)
     {
@@ -110,7 +118,7 @@ struct RawChunk {
 };
 
 struct RawChunks {
-    RawChunk meta, schema, nams, conf, game, ilvl, custom_ilvl, lua;
+    RawChunk meta, schema, nams, conf, game, ilvl, custom_ilvl, lua, sprn;
     uint16_t minor = 0;     /* the file's schema revision */
 };
 
@@ -126,6 +134,7 @@ RawChunk *chunk_for(RawChunks &chunks, uint32_t id)
     case SCID_Level:  return &chunks.ilvl;
     case SCID_Lua:    return &chunks.lua;
     case SCID_CustomIntralevelData: return &chunks.custom_ilvl;
+    case SCID_SpriteNames: return &chunks.sprn;
     default:          return nullptr;   /* a chunk from a newer build that isn't required: skipped */
     }
 }
@@ -240,6 +249,7 @@ enum SaveResult Read(IFileSystem &filesystem, const char *fname, CatalogueEntry 
         out->conf_data = chunks.conf.data.release(); out->conf_len = chunks.conf.len;
         out->lua_data = reinterpret_cast<char *>(chunks.lua.data.release()); out->lua_len = chunks.lua.len;
         out->custom_ilvl_data = reinterpret_cast<char *>(chunks.custom_ilvl.data.release()); out->custom_ilvl_len = chunks.custom_ilvl.len;
+        out->sprn_data = chunks.sprn.data.release(); out->sprn_len = chunks.sprn.len;
     }
     return result;
 }
@@ -250,6 +260,7 @@ void FreeReadResult(ReadResult *out)
     free(out->conf_data);
     free(out->lua_data);
     free(out->custom_ilvl_data);
+    free(out->sprn_data);
     memset(out, 0, sizeof(*out));
 }
 

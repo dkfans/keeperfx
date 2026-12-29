@@ -424,7 +424,7 @@ static TbBool apply_resync_config(const char *conf_data, uint32_t conf_len)
         memcpy(&game.conf, conf_baseline, sizeof(game.conf));
     }
     struct SaveError save_err;
-    if (save_config_overlay_apply((const uint8_t *)conf_data, conf_len, &game.conf, &save_err) != SVR_Ok) {
+    if (save_config_overlay_apply((const uint8_t *)conf_data, conf_len, &game.conf, NULL, &save_err) != SVR_Ok) {
         ERRORLOG("Resync config apply failed: %s", save_err.message);
         return false;
     }

@@ -78,6 +78,8 @@ static struct NamedCommand added_icons[GUI_PANEL_SPRITES_NEW];
 static unsigned char added_icon_frame_count[GUI_PANEL_SPRITES_NEW];
 static int num_added_sprite = 0;
 static int num_added_icons = 0;
+// Frames of each view of a named animation, by its first top-down frame (first_id - KEEPERSPRITE_ADD_OFFSET)
+static uint16_t added_sprite_frames[KEEPERSPRITE_ADD_NUM];
 
 #define MAX_CUSTOM_ENSIGNS 64
 
@@ -489,6 +491,7 @@ void init_custom_sprites(LevelNumber lvnum)
     }
     num_added_sprite = 0;
     memset(added_sprites, 0, sizeof(added_sprites));
+    memset(added_sprite_frames, 0, sizeof(added_sprite_frames));
 
     // Clear added icons
     for (int i = 0; i < num_added_icons; i++)
@@ -1504,6 +1507,7 @@ static int process_sprite_from_list(const char *path, unzFile zip, int idx, VALU
         WARNLOG("Unable to collect sprites from %s", path);
         return 0;
     }
+    added_sprite_frames[context.td_id - KEEPERSPRITE_ADD_OFFSET] = (uint16_t)context.td_sz;
 
     struct NamedCommand key = {name, 0};
     struct NamedCommand *spr = bsearch(&key, added_sprites, num_added_sprite, sizeof(added_sprites[0]),
@@ -2820,6 +2824,51 @@ int32_t get_icon_id(const char *name)
         return 0;
 
     return bad_icon_id; // -1 is used by SPELLBOOK_POSS etc
+}
+
+static void fill_graphics_entry(enum CustomGraphicsKind kind, const struct NamedCommand *named, struct CustomGraphicsEntry *entry)
+{
+    entry->name = named->name;
+    entry->first_id = named->num;
+    entry->fp_first_id = 0;
+    entry->frames = 0;
+    if (kind == CGK_Animation)
+    {
+        const int32_t slot = named->num - KEEPERSPRITE_ADD_OFFSET;
+        if ((slot >= 0) && (slot < KEEPERSPRITE_ADD_NUM))
+        {
+            entry->fp_first_id = td_to_fp_sprite_add[slot];
+            entry->frames = added_sprite_frames[slot];
+        }
+    }
+    else
+    {
+        entry->frames = get_custom_icon_frame_count((short)named->num);
+    }
+}
+
+int custom_graphics_count(enum CustomGraphicsKind kind)
+{
+    return (kind == CGK_Animation) ? num_added_sprite : num_added_icons;
+}
+
+TbBool custom_graphics_at(enum CustomGraphicsKind kind, int idx, struct CustomGraphicsEntry *entry)
+{
+    if ((idx < 0) || (idx >= custom_graphics_count(kind)))
+        return false;
+    fill_graphics_entry(kind, (kind == CGK_Animation) ? &added_sprites[idx] : &added_icons[idx], entry);
+    return true;
+}
+
+TbBool custom_graphics_find(enum CustomGraphicsKind kind, const char *name, struct CustomGraphicsEntry *entry)
+{
+    struct NamedCommand key = {name, 0};
+    const struct NamedCommand *table = (kind == CGK_Animation) ? added_sprites : added_icons;
+    const struct NamedCommand *found = bsearch(&key, table, custom_graphics_count(kind), sizeof(table[0]), &cmp_named_command);
+    if (found == NULL)
+        return false;
+    fill_graphics_entry(kind, found, entry);
+    return true;
 }
 
 int32_t get_anim_id(const char *name, struct ObjectConfigStats *objst)

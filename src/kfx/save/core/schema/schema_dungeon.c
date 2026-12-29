@@ -612,7 +612,7 @@ SAVE_STRUCT(DungeonCamera, struct DungeonCamera,
 );
 
 SAVE_STRUCT(UserState, struct UserState,
-    SAVE_FIELD(struct UserState, reconnect_player_id, SV_I8),
+    SAVE_FIELD_EX(struct UserState, reconnect_player_id, SV_I8, .default_value = PLAYER_NONE),
     SAVE_STRING(struct UserState, name),  /* plain-char */
     SAVE_FIELD(struct UserState, init_flags, SV_U8),
     SAVE_FIELD(struct UserState, additional_flags, SV_U8),
@@ -640,7 +640,7 @@ SAVE_STRUCT(UserState, struct UserState,
     SAVE_FIELD(struct UserState, fp_hand_y, SV_I32),
     SAVE_FIELD(struct UserState, fp_hand_drop_turn, SV_U32),
     SAVE_FIELD(struct UserState, fp_hand_drop_z, SV_I32),
-    SAVE_FIELD(struct UserState, player_id, SV_I8),
+    SAVE_FIELD_EX(struct UserState, player_id, SV_I8, .default_value = PLAYER_NONE),
     SAVE_FIELD(struct UserState, hand_animationId, SV_I32),
     SAVE_FIELD(struct UserState, hand_animation_until_turn, SV_U32),
     SAVE_FIELD(struct UserState, thing_under_hand, SV_I16),
