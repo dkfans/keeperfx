@@ -100,117 +100,74 @@ int fastUnzClearCache()
 
 /* end of zip stuff */
 
-struct MapZipList find_map_zips(LevelNumber lvnum, const char *mod_dir)
+void find_map_zips(LevelNumber lvnum, const char *mod_dir, VALUE *paths)
 {
-    struct MapZipList zips = {0};
+    value_init_array(paths);
     char prefix[32];
     size_t prefix_len = snprintf(prefix, sizeof(prefix), "map%05d.", lvnum);
     short group = get_level_fgroup(lvnum);
-    const char *pattern = prepare_file_fmtpath_mod(mod_dir, group, "%s*zip", prefix);
+    char pattern[40];
+    snprintf(pattern, sizeof(pattern), "%s*zip", prefix);
+    char path[PATH_MAX];
+    prepare_file_path_buf_mod(path, sizeof(path), mod_dir, group, pattern);
     struct TbFileEntry entry;
-    struct TbFileFind *files = LbFileFindFirst(pattern, &entry);
+    struct TbFileFind *files = LbFileFindFirst(path, &entry);
     if (files == NULL) {
-        return zips;
+        return;
     }
     do {
-        const char *name = entry.Filename;
-        if (strncasecmp(name, prefix, prefix_len) != 0) {
+        if (strncasecmp(entry.Filename, prefix, prefix_len) != 0) {
             continue;
         }
-        const char *suffix = name + prefix_len;
-        const char *extension = strrchr(suffix, '.');
-        TbBool legacy = strcasecmp(suffix, "zip") == 0;
-        if (!legacy && (extension == NULL || extension == suffix || strcasecmp(extension, ".zip") != 0)) {
+        const char *suffix = entry.Filename + prefix_len;
+        size_t index = 0;
+        if (strcasecmp(suffix, "zip") != 0) {
+            const char *ext = strrchr(suffix, '.');
+            if (ext == NULL || ext == suffix || strcasecmp(ext, ".zip") != 0) {
+                continue;
+            }
+            index = value_array_size(paths);
+        }
+        prepare_file_path_buf_mod(path, sizeof(path), mod_dir, group, entry.Filename);
+        if (path[0] == 0) {
             continue;
         }
-        char path[PATH_MAX];
-        prepare_file_path_buf_mod(path, sizeof(path), mod_dir, group, name);
-        if (path[0] == '\0') {
-            continue;
-        }
-        char **paths = realloc(zips.paths, (zips.count + 1) * sizeof(*paths));
-        if (paths == NULL) {
-            ERRORLOG("Cannot allocate map archive list");
-            break;
-        }
-        zips.paths = paths;
-        char *copy = strdup(path);
-        if (copy == NULL) {
+        VALUE *item = value_array_insert(paths, index);
+        if (item == NULL || value_init_string(item, path) != 0) {
             ERRORLOG("Cannot allocate map archive path");
+            value_fini(paths);
+            value_init_array(paths);
             break;
         }
-        size_t index = zips.count;
-        if (legacy) {
-            memmove(paths + 1, paths, zips.count * sizeof(*paths));
-            index = 0;
-        }
-        paths[index] = copy;
-        zips.count++;
     } while (LbFileFindNext(files, &entry) >= 0);
     LbFileFindEnd(files);
-    return zips;
 }
 
-void free_map_zips(struct MapZipList *zips)
+static TbBool read_current_entry(unzFile zip, const char *path, const char *entry_name, unsigned char **out_data, size_t *out_size)
 {
-    for (size_t i = 0; i < zips->count; i++) {
-        free(zips->paths[i]);
-    }
-    free(zips->paths);
-}
-
-static TbBool read_zip_entry(const char *fname, const char *entry_name, unsigned char **out_data, size_t *out_size)
-{
-    unzFile zip = unzOpen(fname);
-    if (zip == NULL)
-    {
+    unz_file_info64 info;
+    if (unzGetCurrentFileInfo64(zip, &info, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK) {
         return false;
     }
-
-    TbBool ok = false;
-    if (UNZ_OK == fastUnzConstructCache(zip))
-    {
-        if (UNZ_OK == fastUnzLocateFile(zip, entry_name, 0))
-        {
-            unz_file_info64 zip_info = {0};
-            if (UNZ_OK == unzGetCurrentFileInfo64(zip, &zip_info, NULL, 0, NULL, 0, NULL, 0))
-            {
-                if (zip_info.uncompressed_size > 32 * 1024 * 1024)
-                {
-                    WARNLOG("Zip entry too large: '%s' in '%s'", entry_name, fname);
-                }
-                else
-                {
-                    unsigned char *data = malloc((size_t)zip_info.uncompressed_size);
-                    if (data != NULL)
-                    {
-                        if (UNZ_OK == unzOpenCurrentFile(zip))
-                        {
-                            if (unzReadCurrentFile(zip, data, zip_info.uncompressed_size) == (int)zip_info.uncompressed_size)
-                            {
-                                *out_data = data;
-                                *out_size = (size_t)zip_info.uncompressed_size;
-                                ok = true;
-                            }
-                            else
-                            {
-                                WARNLOG("Failed to read '%s' from '%s'", entry_name, fname);
-                                free(data);
-                            }
-                            unzCloseCurrentFile(zip);
-                        }
-                        else
-                        {
-                            free(data);
-                        }
-                    }
-                }
-            }
-        }
-        fastUnzClearCache();
+    if (info.uncompressed_size > 32 * 1024 * 1024) {
+        WARNLOG("Zip entry too large: '%s' in '%s'", entry_name, path);
+        return false;
     }
-    unzClose(zip);
-    return ok;
+    size_t size = (size_t)info.uncompressed_size;
+    unsigned char *data = malloc(size);
+    if (data == NULL || unzOpenCurrentFile(zip) != UNZ_OK) {
+        free(data);
+        return false;
+    }
+    int bytes = unzReadCurrentFile(zip, data, size);
+    if (unzCloseCurrentFile(zip) != UNZ_OK || bytes != (int)size) {
+        WARNLOG("Failed to read '%s' from '%s'", entry_name, path);
+        free(data);
+        return false;
+    }
+    *out_data = data;
+    *out_size = size;
+    return true;
 }
 
 TbBool read_map_zip_entry(LevelNumber lvnum, const char *entry_name, unsigned char **out_data, size_t *out_size)
@@ -220,11 +177,22 @@ TbBool read_map_zip_entry(LevelNumber lvnum, const char *entry_name, unsigned ch
     }
     *out_data = NULL;
     *out_size = 0;
-    struct MapZipList zips = find_map_zips(lvnum, NULL);
+    VALUE paths;
+    find_map_zips(lvnum, NULL, &paths);
     TbBool found = false;
-    for (size_t i = zips.count; i > 0 && !found; i--) {
-        found = read_zip_entry(zips.paths[i - 1], entry_name, out_data, out_size);
+    for (size_t i = value_array_size(&paths); i > 0 && !found; i--) {
+        const char *path = value_string(value_array_get(&paths, i - 1));
+        unzFile zip = unzOpen(path);
+        if (zip == NULL) {
+            continue;
+        }
+        fastUnzConstructCache(zip);
+        if (fastUnzLocateFile(zip, entry_name, 0) == UNZ_OK) {
+            found = read_current_entry(zip, path, entry_name, out_data, out_size);
+        }
+        fastUnzClearCache();
+        unzClose(zip);
     }
-    free_map_zips(&zips);
+    value_fini(&paths);
     return found;
 }

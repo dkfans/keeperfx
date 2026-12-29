@@ -368,11 +368,13 @@ void show_ignored_fxdata_zip_messages(void)
 
 static void load_map_sprites(LevelNumber lvnum, const char *mod_dir, unsigned int load_flags)
 {
-    struct MapZipList zips = find_map_zips(lvnum, mod_dir);
-    for (size_t i = 0; i < zips.count; i++) {
-        load_file_sprites(zips.paths[i], zips.paths[i], load_flags);
+    VALUE paths;
+    find_map_zips(lvnum, mod_dir, &paths);
+    for (size_t i = 0; i < value_array_size(&paths); i++) {
+        const char *path = value_string(value_array_get(&paths, i));
+        load_file_sprites(path, path, load_flags);
     }
-    free_map_zips(&zips);
+    value_fini(&paths);
 }
 
 void load_sprites_for_multi_front(LevelNumber lvnum)

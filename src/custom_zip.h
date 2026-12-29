@@ -46,13 +46,8 @@ int fastUnzConstructCache(unzFile zip);
  */
 int fastUnzClearCache(void);
 
-struct MapZipList {
-    char **paths;
-    size_t count;
-};
-
-struct MapZipList find_map_zips(LevelNumber lvnum, const char *mod_dir);
-void free_map_zips(struct MapZipList *zips);
+struct VALUE;
+void find_map_zips(LevelNumber lvnum, const char *mod_dir, struct VALUE *paths);
 
 /**
  * @brief Read a single named entry from the map archives into a freshly
