@@ -366,11 +366,18 @@ void show_ignored_fxdata_zip_messages(void)
     LbFileFindEnd(ff);
 }
 
+static void load_map_sprites(LevelNumber lvnum, const char *mod_dir, unsigned int load_flags)
+{
+    struct MapZipList zips = find_map_zips(lvnum, mod_dir);
+    for (size_t i = 0; i < zips.count; i++) {
+        load_file_sprites(zips.paths[i], zips.paths[i], load_flags);
+    }
+    free_map_zips(&zips);
+}
+
 void load_sprites_for_multi_front(LevelNumber lvnum)
 {
-    char *fname = prepare_file_fmtpath(get_level_fgroup(lvnum), "map%05lu.zip", lvnum);
-    if (LbFileExists(fname))
-        load_file_sprites(fname, "lof map file", campaign_load_flags);
+    load_map_sprites(lvnum, NULL, campaign_load_flags);
 }
 
 /* @comment
@@ -380,8 +387,8 @@ static void load_sprites_for_mod(LevelNumber lvnum, const struct ModConfigItem *
 {
 
     const struct ModExistState *mod_state = &mod_item->state;
-    char* fname = NULL, *dname = NULL;
-    char mod_dir[256] = {0}, desc[256] = {0};;
+    char *dname = NULL;
+    char mod_dir[256] = {0}, desc[256] = {0};
     sprintf(mod_dir, "%s/%s", MODS_DIR_NAME, mod_item->name);
 
     if (mod_state->fx_data)
@@ -404,14 +411,8 @@ static void load_sprites_for_mod(LevelNumber lvnum, const struct ModConfigItem *
         }
     }
 
-    if (mod_state->cmpg_lvls)
-    {
-        fname = prepare_file_fmtpath_mod(mod_dir, FGrp_CmpgLvls, "map%05lu.zip", lvnum);
-        if (strlen(fname) > 0 && LbFileExists(fname))
-        {
-            sprintf(desc, "Mod[%s] CmpgLvls file", mod_item->name);
-            load_file_sprites(fname, desc, load_flags);
-        }
+    if (mod_state->cmpg_lvls) {
+        load_map_sprites(lvnum, mod_dir, load_flags);
     }
 }
 
@@ -556,9 +557,7 @@ void init_custom_sprites(LevelNumber lvnum)
         load_sprites_for_mod_list(lvnum, mods_conf.after_campaign_item, mods_conf.after_campaign_cnt, normal_load_flags);
     }
 
-    char *fname = prepare_file_fmtpath(get_level_fgroup(lvnum), "map%05lu.zip", lvnum);
-    if (LbFileExists(fname))
-        load_file_sprites(fname, "Main CmpgLvls file", normal_load_flags);
+    load_map_sprites(lvnum, NULL, normal_load_flags);
 
     if (mods_conf.after_map_cnt > 0)
     {
