@@ -209,34 +209,19 @@ struct Thing* script_process_new_corpse(ThingModel tngmodel, MapSubtlCoord stl_x
 
 TbBool script_new_creature_type(const char *name)
 {
-    if (game.conf.crtr_conf.model_count >= CREATURE_TYPES_MAX)
-    {
+    if (get_id(creature_desc, name) >= 0) {
+        return true;
+    }
+    int32_t i = game.conf.crtr_conf.model_count;
+    if (!append_creature_type(name)) {
         SCRPTERRLOG("Cannot increase creature type count for creature type '%s', already at maximum %d types.", name, CREATURE_TYPES_MAX);
         return false;
     }
-    for (int j = 0; j < (game.conf.crtr_conf.model_count - 1); j++)
-    {
-        if (strcmp(creature_desc[j].name, name) == 0)
-        {
-            SCRPTERRLOG("Trying to add creature type that already exists: %s", name);
-            return false;
-        }
-    }
-    int i = game.conf.crtr_conf.model_count;
-    game.conf.crtr_conf.model_count++;
-    snprintf(game.conf.crtr_conf.model[i].name, COMMAND_WORD_LEN, "%s", name);
-    creature_desc[i - 1].name = game.conf.crtr_conf.model[i].name;
-    creature_desc[i - 1].num = i;
-    
-    if (load_default_creaturemodel_config(i, 0))
-    {
+    if (load_default_creaturemodel_config(i, 0)) {
         SCRPTLOG("Adding creature type %s and increasing creature types to %d", creature_code_name(i), game.conf.crtr_conf.model_count - 1);
         return true;
     }
-    else
-    {
-        SCRPTERRLOG("Failed to load config for creature '%s'(%d).", game.conf.crtr_conf.model[i].name, i);
-    }
+    SCRPTERRLOG("Failed to load config for creature '%s'(%d).", game.conf.crtr_conf.model[i].name, i);
     return false;
 }
 

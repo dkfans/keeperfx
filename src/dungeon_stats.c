@@ -56,6 +56,7 @@ TbBool load_stats_files(void)
 
     //first preload some configs which contain names that are used in other cfgs in ListOnly mode
     load_config(&keeper_creaturetp_file_data,   CnfLd_ListOnly);
+    discover_creature_types();
     load_config(&keeper_terrain_file_data,      CnfLd_ListOnly);
     load_config(&keeper_objects_file_data,      CnfLd_ListOnly);
     load_config(&keeper_trapdoor_file_data,     CnfLd_ListOnly);

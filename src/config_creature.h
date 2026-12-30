@@ -438,6 +438,7 @@ struct CreatureConfig {
 /******************************************************************************/
 extern const struct ConfigFileData keeper_creaturetp_file_data;
 extern struct NamedCommand creature_desc[];
+TbBool append_creature_type(const char *name);
 extern struct NamedCommand angerjob_desc[];
 extern struct NamedCommand creaturejob_desc[];
 extern struct NamedCommand attackpref_desc[];

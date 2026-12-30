@@ -610,11 +610,27 @@ static void reset_creature_list(void)
     }
 }
 
+TbBool append_creature_type(const char *name)
+{
+    int32_t model = game.conf.crtr_conf.model_count;
+    if (model >= CREATURE_TYPES_MAX) {
+        return false;
+    }
+    char *model_name = game.conf.crtr_conf.model[model].name;
+    snprintf(model_name, COMMAND_WORD_LEN, "%s", name);
+    creature_desc[model - 1].name = model_name;
+    creature_desc[model - 1].num = model;
+    game.conf.crtr_conf.model_count++;
+    return true;
+}
+
 TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config_textname, unsigned short flags)
 {
     // Initialize block data
     if ((flags & CnfLd_AcceptPartial) == 0) {
-        reset_creature_list();
+        if (!(flags & CnfLd_PreListed)) {
+            reset_creature_list();
+        }
         game.conf.crtr_conf.jobs_count = 1;
         game.conf.crtr_conf.angerjobs_count = 1;
         game.conf.crtr_conf.attacktypes_count = 1;
@@ -647,6 +663,9 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
         {
         case ReplaceCreatures:
         case AddCreatures: {
+            if (flags & CnfLd_PreListed) {
+                break;
+            }
             if (cmd_num == ReplaceCreatures && game.conf.crtr_conf.model_count > 1) {
                 reset_creature_list();
             }
@@ -655,16 +674,11 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
                 if (cmd_num == AddCreatures && get_id(creature_desc, word_buf) >= 0) {
                     continue;
                 }
-                n = game.conf.crtr_conf.model_count;
-                if (n >= CREATURE_TYPES_MAX) {
+                if (!append_creature_type(word_buf)) {
                     CONFWRNLOG("Too many species defined with \"%s\" in [%s] block of %s file.",
                         COMMAND_TEXT(cmd_num), block_name, config_textname);
                     break;
                 }
-                snprintf(game.conf.crtr_conf.model[n].name, COMMAND_WORD_LEN, "%s", word_buf);
-                creature_desc[n - 1].name = game.conf.crtr_conf.model[n].name;
-                creature_desc[n - 1].num = n;
-                game.conf.crtr_conf.model_count++;
             }
             break;
         }
