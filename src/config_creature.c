@@ -646,14 +646,12 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
         switch (cmd_num)
         {
         case ReplaceCreatures:
-        case AddCreatures:
+        case AddCreatures: {
             if (cmd_num == ReplaceCreatures && game.conf.crtr_conf.model_count > 1) {
                 reset_creature_list();
             }
-            while (get_conf_parameter_single(buf, &pos, len, word_buf, sizeof(word_buf)) > 0) {
-                if (word_buf[0] == ';') {
-                    break;
-                }
+            int32_t list_end = pos + strcspn(buf + pos, ";\r\n");
+            while (get_conf_parameter_single(buf, &pos, list_end, word_buf, sizeof(word_buf)) > 0) {
                 if (cmd_num == AddCreatures && get_id(creature_desc, word_buf) >= 0) {
                     continue;
                 }
@@ -669,6 +667,7 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
                 game.conf.crtr_conf.model_count++;
             }
             break;
+        }
         case 2: // JOBSCOUNT
             if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
             {
