@@ -7883,3 +7883,9 @@ msgstr "Défilement de la molette vers la gauche"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Défilement de la molette vers la droite"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Des définitions manquent. Vérifiez les fichiers fournis avec cette carte."

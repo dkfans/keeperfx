@@ -523,6 +523,7 @@ enum GUIStrings {
     GUIStr_NetLevelPacks,
     GUIStr_MouseScrollWheelLeft,
     GUIStr_MouseScrollWheelRight,
+    GUIStr_MissingMapTypes,
     GuiStrEnd
 };
 

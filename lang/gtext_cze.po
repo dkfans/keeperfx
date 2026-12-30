@@ -7631,3 +7631,9 @@ msgstr "Rolovací kolečko doleva"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Rolovací kolečko doprava"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Chybí definice mapy. Zkontrolujte soubory dodané s mapou."

@@ -214,6 +214,8 @@ TbBool thing_create_thing(struct InitThing *itng)
     return true;
 }
 
+char missing_placement_types[TEXT_BUFFER_LENGTH];
+
 TbBool thing_create_thing_adv(VALUE *init_data)
 {
     int owner = value_int32(value_dict_get(init_data, "Ownership"));
@@ -233,6 +235,15 @@ TbBool thing_create_thing_adv(VALUE *init_data)
         model = value_parse_model(oclass, subtype);
         if (model == -1) {
             const char *name = value_string(subtype);
+            char entry[COMMAND_WORD_LEN + 32];
+            snprintf(entry, sizeof(entry), "\n%s  %.*s\n", thing_class_code_name(oclass), COMMAND_WORD_LEN, name);
+            size_t used = strlen(missing_placement_types);
+            if (strstr(missing_placement_types, entry) == NULL && used + strlen(entry) < sizeof(missing_placement_types)) {
+                if (used > 0) {
+                    used--;
+                }
+                strcpy(missing_placement_types + used, entry);
+            }
             ERRORMSG("map%05d.tngfx: Unrecognized Thing SubtypeStringID \"%s\"", level, name);
             return false;
         }

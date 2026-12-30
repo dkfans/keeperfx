@@ -7260,3 +7260,9 @@ msgstr "滚轮左滑"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "滚轮右滑"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "缺少地图定义。请检查地图附带的文件。"

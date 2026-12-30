@@ -7657,3 +7657,9 @@ msgstr "Skrolla åt vänster"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Skrolla åt höger"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Kartdefinitioner saknas. Kontrollera filerna som medföljde kartan."
