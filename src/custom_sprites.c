@@ -192,6 +192,41 @@ static int cmp_named_command(const void *a, const void *b)
     return strcasecmp(val_a->name, val_b->name);
 }
 
+static TbBool register_graphic(struct NamedCommand *entries, int *count, int capacity,
+    const char *path, const char *name, int id)
+{
+    int first = 0;
+    int last = *count;
+    while (first < last) {
+        int mid = (first + last) / 2;
+        int order = strcasecmp(name, entries[mid].name);
+        if (order == 0) {
+            entries[mid].num = id;
+            JUSTLOG("Overriding graphic '%s/%s'", path, name);
+            return true;
+        }
+        if (order < 0) {
+            last = mid;
+        } else {
+            first = mid + 1;
+        }
+    }
+    if (*count >= capacity) {
+        ERRORLOG("No slots left for graphic '%s/%s'", path, name);
+        return false;
+    }
+    char *copy = strdup(name);
+    if (copy == NULL) {
+        ERRORLOG("Cannot allocate graphic name '%s/%s'", path, name);
+        return false;
+    }
+    memmove(entries + first + 1, entries + first, (*count - first) * sizeof(*entries));
+    entries[first].name = copy;
+    entries[first].num = id;
+    (*count)++;
+    return true;
+}
+
 struct TbSpriteSheet *load_custom_sheet_from_zip(const char *path, const unsigned char *palette) {
     if (path == NULL || path[0] == '\0' || palette == NULL) return NULL;
     struct TbSpriteSheet *sheet = create_spritesheet();
@@ -454,6 +489,7 @@ static void clear_custom_ensigns(void)
 
 void init_custom_campaign_sprites(const char *dir_path, const char *dir_desc)
 {    
+    clear_map_zip_cache();
     clear_custom_ensigns();
     load_dir_sprites(dir_path, dir_desc, campaign_load_flags);
     if (mods_conf.after_campaign_cnt > 0)
@@ -465,6 +501,7 @@ void init_custom_campaign_sprites(const char *dir_path, const char *dir_desc)
 void init_custom_sprites(LevelNumber lvnum)
 {
     SYNCDBG(8, "Starting");
+    clear_map_zip_cache();
     free_spritesheet(&custom_sprites);
     custom_sprites = create_spritesheet();
     // This is a workaround because get_selected_level_number is zeroed on res change
@@ -1510,28 +1547,7 @@ static int process_sprite_from_list(const char *path, unzFile zip, int idx, VALU
     }
     added_sprite_frames[context.td_id - KEEPERSPRITE_ADD_OFFSET] = (uint16_t)context.td_sz;
 
-    struct NamedCommand key = {name, 0};
-    struct NamedCommand *spr = bsearch(&key, added_sprites, num_added_sprite, sizeof(added_sprites[0]),
-                                       &cmp_named_command);
-    if (spr)
-    {
-        // TODO: remove old spr->num (all of them are removed on each map load)
-        spr->num = context.td_id;
-        JUSTLOG("Sprite '%s/%s' overwrites sprite with same name.", path,name);
-    }
-    else
-    {
-        if (num_added_sprite >= KEEPERSPRITE_ADD_NUM)
-        {
-            ERRORLOG("Too many custom sprites");
-            return 0;
-        }
-        spr = &added_sprites[num_added_sprite++];
-        spr->name = strdup(name);
-        spr->num = context.td_id;
-    }
-
-    return 1;
+    return register_graphic(added_sprites, &num_added_sprite, KEEPERSPRITE_ADD_NUM, path, name, context.td_id);
 }
 
 static TbBool add_custom_json_with_data(
@@ -2123,36 +2139,14 @@ static int process_icon_from_list(const char *path, unzFile zip, int idx, VALUE 
         }
     }
 
-    struct NamedCommand key = {name, 0};
-    struct NamedCommand *spr = bsearch(&key, added_icons, num_added_icons, sizeof(added_icons[0]),
-                                       &cmp_named_command);
-    if (spr)
-    {
-        spr->num = first_icon;
-        int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
-        if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
-            added_icon_frame_count[frame_idx] = icons_count;
-        }
-        JUSTLOG("Overriding icon '%s/%s'", path,name);
+    if (!register_graphic(added_icons, &num_added_icons, GUI_PANEL_SPRITES_NEW, path, name, first_icon)) {
+        return false;
     }
-    else
-    {
-        if (num_added_icons >= GUI_PANEL_SPRITES_NEW)
-        {
-            ERRORLOG("Too many custom icons");
-            return 0;
-        }
-        spr = &added_icons[num_added_icons];
-        spr->name = strdup(name);
-        spr->num = first_icon;
-        int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
-        if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
-            added_icon_frame_count[frame_idx] = icons_count;
-        }
-        num_added_icons++;
+    int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
+    if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
+        added_icon_frame_count[frame_idx] = icons_count;
     }
-
-    return 1;
+    return true;
 }
 
 static int process_sheet_from_list(const char *path, unzFile zip, int idx, VALUE *root, struct TbSpriteSheet *sheet, const uint8_t *conversion_table)
@@ -2759,7 +2753,6 @@ static TbBool process_icon(const char *path, unzFile zip, VALUE *root)
         }
     }
 
-    qsort(added_icons, num_added_icons, sizeof(added_icons[0]), &cmp_named_command);
     return ret_ok;
 }
 
@@ -2776,7 +2769,6 @@ static TbBool process_sprite(const char *path, unzFile zip, VALUE *root)
         }
     }
 
-    qsort(added_sprites, num_added_sprite, sizeof(added_sprites[0]), &cmp_named_command);
     return ret_ok;
 }
 

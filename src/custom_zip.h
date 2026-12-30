@@ -46,6 +46,7 @@ int fastUnzConstructCache(unzFile zip);
  */
 int fastUnzClearCache(void);
 
+void clear_map_zip_cache(void);
 struct VALUE;
 void find_map_zips(LevelNumber lvnum, const char *mod_dir, struct VALUE *paths);
 
