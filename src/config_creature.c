@@ -58,18 +58,12 @@ const struct ConfigFileData keeper_creaturetp_file_data = {
     .post_load_func = NULL,
 };
 
-enum CreatureListCommand {
-    ReplaceCreatures = 1,
-    AddCreatures = 6,
-};
-
 const struct NamedCommand creaturetype_common_commands[] = {
-  {"CREATURES",              ReplaceCreatures},
+  {"CREATURES",              1},
   {"JOBSCOUNT",              2},
   {"ANGERJOBSCOUNT",         3},
   {"ATTACKPREFERENCESCOUNT", 4},
   {"SPRITESIZE",             5},
-  {"ADDCREATURES",           AddCreatures},
   {NULL,                     0},
   };
 
@@ -661,19 +655,15 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
         char word_buf[COMMAND_WORD_LEN];
         switch (cmd_num)
         {
-        case ReplaceCreatures:
-        case AddCreatures: {
+        case 1: {
             if (flags & CnfLd_PreListed) {
                 break;
             }
-            if (cmd_num == ReplaceCreatures && game.conf.crtr_conf.model_count > 1) {
+            if (game.conf.crtr_conf.model_count > 1) {
                 reset_creature_list();
             }
             int32_t list_end = pos + strcspn(buf + pos, ";\r\n");
             while (get_conf_parameter_single(buf, &pos, list_end, word_buf, sizeof(word_buf)) > 0) {
-                if (cmd_num == AddCreatures && get_id(creature_desc, word_buf) >= 0) {
-                    continue;
-                }
                 if (!append_creature_type(word_buf)) {
                     CONFWRNLOG("Too many species defined with \"%s\" in [%s] block of %s file.",
                         COMMAND_TEXT(cmd_num), block_name, config_textname);
