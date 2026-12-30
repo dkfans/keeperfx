@@ -214,7 +214,49 @@ TbBool thing_create_thing(struct InitThing *itng)
     return true;
 }
 
-char missing_placement_types[TEXT_BUFFER_LENGTH];
+static VALUE missing_placements[THING_CLASSES_COUNT];
+
+static void record_missing_placement(int class_id, const char *name)
+{
+    if (class_id < 0 || class_id >= THING_CLASSES_COUNT) {
+        return;
+    }
+    VALUE *names = &missing_placements[class_id];
+    if (value_type(names) == VALUE_NULL) {
+        value_init_dict(names);
+    }
+    value_dict_add(names, name);
+}
+
+TbBool append_and_clear_missing_placements(char *message, size_t capacity)
+{
+    size_t start = strlen(message);
+    size_t used = start;
+    TbBool truncated = false;
+    for (int i = 0; i < THING_CLASSES_COUNT; i++) {
+        VALUE *names = &missing_placements[i];
+        if (value_type(names) != VALUE_DICT) {
+            continue;
+        }
+        const VALUE *keys[TEXT_BUFFER_LENGTH / 3];
+        size_t count = value_dict_keys_sorted(names, keys, sizeof(keys) / sizeof(keys[0]));
+        char heading[COMMAND_WORD_LEN];
+        snprintf(heading, sizeof(heading), "%s\n", thing_class_code_name(i));
+        for (size_t j = 0; j < count && !truncated; j++) {
+            int written = snprintf(message + used, capacity - used, "\n%s  %s", heading, value_string(keys[j]));
+            if (written < 0 || used + written + sizeof("\n...") > capacity) {
+                snprintf(message + used, capacity - used, "\n...");
+                truncated = true;
+                break;
+            }
+            used += written;
+            heading[0] = '\0';
+        }
+        value_fini(names);
+        value_init_null(names);
+    }
+    return used > start || truncated;
+}
 
 TbBool thing_create_thing_adv(VALUE *init_data)
 {
@@ -235,15 +277,7 @@ TbBool thing_create_thing_adv(VALUE *init_data)
         model = value_parse_model(oclass, subtype);
         if (model == -1) {
             const char *name = value_string(subtype);
-            char entry[COMMAND_WORD_LEN + 32];
-            snprintf(entry, sizeof(entry), "\n%s  %.*s\n", thing_class_code_name(oclass), COMMAND_WORD_LEN, name);
-            size_t used = strlen(missing_placement_types);
-            if (strstr(missing_placement_types, entry) == NULL && used + strlen(entry) < sizeof(missing_placement_types)) {
-                if (used > 0) {
-                    used--;
-                }
-                strcpy(missing_placement_types + used, entry);
-            }
+            record_missing_placement(oclass, name);
             ERRORMSG("map%05d.tngfx: Unrecognized Thing SubtypeStringID \"%s\"", level, name);
             return false;
         }

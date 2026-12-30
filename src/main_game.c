@@ -246,15 +246,13 @@ static TbBool init_level(void)
     int level = get_selected_level_number();
     level_load_time_phase(LevelLoadTime_Data);
     TbBool script_preloaded = preload_script(level);
-    missing_placement_types[0] = '\0';
     if (!load_map_file(level)) {
-        if (missing_placement_types[0] != '\0') {
-            char message[TEXT_BUFFER_LENGTH];
-            snprintf(message, sizeof(message), "map%05d.tngfx\n%s%s", level, get_string(GUIStr_MissingMapTypes), missing_placement_types);
-            create_frontend_error_box(message);
-        } else {
-            create_frontend_error_box("Map content is missing or incompatible.");
+        char message[TEXT_BUFFER_LENGTH];
+        snprintf(message, sizeof(message), "map%05d.tngfx\n%s", level, get_string(GUIStr_MissingMapTypes));
+        if (!append_and_clear_missing_placements(message, sizeof(message))) {
+            snprintf(message, sizeof(message), "Map content is missing or incompatible.");
         }
+        create_frontend_error_box(message);
         JUSTMSG("Unable to load level %d from %s", level, campaign.name);
         return false;
     }
