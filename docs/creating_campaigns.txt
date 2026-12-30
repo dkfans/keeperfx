@@ -209,4 +209,24 @@ You can base your CFG file on any of the pre-existing files. Note that the one w
  and replace level names, level numbers and folder names with the ones you created
  for your campaign.
 
+Adding creatures
+
+To register a custom creature named PHALANX in a map pack or campaign, add these
+lines to creature.cfg in CONFIGS_LOCATION. For one map, use a file such as
+map00001.creature.cfg beside the map. If [common] already exists, put the
+AddCreatures line at the end of that section.
+
+[common]
+AddCreatures = PHALANX
+
+AddCreatures appends new names in order and skips names already registered.
+You can use it more than once. Creatures replaces the entire list, including
+earlier additions. Use SubtypeStringID for placements so changes in the order
+of registration do not change the creature on the map.
+
+Include phalanx.cfg in CREATURES_LOCATION
+and phalanx.zip in CONFIGS_LOCATION. For one map use map00001.phalanx.cfg and
+map00001.zip. Include any extra spells, objects and sounds it needs.
+Keep the ZIP file intact when distributing the map.
+
 Good luck!

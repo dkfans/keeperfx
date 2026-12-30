@@ -58,12 +58,18 @@ const struct ConfigFileData keeper_creaturetp_file_data = {
     .post_load_func = NULL,
 };
 
+enum CreatureListCommand {
+    ReplaceCreatures = 1,
+    AddCreatures = 6,
+};
+
 const struct NamedCommand creaturetype_common_commands[] = {
-  {"CREATURES",              1},
+  {"CREATURES",              ReplaceCreatures},
   {"JOBSCOUNT",              2},
   {"ANGERJOBSCOUNT",         3},
   {"ATTACKPREFERENCESCOUNT", 4},
   {"SPRITESIZE",             5},
+  {"ADDCREATURES",           AddCreatures},
   {NULL,                     0},
   };
 
@@ -595,12 +601,20 @@ long creature_model_id(const char * name)
     return -1;
 }
 
+static void reset_creature_list(void)
+{
+    game.conf.crtr_conf.model_count = 1;
+    memset(creature_desc, 0, sizeof(creature_desc));
+    for (int i = 1; i < CREATURE_TYPES_MAX; i++) {
+        memset(game.conf.crtr_conf.model[i].name, 0, COMMAND_WORD_LEN);
+    }
+}
+
 TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config_textname, unsigned short flags)
 {
     // Initialize block data
-    if ((flags & CnfLd_AcceptPartial) == 0)
-    {
-        game.conf.crtr_conf.model_count = 1;
+    if ((flags & CnfLd_AcceptPartial) == 0) {
+        reset_creature_list();
         game.conf.crtr_conf.jobs_count = 1;
         game.conf.crtr_conf.angerjobs_count = 1;
         game.conf.crtr_conf.attacktypes_count = 1;
@@ -608,14 +622,7 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
         game.conf.crtr_conf.special_digger_evil = 0;
         game.conf.crtr_conf.spectator_breed = 0;
         game.conf.crtr_conf.sprite_size = 300;
-        for (int i = 0; i < CREATURE_TYPES_MAX; i++)
-        {
-          memset(game.conf.crtr_conf.model[i].name, 0, COMMAND_WORD_LEN);
-          creature_desc[i].name = NULL;
-          creature_desc[i].num = 0;
-        }
     }
-    creature_desc[CREATURE_TYPES_MAX - 1].name = NULL; // must be null for get_id
     snprintf(game.conf.crtr_conf.model[0].name, COMMAND_WORD_LEN, "%s", "NOCREATURE");
     // Find the block
     const char * block_name = "common";
@@ -638,26 +645,28 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
         char word_buf[COMMAND_WORD_LEN];
         switch (cmd_num)
         {
-        case 1: // CREATURES
-            game.conf.crtr_conf.model_count = 1;
-            if ((flags & CnfLd_AcceptPartial) != 0) {
-                for (int i = 1; i < CREATURE_TYPES_MAX; i++) {
-                    memset(game.conf.crtr_conf.model[i].name, 0, COMMAND_WORD_LEN);
-                    creature_desc[i - 1].name = NULL;
-                    creature_desc[i - 1].num = 0;
-                }
+        case ReplaceCreatures:
+        case AddCreatures:
+            if (cmd_num == ReplaceCreatures && game.conf.crtr_conf.model_count > 1) {
+                reset_creature_list();
             }
-            while (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0) {
-              n = game.conf.crtr_conf.model_count;
-              if (n >= CREATURE_TYPES_MAX) {
-                  CONFWRNLOG("Too many species defined with \"%s\" in [%s] block of %s file.",
-                      COMMAND_TEXT(cmd_num), block_name, config_textname);
-                  break;
-              }
-              snprintf(game.conf.crtr_conf.model[n].name, COMMAND_WORD_LEN, "%s", word_buf);
-              creature_desc[n - 1].name = game.conf.crtr_conf.model[n].name;
-              creature_desc[n - 1].num = n;
-              game.conf.crtr_conf.model_count++;
+            while (get_conf_parameter_single(buf, &pos, len, word_buf, sizeof(word_buf)) > 0) {
+                if (word_buf[0] == ';') {
+                    break;
+                }
+                if (cmd_num == AddCreatures && get_id(creature_desc, word_buf) >= 0) {
+                    continue;
+                }
+                n = game.conf.crtr_conf.model_count;
+                if (n >= CREATURE_TYPES_MAX) {
+                    CONFWRNLOG("Too many species defined with \"%s\" in [%s] block of %s file.",
+                        COMMAND_TEXT(cmd_num), block_name, config_textname);
+                    break;
+                }
+                snprintf(game.conf.crtr_conf.model[n].name, COMMAND_WORD_LEN, "%s", word_buf);
+                creature_desc[n - 1].name = game.conf.crtr_conf.model[n].name;
+                creature_desc[n - 1].num = n;
+                game.conf.crtr_conf.model_count++;
             }
             break;
         case 2: // JOBSCOUNT
