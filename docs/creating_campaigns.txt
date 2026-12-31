@@ -209,4 +209,26 @@ You can base your CFG file on any of the pre-existing files. Note that the one w
  and replace level names, level numbers and folder names with the ones you created
  for your campaign.
 
+Adding creatures
+
+To add PHALANX to a campaign or map pack, put phalanx.cfg in CREATURES_LOCATION
+and phalanx.zip in CONFIGS_LOCATION.
+
+For one map, put map00001.phalanx.cfg and map00001.phalanx.zip beside the map.
+KeeperFX loads multiple ZIP files for the same map, so you can keep each
+creature's assets separate or include them in map00001.zip. Include any extra
+spells, objects and sounds the creature needs. Keep the ZIP files intact when
+distributing the map.
+
+KeeperFX reads the creature name from the filename and registers it automatically
+if the file contains an [attributes] block. A file for an existing creature
+overrides its settings without changing its numeric ID.
+
+The Creatures list in [common] in creature.cfg sets the numeric IDs first.
+Next, NEW_CREATURE_TYPE and COPY_CREATURE_TYPE in the map's TXT script assign
+IDs in declaration order. KeeperFX appends the remaining creatures alphabetically
+within each directory as it loads the directories. To give a new creature a fixed
+ID, keep the original list in order and append its name. Make sure the map is in
+'KFX format' to not get creature type mix ups if the order changes.
+
 Good luck!

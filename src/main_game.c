@@ -213,15 +213,14 @@ static TbBool init_level(void)
     init_custom_sprites(get_selected_level_number());
     level_load_time_phase(LevelLoadTime_Configs);
     // Map sounds must exist before tileset.toml reads FootstepSound.
-    load_level_sounds_config(get_level_fgroup(get_selected_level_number()), get_selected_level_number());
-    load_stats_files();
+    LevelNumber level = get_selected_level_number();
+    load_level_sounds_config(get_level_fgroup(level), level);
+    load_stats_files(level);
     level_load_time_phase(LevelLoadTime_GameSetup);
     check_and_auto_fix_stats();
     // Needs both the mod frames from init_custom_sprites and the creature config just loaded.
     CreatureSprites_PrefetchLevel();
-    // Config is fully loaded and fixed up here, and the level script hasn't run
-    // any commands yet: this is the baseline the save-time config overlay diffs
-    // against (save-format spec 5.3/13.1 P5.3).
+    // The save-time config baseline includes preloaded type declarations (save-format spec 5.3/13.1 P5.3).
     take_conf_baseline();
 
     // We should do this after 'load stats'
@@ -239,13 +238,11 @@ static TbBool init_level(void)
     erstats_clear();
     init_dungeons();
     setup_panel_colors();
-    init_map_size(get_selected_level_number());
+    init_map_size(level);
     clear_messages();
     
     // Load the actual level files
-    int level = get_selected_level_number();
     level_load_time_phase(LevelLoadTime_Data);
-    TbBool script_preloaded = preload_script(level);
     if (!load_map_file(level)) {
         char message[TEXT_BUFFER_LENGTH];
         snprintf(message, sizeof(message), "map%05d.tngfx\n%s", level, get_string(GUIStr_MissingMapTypes));
@@ -255,11 +252,6 @@ static TbBool init_level(void)
         queue_frontend_error_box(message);
         JUSTMSG("Unable to load level %d from %s", level, campaign.name);
         return false;
-    }
-    level_load_time_phase(LevelLoadTime_GameSetup);
-    if (!script_preloaded && !luascript_loaded) {
-        show_onscreen_msg(200,"%s: No Script %d", get_string(GUIStr_Error), level);
-        JUSTMSG("Unable to load script level %d from %s", level, campaign.name);
     }
     level_load_time_phase(LevelLoadTime_Navigation);
     init_navigation();
@@ -319,7 +311,11 @@ static void post_init_level(void)
     reset_creature_max_levels();
     clear_creature_pool();
     setup_computer_players2();
-    load_script(get_loaded_level_number());
+    LevelNumber level = get_loaded_level_number();
+    if (!load_script(level) && !luascript_loaded) {
+        show_onscreen_msg(200,"%s: No Script %d", get_string(GUIStr_Error), level);
+        JUSTMSG("Unable to load script level %d from %s", level, campaign.name);
+    }
     texture_sets_load_for_level();
     lua_on_game_start();
     init_dungeons_research();

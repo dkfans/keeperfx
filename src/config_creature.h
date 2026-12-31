@@ -457,6 +457,10 @@ extern const struct NamedCommand creature_deathkind_desc[];
 extern const struct NamedCommand spawn_type_desc[];
 extern Creature_Job_Player_Check_Func creature_job_player_check_func_list[];
 /******************************************************************************/
+ThingModel append_creature_type(const char *name);
+ThingModel script_register_creature_type(const char *name, ThingModel source);
+void copy_creature_model(ThingModel model, ThingModel source);
+TbBool load_creature_models(void);
 struct CreatureModelConfig *creature_stats_get(ThingModel crconf_idx);
 struct CreatureModelConfig *creature_stats_get_from_thing(const struct Thing *thing);
 TbBool creature_stats_invalid(const struct CreatureModelConfig *crconf);

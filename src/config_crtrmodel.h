@@ -28,6 +28,7 @@
 extern "C" {
 #endif
 /******************************************************************************/
+void discover_creature_types(void);
 TbBool load_default_creaturemodel_config(ThingModel crmodel, unsigned short flags);
 TbBool swap_creature(ThingModel ncrt_id, ThingModel crtr_id);
 TbBool make_all_creatures_free();

@@ -101,7 +101,7 @@ struct LevelStats {
 /******************************************************************************/
 long update_dungeons_scores(void);
 TbBool update_dungeon_scores_for_player(struct PlayerInfo *player);
-TbBool load_stats_files(void);
+TbBool load_stats_files(LevelNumber level);
 
 /******************************************************************************/
 #ifdef __cplusplus

@@ -236,7 +236,7 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
     recheck_all_mod_exist();
     TbBool lua_opened = open_lua_script(centry->level_num);
     init_custom_sprites(centry->level_num);
-    load_stats_files();
+    load_stats_files(centry->level_num);
     snprintf(high_score_entry, PLAYER_NAME_LENGTH, "%s", centry->player_name);
     check_and_auto_fix_stats();
     // Same point as at a level start: the baseline the next save's config overlay is diffed against is the

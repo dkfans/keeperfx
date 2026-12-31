@@ -275,7 +275,7 @@ void init_keeper(void)
     // Load configs which may have per-campaign part, and even be modified within a level
     recheck_all_mod_exist();
     init_custom_sprites(SPRITE_LAST_LEVEL);
-    load_stats_files();
+    load_stats_files(0);
     check_and_auto_fix_stats();
     init_creature_scores();
     init_top_texture_to_cube_table();
