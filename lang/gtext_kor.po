@@ -7646,3 +7646,9 @@ msgstr "마우스 휠 왼쪽으로"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "마우스 휠 오른쪽으로"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "지도 정의가 누락되었습니다. 지도와 함께 제공된 파일을 확인하세요."

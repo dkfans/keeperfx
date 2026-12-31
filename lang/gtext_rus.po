@@ -6995,3 +6995,9 @@ msgstr "Прокрутка влево"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Прокрутка вправо"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Не хватает определений карты. Проверьте файлы, прилагаемые к карте."

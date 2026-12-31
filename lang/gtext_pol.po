@@ -7746,3 +7746,9 @@ msgstr "Przewiń kółkiem w lewo"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Przewiń kółkiem w prawo"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Brak definicji mapy. Sprawdź pliki dołączone do mapy."

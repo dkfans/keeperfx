@@ -6187,3 +6187,8 @@ msgstr ""
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr ""
+
+#: guitext:1174
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr ""

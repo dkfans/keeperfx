@@ -886,13 +886,14 @@ static TbBool wait_at_frontend(void)
       return true;
     }
     // Load single-player level directly from command line arguments (-server and -connect bypass this, autoloading a multiplayer map is handled elsewhere)
-    if ((game.operation_flags & GOF_SingleLevel) != 0 && !(game_flags2 & (GF2_Connect | GF2_Server)))
-    {
-      faststartup_network_game(&loop);
-      coroutine_process(&loop);
-      if (loop.error)
-          exit_keeper = true;
-      return true;
+    if ((game.operation_flags & GOF_SingleLevel) != 0 && !(game_flags2 & (GF2_Connect | GF2_Server))) {
+        faststartup_network_game(&loop);
+        coroutine_process(&loop);
+        if (!loop.error) {
+            return true;
+        }
+        clear_flag(game.operation_flags, GOF_SingleLevel);
+        clear_flag(start_params.operation_flags, GOF_SingleLevel);
     }
 
     if (!frontend_assets_enter())
@@ -911,7 +912,12 @@ static TbBool wait_at_frontend(void)
     }
     memset(scratch, 0, PALETTE_SIZE);
     RendererPaletteSet(scratch);
-    FrontendMenuState startup_state = get_startup_menu_state();
+    FrontendMenuState startup_state = FeSt_MAIN_MENU;
+    if (loop.error) {
+        memset(&loop, 0, sizeof(loop));
+    } else {
+        startup_state = get_startup_menu_state();
+    }
     if (failed_load_campaign[0] != '\0') {
         if (SaveManager_ResumeCampaign(failed_load_campaign)) {
             startup_state = FeSt_LAND_VIEW;
