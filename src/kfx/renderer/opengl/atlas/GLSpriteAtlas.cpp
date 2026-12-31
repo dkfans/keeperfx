@@ -24,7 +24,7 @@ bool GLSpriteAtlas::Init()
         m_max_dim = k_start_dim;
     m_w = m_h = m_tex_w = m_tex_h = k_start_dim;
     m_grow_failed = false;
-    m_pixels.assign((size_t)m_w * m_h, 0u);
+    m_pixels.assign((size_t)m_w * m_h * 2, 0u);
     m_cursor_x = 1;
     m_shelf_y  = 0;
     m_shelf_h  = 0;
@@ -38,7 +38,7 @@ bool GLSpriteAtlas::Init()
         GpuTextureDesc desc;
         desc.width = m_w;
         desc.height = m_h;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Clamp;
@@ -86,8 +86,8 @@ void GLSpriteAtlas::PackSprite(SpriteHandle handle, const struct TbSprite* spr)
     int x, y;
     if (!reuse_free_rect(w, h, &x, &y) && !alloc_shelf_rect(w, h, &x, &y, "sprite")) return;
 
-    uint8_t* dst = m_pixels.data() + (size_t)y * m_w + x;
-    LbSpriteDecode(dst, m_w, spr->Data, w, h);
+    uint8_t* dst = m_pixels.data() + ((size_t)y * m_w + x) * 2;
+    LbSpriteDecode(dst, m_w * 2, spr->Data, w, h);
 
     AtlasEntry entry;
     entry.x = x;
@@ -113,8 +113,14 @@ void GLSpriteAtlas::PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, i
 
     for (int row = 0; row < h; ++row)
     {
-        uint8_t* dst = m_pixels.data() + (size_t)(y + row) * m_w + x;
-        std::memcpy(dst, pixels + (size_t)row * w, (size_t)w);
+        // A raw bitmap has no transparency of its own: 0 means uncovered.
+        const uint8_t* src = pixels + (size_t)row * w;
+        uint8_t* dst = m_pixels.data() + ((size_t)(y + row) * m_w + x) * 2;
+        for (int col = 0; col < w; ++col)
+        {
+            dst[col * 2] = src[col];
+            dst[col * 2 + 1] = src[col] ? 255 : 0;
+        }
     }
 
     AtlasEntry entry;
@@ -151,7 +157,7 @@ bool GLSpriteAtlas::reuse_free_rect(int w, int h, int* out_x, int* out_y)
     *out_y = it->second.back().y;
     it->second.pop_back();
     for (int row = 0; row < h; ++row)
-        std::memset(m_pixels.data() + (size_t)(*out_y + row) * m_w + *out_x, 0, (size_t)w);
+        std::memset(m_pixels.data() + ((size_t)(*out_y + row) * m_w + *out_x) * 2, 0, (size_t)w * 2);
     return true;
 }
 
@@ -271,7 +277,7 @@ void GLSpriteAtlas::compact(int32_t target_w, int32_t target_h)
     old_pixels.swap(m_pixels);
     m_w = target_w;
     m_h = target_h;
-    m_pixels.assign((size_t)m_w * m_h, 0u);
+    m_pixels.assign((size_t)m_w * m_h * 2, 0u);
     m_entries.clear();
     m_free.clear();
     m_cursor_x = 1; // reserve (0,0) as a safe fallback UV
@@ -291,9 +297,9 @@ void GLSpriteAtlas::compact(int32_t target_w, int32_t target_h)
         }
         for (int row = 0; row < h; ++row)
         {
-            std::memcpy(m_pixels.data() + (size_t)(y + row) * m_w + x,
-                        old_pixels.data() + (size_t)(item.entry.y + row) * src_pitch + item.entry.x,
-                        (size_t)w);
+            std::memcpy(m_pixels.data() + ((size_t)(y + row) * m_w + x) * 2,
+                        old_pixels.data() + ((size_t)(item.entry.y + row) * src_pitch + item.entry.x) * 2,
+                        (size_t)w * 2);
         }
         AtlasEntry entry;
         entry.x = x;
@@ -338,8 +344,8 @@ void GLSpriteAtlas::flush_dirty(unsigned int tex_id)
 
     glBindTexture(GL_TEXTURE_2D, tex_id);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, m_dirty_y_min, m_w, h,
-                    GL_RED, GL_UNSIGNED_BYTE,
-                    m_pixels.data() + (size_t)m_dirty_y_min * m_w);
+                    GL_RG, GL_UNSIGNED_BYTE,
+                    m_pixels.data() + (size_t)m_dirty_y_min * m_w * 2);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     m_dirty_y_min = m_h;
@@ -359,7 +365,7 @@ void GLSpriteAtlas::FlushPendingGL()
         GpuTextureDesc desc;
         desc.width = m_w;
         desc.height = m_h;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Clamp;
@@ -414,7 +420,7 @@ bool GLSpriteAtlas::relayout(int32_t new_w, int32_t new_h)
     std::vector<uint8_t> pixels;
     try
     {
-        pixels.assign((size_t)new_w * new_h, 0u);
+        pixels.assign((size_t)new_w * new_h * 2, 0u);
     }
     catch (const std::bad_alloc&)
     {
@@ -423,7 +429,7 @@ bool GLSpriteAtlas::relayout(int32_t new_w, int32_t new_h)
     const int32_t rows = std::min(m_h, new_h);
     const int32_t cols = std::min(m_w, new_w);
     for (int32_t row = 0; row < rows; ++row)
-        std::memcpy(pixels.data() + (size_t)row * new_w, m_pixels.data() + (size_t)row * m_w, (size_t)cols);
+        std::memcpy(pixels.data() + (size_t)row * new_w * 2, m_pixels.data() + (size_t)row * m_w * 2, (size_t)cols * 2);
     for (auto it = m_entries.begin(); it != m_entries.end(); )
     {
         const AtlasEntry& e = it->second;

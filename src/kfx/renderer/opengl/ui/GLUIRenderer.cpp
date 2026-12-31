@@ -400,7 +400,7 @@ SpriteHandle GLUIRenderer::ResolveDbcGlyph(const struct AsianFont* font, uint32_
 
     // Expand the 1bpp bitmap (MSB-first per byte, matching bflib_sprfnt.c's
     // dbc_draw_font_sprite()) into 8-bit-per-pixel "palette index" bytes so
-    // it can share GLSpriteAtlas's shelf packer and R8 texture: 0 stays
+    // it can share GLSpriteAtlas's shelf packer and texture: 0 stays
     // transparent (discarded by UI_SPRITE_COLORED_FRAGMENT_SHADER), any
     // nonzero index draws fully opaque, flat-tinted by DrawGlyphQuad's r/g/b/a.
     std::vector<uint8_t> expanded((size_t)w * (size_t)h);
@@ -458,7 +458,7 @@ void GLUIRenderer::FlushPendingSlabUpload()
         GpuTextureDesc desc;
         desc.width = dim;
         desc.height = dim;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Repeat;
@@ -477,15 +477,17 @@ void GLUIRenderer::FlushPendingSlabUpload()
         return;
     }
 
-    // Substitute index 0 -> 1: sprites treat palette index 0 as transparent
-    // (UI_SPRITE_FRAGMENT_SHADER, reused for PASS_SLAB, discards it).
+    // Shares the sprite shader, so it carries coverage too: every texel is solid.
     const int total = dim * dim;
-    std::vector<uint8_t> slab_buf((size_t)total);
+    std::vector<uint8_t> slab_buf((size_t)total * 2);
     for (int k = 0; k < total; ++k)
-        slab_buf[(size_t)k] = data[k] ? data[k] : 1;
+    {
+        slab_buf[(size_t)k * 2] = data[k];
+        slab_buf[(size_t)k * 2 + 1] = 255;
+    }
 
     glBindTexture(GL_TEXTURE_2D, tex->id);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dim, dim, GL_RED, GL_UNSIGNED_BYTE, slab_buf.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dim, dim, GL_RG, GL_UNSIGNED_BYTE, slab_buf.data());
     glBindTexture(GL_TEXTURE_2D, 0);
     m_slab_dim = dim;
 }
@@ -545,7 +547,7 @@ bool GLUIRenderer::UploadMinimap(int slot, int size)
         GpuTextureDesc desc;
         desc.width = size;
         desc.height = size;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Clamp;
@@ -559,11 +561,18 @@ bool GLUIRenderer::UploadMinimap(int slot, int size)
     glBindTexture(GL_TEXTURE_2D, tex->id);
     if (size != m_minimap_tex_size)
     {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, size, size, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, size, size, 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
         m_minimap_tex_size = size;
     }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, size, GL_RED, GL_UNSIGNED_BYTE, buf.data());
+    // Drawn with the sprite shader: index 0 is what the minimap leaves see-through.
+    std::vector<uint8_t> texels(buf.size() * 2);
+    for (size_t i = 0; i < buf.size(); ++i)
+    {
+        texels[i * 2] = buf[i];
+        texels[i * 2 + 1] = buf[i] ? 255 : 0;
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, size, GL_RG, GL_UNSIGNED_BYTE, texels.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glBindTexture(GL_TEXTURE_2D, 0);
     return true;
