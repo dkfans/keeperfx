@@ -41,6 +41,7 @@
 #include "lens_api.h"
 #include "config_sounds.h"
 #include "lvl_filesdk1.h"
+#include "thing_factory.h"
 #include "lua_base.h"
 #include "lua_triggers.h"
 #include "net_exchange_common.h"
@@ -246,7 +247,12 @@ static TbBool init_level(void)
     level_load_time_phase(LevelLoadTime_Data);
     TbBool script_preloaded = preload_script(level);
     if (!load_map_file(level)) {
-        create_frontend_error_box("Map content is missing or incompatible.");
+        char message[TEXT_BUFFER_LENGTH];
+        snprintf(message, sizeof(message), "map%05d.tngfx\n%s", level, get_string(GUIStr_MissingMapTypes));
+        if (!append_and_clear_missing_placements(message, sizeof(message))) {
+            snprintf(message, sizeof(message), "Map content is missing or incompatible.");
+        }
+        queue_frontend_error_box(message);
         JUSTMSG("Unable to load level %d from %s", level, campaign.name);
         return false;
     }

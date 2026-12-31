@@ -7710,3 +7710,9 @@ msgstr "Прокрутити коліщатко ліворуч"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Прокрутити коліщатко праворуч"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Бракує визначень карти. Перевірте файли, що додаються до карти."

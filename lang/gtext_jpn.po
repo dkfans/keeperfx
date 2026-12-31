@@ -7595,3 +7595,9 @@ msgstr "マウスホイールを左に回す"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "マウスホイールを右に回す"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "マップの定義が不足しています。マップに付属のファイルを確認してください。"

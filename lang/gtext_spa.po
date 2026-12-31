@@ -7889,3 +7889,9 @@ msgstr "Rueda del ratón a la izquierda"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Rueda del ratón a la derecha"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Faltan definiciones del mapa. Comprueba los archivos incluidos con el mapa."

@@ -214,6 +214,29 @@ TbBool thing_create_thing(struct InitThing *itng)
     return true;
 }
 
+static VALUE missing_placements;
+
+TbBool append_and_clear_missing_placements(char *message, size_t capacity)
+{
+    if (value_type(&missing_placements) != VALUE_DICT) {
+        return false;
+    }
+    const VALUE *keys[TEXT_BUFFER_LENGTH / 2];
+    size_t count = value_dict_keys_sorted(&missing_placements, keys, sizeof(keys) / sizeof(keys[0]));
+    size_t used = strlen(message);
+    for (size_t i = 0; i < count; i++) {
+        int written = snprintf(message + used, capacity - used, "\n%s", value_string(keys[i]));
+        if (written < 0 || used + written + sizeof("\n...") > capacity) {
+            snprintf(message + used, capacity - used, "\n...");
+            break;
+        }
+        used += written;
+    }
+    value_fini(&missing_placements);
+    value_init_null(&missing_placements);
+    return count > 0;
+}
+
 TbBool thing_create_thing_adv(VALUE *init_data)
 {
     int owner = value_int32(value_dict_get(init_data, "Ownership"));
@@ -233,6 +256,10 @@ TbBool thing_create_thing_adv(VALUE *init_data)
         model = value_parse_model(oclass, subtype);
         if (model == -1) {
             const char *name = value_string(subtype);
+            if (value_type(&missing_placements) == VALUE_NULL) {
+                value_init_dict(&missing_placements);
+            }
+            value_dict_add(&missing_placements, name);
             ERRORMSG("map%05d.tngfx: Unrecognized Thing SubtypeStringID \"%s\"", level, name);
             return false;
         }

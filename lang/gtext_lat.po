@@ -7659,3 +7659,9 @@ msgstr "Move rotam muris ad sinistram"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Move rotam muris ad dextram"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Definitiones tabulae desunt. Inspice fasciculos cum tabula datos."

@@ -7575,3 +7575,9 @@ msgstr "Scroll naar links"
 msgctxt "Mouse"
 msgid "Scroll Wheel Right"
 msgstr "Scroll naar rechts"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Er ontbreken definities. Controleer de bestanden die bij deze kaart horen."
