@@ -224,6 +224,8 @@ static long map_roll;
 static long map_tilt;
 static long view_alt;
 static long fade_min;
+/** Buckets nearer per screen pixel of height, for upright sprites in the dungeon views. */
+static float world_sprite_lean;
 static long fade_range;
 static long depth_init_off;
 static int normal_shade_left;
@@ -4946,7 +4948,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
     unsigned short animation_sprite;
     unsigned char current_frame;
     short angle;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -6771,6 +6773,20 @@ static void draw_view_map_plane(struct Camera *cam, long aposc, long bposc, long
     }
 }
 
+/** How much nearer the camera gets per screen pixel going up a standing figure. */
+static float measure_sprite_lean(void)
+{
+    struct EngineCoord foot = {0};
+    struct EngineCoord head = {0};
+    head.y = COORD_PER_STL;
+    rotpers(&foot, &camera_matrix);
+    rotpers(&head, &camera_matrix);
+    int32_t rise = foot.view_height - head.view_height;
+    if (rise <= 0)
+        return 0.0f;
+    return (float)(foot.z - head.z) / (16.0f * (float)rise); // 16: depth units per bucket
+}
+
 void draw_view(struct Camera *cam, unsigned char a2)
 {
     long zoom_mem;
@@ -6831,6 +6847,7 @@ void draw_view(struct Camera *cam, unsigned char a2)
         do_perspective_rotation(x, y, z);
         cells_away = compute_cells_away();
     }
+    world_sprite_lean = (lens_mode == 0) ? measure_sprite_lean() : 0.0f;
 
     xcell = (x >> 8);
     aposc = -(x & 0xFF);
@@ -7995,7 +8012,9 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
     long angle;
     int32_t scaled_size;
     struct ObjectConfigStats* objst;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx);
+    // Only things that stand on the floor lean; effects and shots are not upright figures.
+    TbBool upright = (thing->class_id == TCls_Creature) || (thing->class_id == TCls_Object) || (thing->class_id == TCls_DeadCreature);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);

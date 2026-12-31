@@ -36,6 +36,9 @@ extern unsigned char grabbed_small_map;
 extern long clicked_on_small_map;
 /******************************************************************************/
 void panel_map_update(long x, long y, long w, long h);
+struct TiledSprite;
+/** The panel art the minimap sits on, drawn at the screen origin. */
+void panel_map_set_backdrop(struct TiledSprite *art, long units_per_px);
 void panel_map_draw_slabs(long x, long y, long units_per_px, long zoom);
 void panel_map_draw_overlay_things(int32_t units_per_px, int32_t zoom, int32_t basic_zoom);
 void panel_map_submit_to_renderer(void);

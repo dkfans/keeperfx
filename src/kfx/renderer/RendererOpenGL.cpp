@@ -407,6 +407,18 @@ void RendererOpenGL::render_thread_init()
         return;
     }
 
+    if (GLCaps_IsCpuDriver(caps.renderer))
+    {
+        if (!GLStartupOptions_Get().allow_cpu_driver)
+        {
+            GLERR("OpenGL could not start: \"%s\" draws on the processor, not a graphics card. "
+                  "Switching to the software renderer. -glallowcpu forces OpenGL.", caps.renderer.c_str());
+            fail_init("there is no graphics card driver, so OpenGL would run very slowly on the processor");
+            return;
+        }
+        GLWARN("\"%s\" draws on the processor; using OpenGL anyway because of -glallowcpu.", caps.renderer.c_str());
+    }
+
     const int32_t screen_w = (int32_t)RendererPhysicalWidth();
     const int32_t screen_h = (int32_t)lbDisplay.PhysicalScreenHeight;
     const int32_t max_side = GLCaps_MaxScreenSide(caps);

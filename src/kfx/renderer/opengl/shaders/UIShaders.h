@@ -35,14 +35,14 @@ uniform sampler2D u_palette;
 out vec4 fragColor;
 void main()
 {
-    float idx = texture(u_sprite_atlas, v_uv).r;
-    if (idx < (0.5 / 255.0)) discard;
-    vec4 pal = texture(u_palette, vec2(idx, 0.5));
+    vec2 texel = texture(u_sprite_atlas, v_uv).rg;
+    if (texel.g < 0.5) discard;
+    vec4 pal = texture(u_palette, vec2(texel.r, 0.5));
     fragColor = vec4(pal.rgb * v_color.rgb, v_color.a);
 }
 )glsl";
 
-// Unit 0 = sprite atlas, mask-only (index 0 discarded); outputs flat vertex colour.
+// Unit 0 = sprite atlas (index, coverage), mask-only; outputs flat vertex colour.
 constexpr const char* UI_SPRITE_COLORED_FRAGMENT_SHADER = R"glsl(
 #version 330 core
 in vec2 v_uv;
@@ -51,8 +51,8 @@ uniform sampler2D u_sprite_atlas;
 out vec4 fragColor;
 void main()
 {
-    float idx = texture(u_sprite_atlas, v_uv).r;
-    if (idx < (0.5 / 255.0)) discard;
+    vec2 texel = texture(u_sprite_atlas, v_uv).rg;
+    if (texel.g < 0.5) discard;
     fragColor = v_color;
 }
 )glsl";
@@ -70,9 +70,9 @@ uniform float u_clut_v;
 out vec4 fragColor;
 void main()
 {
-    float idx = texture(u_sprite_atlas, v_uv).r;
-    if (idx < (0.5 / 255.0)) discard;
-    vec4 color = texture(u_clut, vec2(idx, u_clut_v));
+    vec2 texel = texture(u_sprite_atlas, v_uv).rg;
+    if (texel.g < 0.5) discard;
+    vec4 color = texture(u_clut, vec2(texel.r, u_clut_v));
     fragColor = vec4(color.rgb * v_color.rgb, color.a * v_color.a);
 }
 )glsl";
@@ -91,16 +91,16 @@ uniform float u_remap_row;
 out vec4 fragColor;
 void main()
 {
-    float idx_f = texture(u_sprite_atlas, v_uv).r;
-    if (idx_f < (0.5 / 255.0)) discard;
+    vec2 texel = texture(u_sprite_atlas, v_uv).rg;
+    if (texel.g < 0.5) discard;
     float remap_y = (u_remap_row + 0.5) / 64.0;
-    float remapped_f = texture(u_fade_table, vec2(idx_f, remap_y)).r;
+    float remapped_f = texture(u_fade_table, vec2(texel.r, remap_y)).r;
     vec4 pal = texture(u_palette, vec2(remapped_f, 0.5));
     fragColor = vec4(pal.rgb * v_color.rgb, v_color.a);
 }
 )glsl";
 
-// Unit 0 = font atlas (R8 palette-index, same atlas as sprites -- glyphs are
+// Unit 0 = font atlas (RG8 index and coverage, same atlas as sprites -- glyphs are
 // TbSprites too). Same shape as UI_SPRITE_FRAGMENT_SHADER.
 constexpr const char* UI_FONT_FRAGMENT_SHADER = UI_SPRITE_FRAGMENT_SHADER;
 

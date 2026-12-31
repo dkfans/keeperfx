@@ -45,7 +45,7 @@ static IRenderer* create_renderer(RendererType type)
 
 RendererType RendererResolveType(RendererType requested)
 {
-    return (requested == RENDERER_AUTO) ? RENDERER_SOFTWARE : requested;
+    return (requested == RENDERER_AUTO) ? RENDERER_OPENGL : requested;
 }
 
 unsigned int RendererGetRequiredWindowFlags(RendererType type)
@@ -473,11 +473,11 @@ void RendererSubmitKeeperHandSprite(short x, short y, unsigned short kspr_base,
         cursor->SubmitKeeperHandSprite(x, y, kspr_base, angle, sprgroup, scale, draw_flags);
 }
 
-void RendererBeginWorldSpriteCapture(int32_t bucket_idx)
+void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
-        world->BeginWorldSpriteCapture(bucket_idx);
+        world->BeginWorldSpriteCapture(bucket_idx, lean);
 }
 
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,

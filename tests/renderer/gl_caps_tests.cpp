@@ -48,6 +48,18 @@ TEST_CASE("each limit below the minimum is named in the reason")
     CHECK(mentions(GLCaps_CheckHard(few_layers), "16 texture layers"));
 }
 
+TEST_CASE("drivers that draw on the processor are recognised")
+{
+    CHECK(GLCaps_IsCpuDriver("llvmpipe (LLVM 17.0.6, 256 bits)"));
+    CHECK(GLCaps_IsCpuDriver("softpipe"));
+    CHECK(GLCaps_IsCpuDriver("D3D12 (Microsoft Basic Render Driver)"));
+    CHECK(GLCaps_IsCpuDriver("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)"));
+    CHECK_FALSE(GLCaps_IsCpuDriver("AMD Radeon RX 6700 XT"));
+    CHECK_FALSE(GLCaps_IsCpuDriver("D3D12 (NVIDIA GeForce RTX 3060)"));
+    CHECK_FALSE(GLCaps_IsCpuDriver("Mesa Intel(R) UHD Graphics 620"));
+    CHECK_FALSE(GLCaps_IsCpuDriver(""));
+}
+
 TEST_CASE("an atlas doubles until it holds what is needed, and stops at the limit")
 {
     CHECK(AtlasNextCapacity(0, 1, 64) == 1);

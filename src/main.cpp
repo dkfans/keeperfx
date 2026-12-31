@@ -1779,6 +1779,10 @@ static short process_command_line(unsigned short argc, char *argv[])
       {
         GLStartupOptions_Get().debug_context = true;
       } else
+      if (strcasecmp(parstr, "glallowcpu") == 0)
+      {
+        GLStartupOptions_Get().allow_cpu_driver = true;
+      } else
       if (strcasecmp(parstr, "glfail") == 0)
       {
 #ifndef NDEBUG
@@ -2135,7 +2139,6 @@ static short resolve_startup_config(void)
 
     process_cmdline_overrides();
 
-    requested_renderer_type = (int)RendererResolveType((RendererType)requested_renderer_type);
     return 1;
 }
 
