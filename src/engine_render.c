@@ -8012,7 +8012,9 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
     long angle;
     int32_t scaled_size;
     struct ObjectConfigStats* objst;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, world_sprite_lean);
+    // Only things that stand on the floor lean; effects and shots are not upright figures.
+    TbBool upright = (thing->class_id == TCls_Creature) || (thing->class_id == TCls_Object) || (thing->class_id == TCls_DeadCreature);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
