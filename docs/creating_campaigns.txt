@@ -225,9 +225,10 @@ if the file contains an [attributes] block. A file for an existing creature
 overrides its settings without changing its numeric ID.
 
 The Creatures list in [common] in creature.cfg sets the numeric IDs first.
-KeeperFX appends unlisted creatures in alphabetical order within each directory
-as it loads the directories. To give a new creature a fixed ID, keep the original
-list in order and append its name. Use SubtypeStringID for map placements so they
-continue to refer to the same creature if the order changes.
+Next, NEW_CREATURE_TYPE and COPY_CREATURE_TYPE in the map's TXT script assign
+IDs in declaration order. KeeperFX appends the remaining creatures alphabetically
+within each directory as it loads the directories. To give a new creature a fixed
+ID, keep the original list in order and append its name. Use SubtypeStringID for
+map placements so they continue to refer to the same creature if the order changes.
 
 Good luck!
