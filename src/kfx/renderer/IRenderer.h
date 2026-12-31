@@ -6,9 +6,9 @@
 // Selectable renderer backends.
 enum RendererType {
     RENDERER_INVALID  = -1,
-    RENDERER_AUTO     = 0,  // pick the best available backend at startup
     RENDERER_SOFTWARE = 1,  // CPU software renderer, SDL display output
     RENDERER_OPENGL   = 2,  // OpenGL backend
+    RENDERER_AUTO     = 3,  // OpenGL, or software without a dialog if it can't start; not 0, which the config parser reads as unrecognised
 };
 
 enum OverlayCaptureKind {

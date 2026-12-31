@@ -1,6 +1,7 @@
 #include "pre_inc.h"
 #include "kfx/renderer/opengl/core/GLCaps.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <strings.h>
 #include "post_inc.h"
@@ -30,6 +31,23 @@ std::string GLCaps_CheckHard(const GLCaps& caps)
         return reason;
     }
     return std::string();
+}
+
+bool GLCaps_IsCpuDriver(const std::string& renderer)
+{
+    static const char* const names[] = {
+        "llvmpipe", "softpipe", "swiftshader", "software rasterizer",
+        "microsoft basic render", "apple software renderer",
+    };
+    std::string lower = renderer;
+    for (char& ch : lower)
+        ch = (char)std::tolower((unsigned char)ch);
+    for (const char* name : names)
+    {
+        if (lower.find(name) != std::string::npos)
+            return true;
+    }
+    return false;
 }
 
 int32_t AtlasNextCapacity(int32_t current, int32_t needed, int32_t limit)

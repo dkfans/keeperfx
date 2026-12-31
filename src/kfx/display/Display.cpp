@@ -297,11 +297,19 @@ bool Display::ApplyWithChain(const DisplayRequest &req, bool startup)
 bool Display::Startup()
 {
     const DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+    // AUTO only asks for OpenGL where it works, so falling back needs no dialog.
+    const bool automatic = (requested_renderer_type == RENDERER_AUTO);
+    const auto report_fallback = [automatic](const char *reason) {
+        if (automatic)
+            DISPLAYLOG("RENDERER=AUTO: using the software renderer (%s)", reason);
+        else
+            RendererReportSoftwareFallback(reason);
+    };
     for (int attempt = 0; attempt < 2; attempt++) {
         if (!ApplyWithChain(req, true)) {
             if (requested_renderer_type != RENDERER_SOFTWARE) {
                 PlatformManager_DestroyWindow();
-                RendererReportSoftwareFallback("the game window could not be created for OpenGL");
+                report_fallback("the game window could not be created for OpenGL");
                 requested_renderer_type = RENDERER_SOFTWARE;
                 continue;
             }
@@ -319,7 +327,7 @@ bool Display::Startup()
         LbScreenReset(false);
         PlatformManager_DestroyWindow();
         // Shown while no window exists, so it can't open behind a fullscreen one.
-        RendererReportSoftwareFallback(reason.c_str());
+        report_fallback(reason.c_str());
         requested_renderer_type = RENDERER_SOFTWARE;
     }
     return false;

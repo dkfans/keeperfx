@@ -45,7 +45,7 @@ static IRenderer* create_renderer(RendererType type)
 
 RendererType RendererResolveType(RendererType requested)
 {
-    return (requested == RENDERER_AUTO) ? RENDERER_SOFTWARE : requested;
+    return (requested == RENDERER_AUTO) ? RENDERER_OPENGL : requested;
 }
 
 unsigned int RendererGetRequiredWindowFlags(RendererType type)

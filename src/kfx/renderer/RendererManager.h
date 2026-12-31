@@ -12,7 +12,7 @@
 #else
 typedef int RendererType;
 #  define RENDERER_INVALID  (-1)
-#  define RENDERER_AUTO     0
+#  define RENDERER_AUTO     3
 #  define RENDERER_SOFTWARE 1
 #  define RENDERER_OPENGL   2
 

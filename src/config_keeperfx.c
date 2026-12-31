@@ -211,6 +211,7 @@ const struct NamedCommand conf_commands[] = {
   const struct NamedCommand renderer_type_desc[] = {
   {"SOFTWARE",     RENDERER_SOFTWARE},
   {"OPENGL",       RENDERER_OPENGL},
+  {"AUTO",         RENDERER_AUTO},
   {NULL,           0},
   };
 
