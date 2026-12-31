@@ -56,6 +56,7 @@
 #include "local_camera.h"
 #include "local_hand.h"
 #include "local_possession.h"
+#include "map_columns.h"
 #include "map_utils.h"
 #include "front_simple.h"
 #include "frontend.h"
@@ -8795,8 +8796,8 @@ static void do_map_who_for_thing(struct Thing *thing)
         ecor.y = (render_floorpos - map_z_pos); // For shadows
 
         // Shadows
-        if ((thing->class_id == TCls_Creature) && ((thing->movement_flags & TMvF_BeingSacrificed) == 0))
-        {
+        if ((thing->class_id == TCls_Creature) && ((thing->movement_flags & TMvF_BeingSacrificed) == 0)
+            && !subtile_has_abyss_on_top(interp.mappos.x.stl.num, interp.mappos.y.stl.num)) {
             int count;
             int i;
 
