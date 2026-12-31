@@ -2290,6 +2290,8 @@ void GLWorldViewRenderer::gpu_execute_passes(int vp_x, int vp_y_gl, int screen_w
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
+    // Where this frame draws no tile, an earlier frame's depth would cut holes in sprites.
+    glClear(GL_DEPTH_BUFFER_BIT);
 
     bool atlas_bound       = false;  // tile atlas array bound to GL_TEXTURE0
 
