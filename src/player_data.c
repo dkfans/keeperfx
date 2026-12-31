@@ -41,7 +41,7 @@
 
 /******************************************************************************/
 TbPixel player_path_colours[]  =     {131, 90, 163, 181,  20,   4, 106,  52,  42};
-TbPixel player_room_colours[]  =     {132, 92, 164, 183,  21, 132, 108,  54,  44};
+TbPixel player_room_colours[]  =     {132, 92, 164, 183,  21,   6, 108,  54,  44};
 TbPixel player_flash_colours[] =     {133, 94, 167, 142,  31,  15, 110,  54,  46};
 TbPixel player_highlight_colours[] = {31,  31,  31,  31,  31,  31,  31,  31,  31};
 TbPixel possession_hit_colours[] =   {133, 89, 167, 141,  31,  31, 110,  54,  46};

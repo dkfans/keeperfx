@@ -201,12 +201,6 @@ static void OutlineColour(int owner, const unsigned char* palette, float& r, flo
     r = g = b = 0.9f;
     if (owner < 0)
         return;
-    if (owner == PLAYER_NEUTRAL)
-    {
-        // Neutral's slot in player_room_colours is red's, so it gets its own grey.
-        r = g = b = 0.55f;
-        return;
-    }
     const unsigned char color_idx = get_player_color_idx((PlayerNumber)owner);
     if (color_idx >= COLOURS_COUNT)
         return;
