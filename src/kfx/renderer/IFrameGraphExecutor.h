@@ -41,6 +41,8 @@ static_assert((uint32_t)FGPass::Count <= 32, "backends keep one bit per pass");
 
 // Ordered per-frame phase hooks. The call order is owned by RenderGraph::Execute().
 // A hook a backend does not override has nothing to do, so it reports Skipped.
+// Every pass starts from the state FGBeginPass() sets, never from what the last
+// pass left, and sets anything else it needs itself.
 class IFrameGraphExecutor {
 public:
     virtual ~IFrameGraphExecutor() = default;
@@ -91,6 +93,9 @@ public:
     // -- Present-time captures ------------------------------------------------
     virtual FGPassResult FGCaptureScreenshot() { return FGPassResult::Skipped; }
     virtual FGPassResult FGApplyScrgbLift() { return FGPassResult::Skipped; }
+
+    /** Called by RenderGraph::Execute() before every pass. */
+    virtual void FGBeginPass(FGPass /*pass*/) {}
 
     /** Called by RenderGraph::Execute() each time a pass returns Failed. */
     virtual void FGPassFailed(FGPass /*pass*/) {}

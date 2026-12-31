@@ -77,6 +77,7 @@ public:
 
     bool ScheduleScreenshot(const char* path, int fmt) override;
     FGPassResult FGCaptureScreenshot() override;
+    void FGBeginPass(FGPass pass) override;
     void FGPassFailed(FGPass pass) override;
 
 private:

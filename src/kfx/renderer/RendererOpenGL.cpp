@@ -902,6 +902,27 @@ FGPassResult RendererOpenGL::FGExecuteCursor()
     return result;
 }
 
+// The one state every pass starts from. The framebuffer is left as it is: the
+// world passes draw into the lens target between its begin and resolve.
+void RendererOpenGL::FGBeginPass(FGPass /*pass*/)
+{
+    const GLFrameData& fd = m_impl->frames[m_impl->render_idx];
+    glViewport(0, 0, fd.screen_w, fd.screen_h);
+    glDisable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glUseProgram(0);
+    glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE0);
+}
+
 void RendererOpenGL::FGPassFailed(FGPass pass)
 {
     const uint32_t bit = 1u << (uint32_t)pass;

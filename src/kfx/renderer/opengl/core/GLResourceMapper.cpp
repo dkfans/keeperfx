@@ -54,11 +54,35 @@ void GLResourceMapper::DeferPreviousDestroy(Slot<Desc, Realized>& slot, GpuResou
     PendingDestroy pd;
     pd.handle = handle;
     pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.had_realized = true;
     pd.*snapshot = slot.previous;
     m_pending_destroys.push_back(std::move(pd));
     slot.previous = {};
     slot.has_previous = false;
+}
+
+template <typename Desc, typename Realized>
+bool GLResourceMapper::owns(const std::vector<Slot<Desc, Realized>>& slots, uint32_t index, uint32_t generation)
+{
+    return index < (uint32_t)slots.size() && slots[index].generation == generation
+        && slots[index].state != SlotState::Free;
+}
+
+template <typename Desc, typename Realized, typename DestroyFn>
+void GLResourceMapper::release_slot(std::vector<Slot<Desc, Realized>>& slots, uint32_t index,
+                                    uint32_t generation, DestroyFn destroy)
+{
+    if (!owns(slots, index, generation))
+        return; // already freed under this handle: never delete a name twice
+    Slot<Desc, Realized>& slot = slots[index];
+    if (slot.state == SlotState::Realized)
+        destroy(slot.realized);
+    if (slot.has_previous)
+        destroy(slot.previous);
+    slot.realized = {};
+    slot.previous = {};
+    slot.has_previous = false;
+    slot.state = SlotState::Free;
+    ++slot.generation;
 }
 
 template <typename Desc, typename Realized, typename RealizeFn>
@@ -245,58 +269,13 @@ void GLResourceMapper::RequestRelease(GpuResourceHandle handle)
     const uint32_t index = GpuResourceHandle_Index(handle);
 
     bool valid = false;
-    PendingDestroy pd;
-    pd.handle = handle;
-    pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.is_release = true;
     switch (kind)
     {
-        case GpuResourceKind::Texture:
-            if (index < (uint32_t)m_textures.size() && m_textures[index].generation == generation)
-            {
-                valid = true;
-                if (m_textures[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_texture = m_textures[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::RenderTarget:
-            if (index < (uint32_t)m_render_targets.size() && m_render_targets[index].generation == generation)
-            {
-                valid = true;
-                if (m_render_targets[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_render_target = m_render_targets[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::Program:
-            if (index < (uint32_t)m_programs.size() && m_programs[index].generation == generation)
-            {
-                valid = true;
-                if (m_programs[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_program = m_programs[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::GeometryBuffer:
-            if (index < (uint32_t)m_geometry_buffers.size() && m_geometry_buffers[index].generation == generation)
-            {
-                valid = true;
-                if (m_geometry_buffers[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_geometry_buffer = m_geometry_buffers[index].realized;
-                }
-            }
-            break;
-        default:
-            break;
+        case GpuResourceKind::Texture:        valid = owns(m_textures, index, generation); break;
+        case GpuResourceKind::RenderTarget:   valid = owns(m_render_targets, index, generation); break;
+        case GpuResourceKind::Program:        valid = owns(m_programs, index, generation); break;
+        case GpuResourceKind::GeometryBuffer: valid = owns(m_geometry_buffers, index, generation); break;
+        default: break;
     }
 
     if (!valid)
@@ -304,7 +283,18 @@ void GLResourceMapper::RequestRelease(GpuResourceHandle handle)
         WARNLOG("GLResourceMapper::RequestRelease: invalid handle");
         return;
     }
+    if (IsReleasePending(handle))
+    {
+        GLWARN("A graphics object was released twice; the second release is ignored.");
+        return;
+    }
 
+    // No snapshot: the slot can still be realized or grown before this runs, so
+    // ProcessDeferredDestroys() frees whatever the slot holds then.
+    PendingDestroy pd;
+    pd.handle = handle;
+    pd.destroy_after_frame = RendererFrameCounter_Current();
+    pd.is_release = true;
     m_pending_destroys.push_back(std::move(pd));
     switch (kind)
     {
@@ -649,58 +639,30 @@ void GLResourceMapper::ProcessDeferredDestroys(uint64_t frame_being_rendered)
         }
         else
         {
-            // Always destroy the SNAPSHOT captured at request time.
+            const GpuResourceKind kind = GpuResourceHandle_Kind(it->handle);
+            if (it->is_release)
             {
-                switch (GpuResourceHandle_Kind(it->handle))
+                const uint32_t index = GpuResourceHandle_Index(it->handle);
+                const uint32_t generation = GpuResourceHandle_Generation(it->handle);
+                switch (kind)
                 {
-                    case GpuResourceKind::Texture:        DestroyTexture(it->realized_texture); break;
-                    case GpuResourceKind::RenderTarget:    DestroyRenderTarget(it->realized_render_target); break;
-                    case GpuResourceKind::Program:         DestroyProgram(it->realized_program); break;
-                    case GpuResourceKind::GeometryBuffer:  DestroyGeometryBuffer(it->realized_geometry_buffer); break;
+                    case GpuResourceKind::Texture:        release_slot(m_textures, index, generation, [this](GLTexture& o) { DestroyTexture(o); }); break;
+                    case GpuResourceKind::RenderTarget:   release_slot(m_render_targets, index, generation, [this](GLRenderTarget& o) { DestroyRenderTarget(o); }); break;
+                    case GpuResourceKind::Program:        release_slot(m_programs, index, generation, [this](GLProgram& o) { DestroyProgram(o); }); break;
+                    case GpuResourceKind::GeometryBuffer: release_slot(m_geometry_buffers, index, generation, [this](GLGeometryBuffer& o) { DestroyGeometryBuffer(o); }); break;
                     default: break;
                 }
             }
-
-            if (it->is_release)
+            else
             {
-                const GpuResourceKind kind = GpuResourceHandle_Kind(it->handle);
-                const uint32_t index = GpuResourceHandle_Index(it->handle);
+                // An object a reload or grow replaced: nothing else refers to it.
                 switch (kind)
                 {
-                    case GpuResourceKind::Texture:
-                        if (index < (uint32_t)m_textures.size()
-                            && m_textures[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_textures[index].state = SlotState::Free;
-                            ++m_textures[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::RenderTarget:
-                        if (index < (uint32_t)m_render_targets.size()
-                            && m_render_targets[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_render_targets[index].state = SlotState::Free;
-                            ++m_render_targets[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::Program:
-                        if (index < (uint32_t)m_programs.size()
-                            && m_programs[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_programs[index].state = SlotState::Free;
-                            ++m_programs[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::GeometryBuffer:
-                        if (index < (uint32_t)m_geometry_buffers.size()
-                            && m_geometry_buffers[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_geometry_buffers[index].state = SlotState::Free;
-                            ++m_geometry_buffers[index].generation;
-                        }
-                        break;
-                    default:
-                        break;
+                    case GpuResourceKind::Texture:        DestroyTexture(it->realized_texture); break;
+                    case GpuResourceKind::RenderTarget:   DestroyRenderTarget(it->realized_render_target); break;
+                    case GpuResourceKind::Program:        DestroyProgram(it->realized_program); break;
+                    case GpuResourceKind::GeometryBuffer: DestroyGeometryBuffer(it->realized_geometry_buffer); break;
+                    default: break;
                 }
             }
 
@@ -743,7 +705,6 @@ bool GLResourceMapper::ReplaceTexture(GpuResourceHandle handle, const GpuTexture
     PendingDestroy pd;
     pd.handle = handle;
     pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.had_realized = true;
     pd.realized_texture = slot.realized;
     m_pending_destroys.push_back(std::move(pd));
     slot.realized = fresh;

@@ -92,8 +92,7 @@ private:
         GpuResourceHandle handle;
         uint64_t destroy_after_frame;
 
-        bool is_release = false;
-        bool had_realized = false;
+        bool is_release = false; ///< Frees what the slot holds when processed; the snapshots are unused.
         GLTexture         realized_texture;
         GLRenderTarget    realized_render_target;
         GLProgram         realized_program;
@@ -121,6 +120,14 @@ private:
     /// @brief Queues the object a pending reload replaced for deferred destroy.
     template <typename Desc, typename Realized>
     void DeferPreviousDestroy(Slot<Desc, Realized>& slot, GpuResourceHandle handle, Realized PendingDestroy::* snapshot);
+
+    /// @brief True when the slot still belongs to this handle. Caller holds m_mutex.
+    template <typename Desc, typename Realized>
+    static bool owns(const std::vector<Slot<Desc, Realized>>& slots, uint32_t index, uint32_t generation);
+
+    /// @brief Frees a released slot's objects if the slot is still that handle's. Caller holds m_mutex.
+    template <typename Desc, typename Realized, typename DestroyFn>
+    void release_slot(std::vector<Slot<Desc, Realized>>& slots, uint32_t index, uint32_t generation, DestroyFn destroy);
 
     /// @brief True when handle has a release queued. Caller holds m_mutex.
     bool IsReleasePending(GpuResourceHandle handle) const;
