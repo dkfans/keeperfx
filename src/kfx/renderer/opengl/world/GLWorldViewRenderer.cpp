@@ -192,6 +192,9 @@ bool GLWorldViewRenderer::init_gl_resources()
     return true;
 }
 
+/** Depth margin a wall must be in front of a sprite by before the outline shows. */
+static constexpr float k_outline_depth_margin = 0.002f;
+
 /** Outline colour for a sprite's owner, from the frame's palette. */
 static void OutlineColour(int owner, const unsigned char* palette, float& r, float& g, float& b)
 {
@@ -1768,10 +1771,9 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
         o.layer    = (float)ref.layer;
         o.origin[0] = (float)ref.x;
         o.origin[1] = (float)ref.y;
-        // Push the outline slightly farther from the camera so it only appears
-        // when the sprite is meaningfully behind geometry, not at tile edges
-        // where depth values are nearly equal (avoids stray corner pixels).
-        o.z_ndc    = cmd.z_ndc + 0.002f;
+        // Test slightly nearer than the sprite, so a wall it only clips into
+        // does not count as hiding it.
+        o.z_ndc    = cmd.z_ndc - k_outline_depth_margin;
         o.flip     = (cmd.draw_flags & Lb_SPRITE_FLIP_HORIZ) ? 1.0f : 0.0f;
         o.color[0] = oc_r;
         o.color[1] = oc_g;
@@ -1980,10 +1982,8 @@ int GLWorldViewRenderer::render_keepersprite_gpu(const IRWorldKeeperSpriteCmd& c
         glDepthFunc(GL_GREATER);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        // Push the outline slightly farther from the camera so it only appears
-        // when the sprite is meaningfully behind geometry, not at tile edges
-        // where depth values are nearly equal (avoids stray corner pixels).
-        const float outline_z = z_ndc + 0.002f;
+        // Slightly nearer than the sprite, as in the instanced path.
+        const float outline_z = z_ndc - k_outline_depth_margin;
 
         const bool use_edge = (g_renderer_settings.creature_outline_mode == RENDERER_OUTLINE_EDGE);
 
