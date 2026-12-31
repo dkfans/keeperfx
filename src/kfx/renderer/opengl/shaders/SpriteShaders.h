@@ -284,6 +284,7 @@ layout(location = 3) in vec4 a_misc;    // instance: layer, clut_v, alpha, z_ndc
 layout(location = 4) in uint a_flags;   // instance: bit0 = flip_h, bit1 = glow, bit2 = darken pass
 layout(location = 5) in vec4 a_map;     // instance: phase x/y, step x/y
 layout(location = 6) in vec2 a_origin;  // instance: sprite's top-left texel in the layer
+layout(location = 7) in float a_rise;   // instance: depth gained from bottom to top
 uniform vec2 u_viewport;
 out vec2 v_local;
 flat out vec4 v_map;
@@ -297,7 +298,7 @@ void main()
     vec2 ndc;
     ndc.x = px.x / u_viewport.x * 2.0 - 1.0;
     ndc.y = 1.0 - px.y / u_viewport.y * 2.0;
-    gl_Position = vec4(ndc, a_misc.w, 1.0);
+    gl_Position = vec4(ndc, max(a_misc.w - a_rise * (1.0 - a_corner.y), -1.0), 1.0);
     v_local = a_corner * a_rect.zw;
     v_map   = a_map;
     v_src   = a_src;
@@ -353,7 +354,7 @@ constexpr const char* KSPR_INST_OUTLINE_VERTEX_SHADER = R"glsl(
 layout(location = 0) in vec2 a_corner;
 layout(location = 1) in vec4 a_rect;
 layout(location = 2) in vec2 a_src;
-layout(location = 3) in vec3 a_lzf;     // instance: layer, z_ndc, flip (0/1)
+layout(location = 3) in vec4 a_lzf;     // instance: layer, z_ndc, flip (0/1), depth rise
 layout(location = 4) in vec4 a_color;   // instance: outline rgba
 layout(location = 5) in vec4 a_map;
 layout(location = 6) in vec2 a_origin;  // instance: sprite's top-left texel in the layer
@@ -371,7 +372,7 @@ void main()
     vec2 ndc;
     ndc.x = px.x / u_viewport.x * 2.0 - 1.0;
     ndc.y = 1.0 - px.y / u_viewport.y * 2.0;
-    gl_Position = vec4(ndc, a_lzf.y, 1.0);
+    gl_Position = vec4(ndc, max(a_lzf.y - a_lzf.w * (1.0 - a_corner.y), -1.0), 1.0);
     v_local = a_corner * a_rect.zw;
     v_map   = a_map;
     v_src   = a_src;

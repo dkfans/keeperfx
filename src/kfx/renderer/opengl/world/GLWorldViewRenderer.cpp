@@ -1241,13 +1241,14 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
     }
 
     // Attribute byte offsets, locked to KsprInstance's layout.
-    static_assert(sizeof(KsprInstance) == 68, "KsprInstance layout changed -- update attrib offsets");
+    static_assert(sizeof(KsprInstance) == 72, "KsprInstance layout changed -- update attrib offsets");
     constexpr uintptr_t k_inst_off_rect  = 0;   // float[4]
     constexpr uintptr_t k_inst_off_src   = 16;  // float[2]
     constexpr uintptr_t k_inst_off_map   = 24;  // float[4]
     constexpr uintptr_t k_inst_off_misc  = 40;  // layer, clut_v, alpha, z_ndc
     constexpr uintptr_t k_inst_off_flags = 56;  // uint32_t
     constexpr uintptr_t k_inst_off_origin = 60; // float[2]
+    constexpr uintptr_t k_inst_off_rise = 68;
 
     {
         GpuGeometryBufferDesc desc;
@@ -1277,7 +1278,9 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
                           (void*)k_inst_off_map);
     glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE, sizeof(KsprInstance),
                           (void*)k_inst_off_origin);
-    for (GLuint loc = 1; loc <= 6; ++loc)
+    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(KsprInstance),
+                          (void*)k_inst_off_rise);
+    for (GLuint loc = 1; loc <= 7; ++loc)
     {
         glEnableVertexAttribArray(loc);
         glVertexAttribDivisor(loc, 1);
@@ -1312,13 +1315,13 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
     }
 
     // Outline VAO: same shared unit quad, KsprOutlineInstance layout.
-    static_assert(sizeof(KsprOutlineInstance) == 76, "KsprOutlineInstance layout changed -- update attrib offsets");
+    static_assert(sizeof(KsprOutlineInstance) == 80, "KsprOutlineInstance layout changed -- update attrib offsets");
     constexpr uintptr_t k_outl_off_rect  = 0;   // float[4]
     constexpr uintptr_t k_outl_off_src   = 16;  // float[2]
     constexpr uintptr_t k_outl_off_map   = 24;  // float[4]
-    constexpr uintptr_t k_outl_off_lzf   = 40;  // layer, z_ndc, flip
-    constexpr uintptr_t k_outl_off_color = 52;  // float[4]
-    constexpr uintptr_t k_outl_off_origin = 68; // float[2]
+    constexpr uintptr_t k_outl_off_lzf   = 40;  // layer, z_ndc, flip, z_rise
+    constexpr uintptr_t k_outl_off_color = 56;  // float[4]
+    constexpr uintptr_t k_outl_off_origin = 72; // float[2]
 
     {
         GpuGeometryBufferDesc desc;
@@ -1339,7 +1342,7 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
                           (void*)k_outl_off_rect);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
                           (void*)k_outl_off_src);
-    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
                           (void*)k_outl_off_lzf);
     glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
                           (void*)k_outl_off_color);
@@ -1613,6 +1616,7 @@ void GLWorldViewRenderer::SubmitKeeperSprite(
     if (cmd.remap_enabled)
         memcpy(cmd.remap_table, remap, sizeof(cmd.remap_table));
     cmd.z_ndc         = m_current_sprite_z;
+    cmd.z_rise        = m_current_sprite_lean * (float)cmd.dst_h;
     cmd.owner         = (int8_t)RendererGetCurrentSpriteOwner();
     cmd.wants_outline = (int8_t)RendererGetCurrentSpriteWantsOutline();
     cmd.cache_key     = cache_key;
@@ -1669,7 +1673,7 @@ float GLWorldViewRenderer::resolve_clut_v(const unsigned char* remap)
     return (float(row_idx) + 0.5f) / (float)k_clut_rows;
 }
 
-void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx)
+void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx, float lean)
 {
     if (!m_initialized || m_world_write_cmds == nullptr)
         return;
@@ -1680,6 +1684,7 @@ void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx)
     // Biased half a bucket closer to the camera so sprites always pass the
     // depth test against same-bucket ground polygons.
     m_current_sprite_z = 2.0f * ((float)bucket_idx - 0.5f) / (float)(BUCKETS_COUNT - 1) - 1.0f;
+    m_current_sprite_lean = lean * 2.0f / (float)(BUCKETS_COUNT - 1);
     m_current_sprite_sort_key = ((uint64_t)bucket_idx << 32) | m_sprite_entry_seq++;
 }
 
@@ -1688,6 +1693,7 @@ void GLWorldViewRenderer::BeginCursorCapture()
     ASSERT_GAME_THREAD();
     m_capturing_cursor = true;
     m_current_sprite_z = -1.0f;
+    m_current_sprite_lean = 0.0f;
     m_current_sprite_sort_key = 0;
 }
 
@@ -1742,6 +1748,7 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
     inst.clut_v   = clut_v;
     inst.alpha    = alpha;
     inst.z_ndc    = cmd.z_ndc;
+    inst.z_rise   = cmd.z_rise;
     inst.flags    = ((cmd.draw_flags & Lb_SPRITE_FLIP_HORIZ) ? 1u : 0u)
                   | (additive ? 2u : 0u);
     push_keeper_sprite_instance(inst, false);
@@ -1769,6 +1776,7 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
         // does not count as hiding it.
         o.z_ndc    = cmd.z_ndc - k_outline_depth_margin;
         o.flip     = (cmd.draw_flags & Lb_SPRITE_FLIP_HORIZ) ? 1.0f : 0.0f;
+        o.z_rise   = cmd.z_rise;
         o.color[0] = oc_r;
         o.color[1] = oc_g;
         o.color[2] = oc_b;

@@ -106,6 +106,8 @@ struct IRWorldKeeperSpriteCmd
     /** creature_frame_cache_key(): frame, resolution and content generation.
      *  CREATURE_FRAME_KEY_NONE = bypass the GPU cache. */
     uint64_t              cache_key     = CREATURE_FRAME_KEY_NONE;
+    /** How much nearer the top of the quad is than its bottom, in NDC depth. */
+    float                 z_rise        = 0.0f;
     /** 256-byte remap snapshot, valid when remap_enabled != 0. */
     uint8_t               remap_table[256] = {};
     uint8_t               remap_enabled = 0;
