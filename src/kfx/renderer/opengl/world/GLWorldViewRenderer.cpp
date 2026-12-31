@@ -25,6 +25,7 @@
 // TODO : I really don't like this touching the engine, should really be cleaning this up.
 #include "front_simple.h"                   // engine_palette
 #include "player_data.h"                    // get_player_color_idx/player_room_colours (outline colour)
+#include "player_instances.h"               // PLAYER_NEUTRAL
 
 #include "engine_buckets.h"   // QKinds enum, BasicQ, BucketKind* structs, buckets[]
 #include "engine_render.h"    // BUCKETS_COUNT, orient_to_mapU/V tables
@@ -189,6 +190,27 @@ bool GLWorldViewRenderer::init_gl_resources()
     SYNCLOG("GLWorldViewRenderer: initialised (VBO %d verts x %u bytes)",
             k_initial_verts, (unsigned)sizeof(WorldVertex));
     return true;
+}
+
+/** Outline colour for a sprite's owner, from the frame's palette. */
+static void OutlineColour(int owner, const unsigned char* palette, float& r, float& g, float& b)
+{
+    r = g = b = 0.9f;
+    if (owner < 0)
+        return;
+    if (owner == PLAYER_NEUTRAL)
+    {
+        // Neutral's slot in player_room_colours is red's, so it gets its own grey.
+        r = g = b = 0.55f;
+        return;
+    }
+    const unsigned char color_idx = get_player_color_idx((PlayerNumber)owner);
+    if (color_idx >= COLOURS_COUNT)
+        return;
+    const uint8_t pal_idx = player_room_colours[color_idx];
+    r = (float)RendererPaletteChannel8(palette[pal_idx * 3 + 0]) / 255.0f;
+    g = (float)RendererPaletteChannel8(palette[pal_idx * 3 + 1]) / 255.0f;
+    b = (float)RendererPaletteChannel8(palette[pal_idx * 3 + 2]) / 255.0f;
 }
 
 /** Pushes the settings-derived subset of the world shader's uniforms from
@@ -1737,18 +1759,8 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
         && (m_kspr_inst_outline_shader_handle != kInvalidGpuResource || m_kspr_inst_edge_shader_handle != kInvalidGpuResource))
     {
         // Resolve owner -> player colour index -> linear RGB from the palette.
-        float oc_r = 0.9f, oc_g = 0.9f, oc_b = 0.9f;
-        if (cmd.owner >= 0)
-        {
-            unsigned char color_idx = get_player_color_idx((PlayerNumber)cmd.owner);
-            if (color_idx < 9)
-            {
-                uint8_t pal_idx = player_room_colours[color_idx];
-                oc_r = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 0]) / 255.0f;
-                oc_g = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 1]) / 255.0f;
-                oc_b = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 2]) / 255.0f;
-            }
-        }
+        float oc_r, oc_g, oc_b;
+        OutlineColour(cmd.owner, m_rt_palette, oc_r, oc_g, oc_b);
         KsprOutlineInstance o;
         memcpy(o.rect, inst.rect, sizeof(o.rect));
         memcpy(o.src,  inst.src,  sizeof(o.src));
@@ -1961,18 +1973,8 @@ int GLWorldViewRenderer::render_keepersprite_gpu(const IRWorldKeeperSpriteCmd& c
     if (g_renderer_settings.creature_outline_mode != RENDERER_OUTLINE_NONE && !additive && wants_outline)
     {
         // Resolve owner -> player colour index -> linear RGB from the palette.
-        float oc_r = 0.9f, oc_g = 0.9f, oc_b = 0.9f;
-        if (sprite_owner >= 0)
-        {
-            unsigned char color_idx = get_player_color_idx((PlayerNumber)sprite_owner);
-            if (color_idx < 9)
-            {
-                uint8_t pal_idx = player_room_colours[color_idx];
-                oc_r = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 0]) / 255.0f;
-                oc_g = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 1]) / 255.0f;
-                oc_b = (float)RendererPaletteChannel8(m_rt_palette[pal_idx * 3 + 2]) / 255.0f;
-            }
-        }
+        float oc_r, oc_g, oc_b;
+        OutlineColour(sprite_owner, m_rt_palette, oc_r, oc_g, oc_b);
         const float oc_a = g_renderer_settings.creature_outline_alpha;
 
         glDepthFunc(GL_GREATER);

@@ -28,6 +28,18 @@ int32_t SwTargetWindowY(void);
 int32_t SwTargetWindowWidth(void);
 int32_t SwTargetWindowHeight(void);
 
+/** The target SwTargetPushBuffer() replaced. */
+struct SwTargetSaved {
+    TbPixel* wscreen;
+    TbPixel* window_ptr;
+    int32_t screen_width, screen_height;
+    int32_t window_x, window_y, window_width, window_height;
+};
+
+/** Point the raster at a width*height buffer of the caller's, clipped to all of it. */
+void SwTargetPushBuffer(TbPixel* buffer, int32_t width, int32_t height, struct SwTargetSaved* saved);
+void SwTargetPopBuffer(const struct SwTargetSaved* saved);
+
 #ifdef __cplusplus
 }
 #endif

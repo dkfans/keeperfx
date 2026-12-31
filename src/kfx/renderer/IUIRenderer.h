@@ -87,10 +87,9 @@ public:
      *  screen_y). shape_start/shape_end are the per-row circular-mask bounds
      *  (size entries each, screen_x-relative) -- a backend that composites the
      *  minimap over the panel art itself (see IRenderer::BackendCapabilities::
-     *  compositesMinimapBackground) doesn't need them, since anything the
-     *  caller never wrote stays index 0 and is discarded like any other
-     *  transparent sprite texel; the CPU default uses them to mask its blit so
-     *  panel art outside the circle survives. */
+     *  compositesMinimapBackground) has the art drawn into the buffer too, so
+     *  it uses them to clear everything outside the circle to index 0; the CPU
+     *  default uses them to mask its blit. */
     virtual void SubmitMinimap(int screen_x, int screen_y, int size,
                                const int32_t* shape_start, const int32_t* shape_end);
 

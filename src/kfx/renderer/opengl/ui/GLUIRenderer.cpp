@@ -504,13 +504,22 @@ uint8_t* GLUIRenderer::AcquireMinimapBuffer(int /*screen_x*/, int /*screen_y*/, 
 }
 
 void GLUIRenderer::SubmitMinimap(int screen_x, int screen_y, int size,
-                                 const int32_t* /*shape_start*/, const int32_t* /*shape_end*/)
+                                 const int32_t* shape_start, const int32_t* shape_end)
 {
-    // shape_start/shape_end are unused here: any buffer cell panel_map_draw_pixel()
-    // never wrote stays index 0 and is discarded by the sprite shader like any
-    // other transparent texel, letting the panel-background quad already drawn
-    // underneath show through -- see BackendCapabilities::compositesMinimapBackground.
     if (size <= 0 || m_minimap_cpu_size != size || !m_ui_write_cmds) return;
+    // Outside the circle goes back to index 0, so whatever was drawn there since the
+    // panel art shows through.
+    if (shape_start != nullptr && shape_end != nullptr)
+    {
+        uint8_t* row = m_minimap_cpu_buf[m_minimap_write_idx].data();
+        for (int h = 0; h < size; h++, row += size)
+        {
+            const int first = std::clamp((int)shape_start[h], 0, size);
+            const int last = std::clamp((int)shape_end[h], first, size);
+            std::fill(row, row + first, (uint8_t)0);
+            std::fill(row + last, row + size, (uint8_t)0);
+        }
+    }
     IRUIMinimapCmd cmd;
     cmd.layer = ComputeCurrentLayer();
     cmd.x = screen_x;
