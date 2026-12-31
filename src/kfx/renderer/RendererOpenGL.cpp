@@ -9,6 +9,7 @@
 #include "kfx/renderer/opengl/core/GLFunctions.h"
 #include "kfx/renderer/opengl/core/GLCaps.h"
 #include "kfx/renderer/opengl/core/GLLog.h"
+#include "kfx/renderer/opengl/core/GLErrors.h"
 #include "kfx/renderer/opengl/atlas/GLSpriteAtlas.h"
 #include "kfx/renderer/opengl/ui/GLUIRenderer.h"
 #include "kfx/renderer/opengl/ui/GLTextRenderer.h"
@@ -132,6 +133,10 @@ struct RendererOpenGL::Impl {
     int         screenshot_fmt = 0;
 
     int swap_interval = -1; // render thread: interval last applied to the context
+
+    bool    check_gl_errors = false; // render thread: frame-end glGetError, debug context option only
+    uint8_t reported_gl_errors = 0;  // render thread: one bit per GLErrorSlot
+    uint32_t reported_failed_passes = 0; // render thread: one bit per FGPass
 
     GpuResourceHandle screen_rt_handle = kInvalidGpuResource;
     int32_t           screen_rt_w = 0;
@@ -455,6 +460,7 @@ void RendererOpenGL::render_thread_init()
           : "serious errors only");
     if (GLStartupOptions_Get().debug_context && !caps.debug_context)
         GLWARN("A debug context was asked for, but the driver did not provide one. Only serious driver errors are logged.");
+    m_impl->check_gl_errors = GLStartupOptions_Get().debug_context;
 
     m_impl->atlas.SetResourceMapper(&m_impl->resource_mapper);
     m_impl->atlas.SetMaxSize(caps.max_texture_size);
@@ -651,6 +657,39 @@ void RendererOpenGL::render_thread_work()
     m_impl->completed_frames.store(fd.sealed_frame_number, std::memory_order_release);
 }
 
+static int GLErrorSlot(GLenum err)
+{
+    switch (err)
+    {
+        case GL_INVALID_ENUM:                  return 0;
+        case GL_INVALID_VALUE:                 return 1;
+        case GL_INVALID_OPERATION:             return 2;
+        case GL_INVALID_FRAMEBUFFER_OPERATION: return 3;
+        case GL_OUT_OF_MEMORY:                 return 4;
+        case GL_STACK_UNDERFLOW:               return 5;
+        case GL_STACK_OVERFLOW:                return 6;
+        default:                               return 7;
+    }
+}
+
+// Catches errors on drivers without KHR_debug, where nothing else would report them.
+void RendererOpenGL::report_frame_gl_errors()
+{
+    for (int i = 0; i < 16; ++i)
+    {
+        const GLenum err = glGetError();
+        if (err == GL_NO_ERROR)
+            return;
+        const uint8_t bit = (uint8_t)(1u << GLErrorSlot(err));
+        if (m_impl->reported_gl_errors & bit)
+            continue;
+        m_impl->reported_gl_errors |= bit;
+        GLERR("A graphics call failed during frame %llu: %s (0x%04x). Logged once per error type.",
+              (unsigned long long)m_impl->completed_frames.load(std::memory_order_relaxed),
+              GLErrorName(err), (unsigned)err);
+    }
+}
+
 void RendererOpenGL::render_thread_present()
 {
     const int want_interval = vsync_enabled ? 1 : 0;
@@ -670,11 +709,18 @@ void RendererOpenGL::render_thread_present()
 #endif
         m_gl_context->SwapBuffers();
     }
+    if (m_impl->check_gl_errors)
+        report_frame_gl_errors();
     KFX_GPU_COLLECT();
     KFX_FRAMEMARK();
 }
 
-void RendererOpenGL::FGClearFrame()
+static FGPassResult ui_result(GLUIRenderer& ui)
+{
+    return ui.TakeDroppedRuns() ? FGPassResult::Failed : FGPassResult::Drawn;
+}
+
+FGPassResult RendererOpenGL::FGClearFrame()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
 
@@ -689,96 +735,112 @@ void RendererOpenGL::FGClearFrame()
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     m_impl->ui.BuildQuadsFromIR(fd.ui_cmds);
+    m_impl->ui.TakeDroppedRuns(); // a drop belongs to the pass that drew it
+    return FGPassResult::Drawn;
 }
 
-void RendererOpenGL::FGBeginWorldCapture()
+FGPassResult RendererOpenGL::FGBeginWorldCapture()
 {
     GLfloat clear_rgba[4];
     frame_clear_colour(m_impl->frames[m_impl->render_idx], clear_rgba);
-    m_impl->fg_lens_captured = m_impl->world.BeginLensCapture(clear_rgba);
+    const FGPassResult result = m_impl->world.BeginLensCapture(clear_rgba);
+    m_impl->fg_lens_captured = (result == FGPassResult::Drawn);
+    return result;
 }
 
-void RendererOpenGL::FGExecuteWorld()
+FGPassResult RendererOpenGL::FGExecuteWorld()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
     m_impl->world.GPURenderNow(fd.world_cmds);
+    return FGPassResult::Drawn;
 }
 
-void RendererOpenGL::FGFlushSwipeOverlay()
+FGPassResult RendererOpenGL::FGFlushSwipeOverlay()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
     static const TextCommandBuffers s_no_text; // swipe never submits text
     m_impl->ui.DrawFromIR(fd.swipe_cmds, s_no_text, nullptr);
+    return ui_result(m_impl->ui);
 }
 
-void RendererOpenGL::FGResolveWorldCapture()
+FGPassResult RendererOpenGL::FGResolveWorldCapture()
 {
-    if (m_impl->fg_lens_captured)
-        m_impl->world.ResolveLensComposite();
+    if (!m_impl->fg_lens_captured)
+        return FGPassResult::Skipped;
+    m_impl->world.ResolveLensComposite();
+    return FGPassResult::Drawn;
 }
 
-void RendererOpenGL::FGCaptureMapFadeWorld()
+FGPassResult RendererOpenGL::FGCaptureMapFadeWorld()
 {
     if (!m_impl->mapfade.IsCapturePendingRT())
-        return;
+        return FGPassResult::Skipped;
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
-    m_impl->mapfade.CaptureWorldFrame(fd.screen_w, fd.screen_h);
+    const bool captured = m_impl->mapfade.CaptureWorldFrame(fd.screen_w, fd.screen_h);
     // The parchment draws that follow need a clean screen, as the parchment view has.
     glViewport(0, 0, fd.screen_w, fd.screen_h);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    return captured ? FGPassResult::Drawn : FGPassResult::Failed;
 }
 
-void RendererOpenGL::FGResolveMapFade()
+FGPassResult RendererOpenGL::FGResolveMapFade()
 {
     if (!m_impl->mapfade.IsActiveRT())
-        return;
+        return FGPassResult::Skipped;
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
+    bool ok = true;
     if (m_impl->mapfade.IsCapturePendingRT())
     {
         m_impl->ui.DrawFromIR(fd.parchment_ui_cmds, fd.parchment_text_cmds, &m_impl->text);
-        m_impl->mapfade.CaptureParchmentFrame(fd.screen_w, fd.screen_h);
+        ok = !m_impl->ui.TakeDroppedRuns();
+        ok = m_impl->mapfade.CaptureParchmentFrame(fd.screen_w, fd.screen_h) && ok;
     }
-    m_impl->mapfade.ResolveComposite(fd.screen_w, fd.screen_h);
+    ok = m_impl->mapfade.ResolveComposite(fd.screen_w, fd.screen_h) && ok;
+    return ok ? FGPassResult::Drawn : FGPassResult::Failed;
 }
 
-void RendererOpenGL::FGExecuteImagePresents()
+FGPassResult RendererOpenGL::FGExecuteImagePresents()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
-    m_impl->imgpresent.Resolve(fd.screen_w, fd.screen_h);
+    return m_impl->imgpresent.Resolve(fd.screen_w, fd.screen_h);
 }
 
-void RendererOpenGL::FGExecuteImagePresentOverlay()
+FGPassResult RendererOpenGL::FGExecuteImagePresentOverlay()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
-    m_impl->imgpresent.ResolveOverlay(fd.screen_w, fd.screen_h);
+    return m_impl->imgpresent.ResolveOverlay(fd.screen_w, fd.screen_h);
 }
 
-void RendererOpenGL::FGDrawZoomBoxes()
+FGPassResult RendererOpenGL::FGDrawZoomBoxes()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
-    m_impl->zoomboxtiles.Resolve(fd.screen_w, fd.screen_h);
+    return m_impl->zoomboxtiles.Resolve(fd.screen_w, fd.screen_h);
 }
 
-void RendererOpenGL::FGDrawWorldSpriteLayer()
+FGPassResult RendererOpenGL::FGDrawWorldSpriteLayer()
 {
     m_impl->ui.DrawWorldSpriteLayerRT();
+    return ui_result(m_impl->ui);
 }
 
-void RendererOpenGL::FGDrawWorldOverlayFlatLayer()
+FGPassResult RendererOpenGL::FGDrawWorldOverlayFlatLayer()
 {
     m_impl->ui.DrawWorldOverlayFlatLayerRT();
+    return ui_result(m_impl->ui);
 }
 
-void RendererOpenGL::FGDrawGameUI()
+FGPassResult RendererOpenGL::FGDrawGameUI()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
     m_impl->ui.DrawGameUILayerRT(fd.text_cmds, &m_impl->text);
+    return ui_result(m_impl->ui);
 }
 
-void RendererOpenGL::FGDrawFrontOverlay()
+FGPassResult RendererOpenGL::FGDrawFrontOverlay()
 {
     m_impl->ui.DrawFrontOverlay();
+    return ui_result(m_impl->ui);
 }
 
 bool RendererOpenGL::ScheduleScreenshot(const char* path, int fmt)
@@ -790,10 +852,10 @@ bool RendererOpenGL::ScheduleScreenshot(const char* path, int fmt)
     return true;
 }
 
-void RendererOpenGL::FGCaptureScreenshot()
+FGPassResult RendererOpenGL::FGCaptureScreenshot()
 {
     if (m_impl->screenshot_path.empty())
-        return;
+        return FGPassResult::Skipped;
 
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
     const int w = fd.screen_w;
@@ -801,7 +863,7 @@ void RendererOpenGL::FGCaptureScreenshot()
     if (w <= 0 || h <= 0)
     {
         m_impl->screenshot_path.clear();
-        return;
+        return FGPassResult::Failed;
     }
 
     std::vector<unsigned char> pixels((size_t)w * (size_t)h * 4);
@@ -817,23 +879,38 @@ void RendererOpenGL::FGCaptureScreenshot()
 
     SDL_Surface* surf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32,
                                               flipped.data(), (int)row_bytes);
+    bool ok = false;
     if (surf != nullptr)
     {
-        bool ok = (m_impl->screenshot_fmt == 1) ? IMG_SavePNG(surf, m_impl->screenshot_path.c_str())
+        ok = (m_impl->screenshot_fmt == 1) ? IMG_SavePNG(surf, m_impl->screenshot_path.c_str())
                                                  : SDL_SaveBMP(surf, m_impl->screenshot_path.c_str());
         if (!ok)
             ERRORLOG("Screenshot save failed (%s): %s", m_impl->screenshot_path.c_str(), SDL_GetError());
         SDL_DestroySurface(surf);
     }
     m_impl->screenshot_path.clear();
+    return ok ? FGPassResult::Drawn : FGPassResult::Failed;
 }
 
-void RendererOpenGL::FGExecuteCursor()
+FGPassResult RendererOpenGL::FGExecuteCursor()
 {
     GLFrameData& fd = m_impl->frames[m_impl->render_idx];
     m_impl->world.DrawCursorKeeperSprites();
     m_impl->ui.DrawFromIR(fd.tooltip_ui_cmds, fd.tooltip_text_cmds, &m_impl->text);
+    const FGPassResult result = ui_result(m_impl->ui);
     m_impl->cursor.DrawSnapshot(fd.cursor_snapshot);
+    return result;
+}
+
+void RendererOpenGL::FGPassFailed(FGPass pass)
+{
+    const uint32_t bit = 1u << (uint32_t)pass;
+    if (m_impl->reported_failed_passes & bit)
+        return;
+    m_impl->reported_failed_passes |= bit;
+    GLWARN("The %s pass could not draw part of frame %llu. Logged once for this pass.",
+           RenderGraph::PassName(pass),
+           (unsigned long long)m_impl->frames[m_impl->render_idx].sealed_frame_number);
 }
 
 void RendererOpenGL::render_thread_cleanup()
@@ -841,14 +918,17 @@ void RendererOpenGL::render_thread_cleanup()
     if (m_impl->functions_loaded)
     {
         m_impl->world.LogMemorySummary();
-        m_impl->resource_mapper.ShutdownAll();
-        m_impl->ui.Shutdown();
-        m_impl->atlas.Free();
+        // Everything holding mapper handles goes first; the mapper frees every GL
+        // object last and refuses any use after that.
+        m_impl->zoomboxtiles.Shutdown();
+        m_impl->imgpresent.Shutdown();
+        m_impl->mapfade.Shutdown();
         m_impl->world.Shutdown();
         m_impl->world_atlas.Free();
-        m_impl->mapfade.Shutdown();
-        m_impl->imgpresent.Shutdown();
-        m_impl->zoomboxtiles.Shutdown();
+        m_impl->ui.Shutdown();
+        m_impl->atlas.Free();
+        m_impl->palette_index_lookup.Shutdown();
+        m_impl->resource_mapper.ShutdownAll();
     }
     m_gl_context.reset();
 }

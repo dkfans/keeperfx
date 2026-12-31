@@ -757,6 +757,7 @@
     <ClInclude Include="src\kfx\renderer\ir\UICommands.h" />
     <ClInclude Include="src\kfx\renderer\ir\WorldCommands.h" />
     <ClInclude Include="src\kfx\renderer\opengl\core\GLCaps.h" />
+    <ClInclude Include="src\kfx\renderer\opengl\core\GLErrors.h" />
     <ClInclude Include="src\kfx\renderer\opengl\ui\GLCursorLayer.h" />
     <ClInclude Include="src\kfx\renderer\opengl\core\GLFunctions.h" />
     <ClInclude Include="src\kfx\renderer\opengl\passes\GLImagePresentPass.h" />

@@ -35,7 +35,9 @@ public:
     const GLGeometryBuffer* ResolveGeometryBuffer(GpuResourceHandle handle) override;
     void ProcessDeferredDestroys(uint64_t frame_being_rendered) override;
 
-    /// @brief Destroys every realized object unconditionally. Render thread only, at shutdown.
+    /// @brief Destroys every object. Render thread only; call last, after every
+    /// part of the renderer that holds handles has shut down. Any later request
+    /// or resolve is refused and logged.
     void ShutdownAll();
 
     /// @brief The framebuffer passes treat as the screen. Render thread only.
@@ -105,6 +107,11 @@ private:
     std::unordered_set<GpuResourceHandle> m_warned_skipped;
     std::string m_force_fail_texture;
     GLMemoryUsage m_usage; ///< Under m_mutex.
+    bool m_shut_down = false;             ///< Under m_mutex: ShutdownAll() has run.
+    bool m_logged_after_shutdown = false; ///< Under m_mutex.
+
+    /// @brief True, logging once, if ShutdownAll() has run. Caller holds m_mutex.
+    bool refuse_after_shutdown(const char* call);
 
     void account(const GLTexture& texture, bool add);
     void account(const GLRenderTarget& target, bool add);

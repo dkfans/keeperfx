@@ -12,6 +12,7 @@
 #include "kfx/renderer/ir/WorldCommands.h"
 #include "kfx/renderer/ir/IRCommandBuffer.h"
 #include "kfx/renderer/GpuResourceHandle.h"
+#include "kfx/renderer/IFrameGraphExecutor.h"
 #include "kfx/renderer/PaletteTransform.h"
 #include "kfx/renderer/opengl/world/GLKeeperSpriteCache.h"
 
@@ -178,7 +179,7 @@ public:
 
     void SubmitPossessionLens(const IRWorldLensCmd& cmd) override;
 
-    bool BeginLensCapture(const float* clear_rgba);
+    FGPassResult BeginLensCapture(const float* clear_rgba);
 
     void ResolveLensComposite();
 

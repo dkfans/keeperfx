@@ -136,10 +136,8 @@ bool GLImagePresentPass::init_quad()
 
 void GLImagePresentPass::Shutdown()
 {
-    // This runs inside RendererOpenGL::render_thread_cleanup() on the
-    // render thread -- RequestRelease() is game-thread-only, so none of
-    // the mapper-owned resources above are released here. ShutdownAll()
-    // destroys them unconditionally instead.
+    // Runs on the render thread, where RequestRelease() can't be used; the
+    // mapper's ShutdownAll(), which runs after this, frees its resources.
     m_opaque_slots.clear();
     m_overlay_tex_gt_w = m_overlay_tex_gt_h = 0;
     m_coverage_tex_gt_w = m_coverage_tex_gt_h = 0;
@@ -419,15 +417,19 @@ void GLImagePresentPass::draw_quad(GLuint program, GLuint image_tex, GLuint pale
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void GLImagePresentPass::Resolve(int screen_w, int screen_h)
+FGPassResult GLImagePresentPass::Resolve(int screen_w, int screen_h)
 {
     ASSERT_RENDER_THREAD();
-    if (!m_resource_mapper) return;
+    if (!IsActiveRT())
+        return FGPassResult::Skipped;
+    if (!m_resource_mapper || screen_w <= 0 || screen_h <= 0)
+        return FGPassResult::Failed;
 
     const GLuint palette_tex_id = ResolvePaletteTexId();
     const GLProgram* shader_prog = m_resource_mapper->ResolveProgram(m_shader_handle);
-    if (!IsActiveRT() || !shader_prog || palette_tex_id == 0 || screen_w <= 0 || screen_h <= 0)
-        return;
+    if (!shader_prog || palette_tex_id == 0)
+        return FGPassResult::Failed;
+    FGPassResult result = FGPassResult::Drawn;
     const GLuint shader = shader_prog->id;
 
     glViewport(0, 0, screen_w, screen_h);
@@ -443,7 +445,11 @@ void GLImagePresentPass::Resolve(int screen_w, int screen_h)
     // background draw; nothing else calls Submit() with PRESENT_KIND_OPAQUE
     // while it's running) -- zoom takes priority if somehow both fired the
     // same frame.
-    if (m_rt_zoom_cmd.active && zoom_shader_prog)
+    if (m_rt_zoom_cmd.active && !zoom_shader_prog)
+    {
+        result = FGPassResult::Failed;
+    }
+    else if (m_rt_zoom_cmd.active)
     {
         upload_zoom_texture();
         const GLTexture* zoom_tex = m_resource_mapper->ResolveTexture(m_zoom_tex_handle);
@@ -483,6 +489,10 @@ void GLImagePresentPass::Resolve(int screen_w, int screen_h)
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, 0);
         }
+        else
+        {
+            result = FGPassResult::Failed;
+        }
     }
     else if (!m_rt_cmds.empty())
     {
@@ -496,7 +506,10 @@ void GLImagePresentPass::Resolve(int screen_w, int screen_h)
             upload_opaque_texture(i);
             const GLTexture* tex = m_resource_mapper->ResolveTexture(m_opaque_slots[i].tex_handle);
             if (tex == nullptr)
+            {
+                result = FGPassResult::Failed;
                 continue;
+            }
 
             GLuint palette_tex = palette_tex_id;
             if (m_rt_cmds[i].palette == PRESENT_PALETTE_EMBEDDED)
@@ -514,17 +527,20 @@ void GLImagePresentPass::Resolve(int screen_w, int screen_h)
 
     glUseProgram(0);
     glDepthMask(GL_TRUE);
+    return result;
 }
 
-void GLImagePresentPass::ResolveOverlay(int screen_w, int screen_h)
+FGPassResult GLImagePresentPass::ResolveOverlay(int screen_w, int screen_h)
 {
     ASSERT_RENDER_THREAD();
-    if (!m_resource_mapper || !m_rt_overlay_cmd.active || screen_w <= 0 || screen_h <= 0)
-        return;
+    if (!m_rt_overlay_cmd.active)
+        return FGPassResult::Skipped;
+    if (!m_resource_mapper || screen_w <= 0 || screen_h <= 0)
+        return FGPassResult::Failed;
 
     const GLuint palette_tex_id = ResolvePaletteTexId();
     if (palette_tex_id == 0)
-        return;
+        return FGPassResult::Failed;
 
     // Drawn over whatever's already on screen this frame -- the base/zoom
     // layer from Resolve() plus everything Game UI put down since (e.g.
@@ -536,7 +552,7 @@ void GLImagePresentPass::ResolveOverlay(int screen_w, int screen_h)
     const GLProgram* transparent_shader_prog = m_resource_mapper->ResolveProgram(
         use_coverage ? m_coverage_shader_handle : m_transparent_shader_handle);
     if (!transparent_shader_prog)
-        return;
+        return FGPassResult::Failed;
 
     glViewport(0, 0, screen_w, screen_h);
     glDisable(GL_DEPTH_TEST);
@@ -551,7 +567,8 @@ void GLImagePresentPass::ResolveOverlay(int screen_w, int screen_h)
         const GLTexture* coverage_tex = m_resource_mapper->ResolveTexture(m_coverage_tex_handle);
         coverage_tex_id = coverage_tex ? coverage_tex->id : 0;
     }
-    if (overlay_tex != nullptr && (!use_coverage || coverage_tex_id != 0))
+    const bool drew = overlay_tex != nullptr && (!use_coverage || coverage_tex_id != 0);
+    if (drew)
     {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -564,4 +581,5 @@ void GLImagePresentPass::ResolveOverlay(int screen_w, int screen_h)
 
     glUseProgram(0);
     glDepthMask(GL_TRUE);
+    return drew ? FGPassResult::Drawn : FGPassResult::Failed;
 }

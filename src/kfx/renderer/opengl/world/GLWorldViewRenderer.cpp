@@ -670,14 +670,14 @@ void GLWorldViewRenderer::upload_lens_textures_if_dirty()
     }
 }
 
-bool GLWorldViewRenderer::BeginLensCapture(const float* clear_rgba)
+FGPassResult GLWorldViewRenderer::BeginLensCapture(const float* clear_rgba)
 {
     ASSERT_RENDER_THREAD();
 
     if (!m_rt_lens_cmd.active)
-        return false;
+        return FGPassResult::Skipped;
     if (!m_resource_mapper)
-        return false;
+        return FGPassResult::Failed;
 
     GpuResourceHandle shader_handle = kInvalidGpuResource;
     switch (m_rt_lens_cmd.type)
@@ -689,16 +689,16 @@ bool GLWorldViewRenderer::BeginLensCapture(const float* clear_rgba)
     default: break;
     }
     if (ResolveShaderId(shader_handle) == 0 && ResolveShaderId(m_lens_shader_copy_handle) == 0)
-        return false;
+        return FGPassResult::Failed;
 
     const GLRenderTarget* rt = m_resource_mapper->ResolveRenderTarget(m_lens_scene_rt_handle);
     if (!rt)
-        return false;
+        return FGPassResult::Failed;
 
     glBindFramebuffer(GL_FRAMEBUFFER, rt->fbo);
     glClearColor(clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    return true;
+    return FGPassResult::Drawn;
 }
 
 void GLWorldViewRenderer::ResolveLensComposite()
