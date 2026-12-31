@@ -252,7 +252,7 @@ static TbBool init_level(void)
         if (!append_and_clear_missing_placements(message, sizeof(message))) {
             snprintf(message, sizeof(message), "Map content is missing or incompatible.");
         }
-        create_frontend_error_box(message);
+        queue_frontend_error_box(message);
         JUSTMSG("Unable to load level %d from %s", level, campaign.name);
         return false;
     }
