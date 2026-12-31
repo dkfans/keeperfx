@@ -232,6 +232,8 @@ const struct NamedCommand spawn_type_desc[] = {
 
 /******************************************************************************/
 struct NamedCommand creature_desc[CREATURE_TYPES_MAX];
+static ThingModel creature_copy_sources[CREATURE_TYPES_MAX];
+static ThingModel first_discovered_creature;
 struct NamedCommand instance_desc[INSTANCE_TYPES_MAX];
 struct NamedCommand creaturejob_desc[INSTANCE_TYPES_MAX];
 struct NamedCommand angerjob_desc[INSTANCE_TYPES_MAX];
@@ -598,24 +600,93 @@ long creature_model_id(const char * name)
 static void reset_creature_list(void)
 {
     game.conf.crtr_conf.model_count = 1;
+    first_discovered_creature = 1;
     memset(creature_desc, 0, sizeof(creature_desc));
+    memset(creature_copy_sources, 0, sizeof(creature_copy_sources));
     for (int i = 1; i < CREATURE_TYPES_MAX; i++) {
         memset(game.conf.crtr_conf.model[i].name, 0, COMMAND_WORD_LEN);
     }
 }
 
-TbBool append_creature_type(const char *name)
+ThingModel append_creature_type(const char *name)
 {
-    int32_t model = game.conf.crtr_conf.model_count;
-    if (model >= CREATURE_TYPES_MAX) {
-        return false;
+    ThingModel model = game.conf.crtr_conf.model_count;
+    if (model < 1 || model >= CREATURE_TYPES_MAX) {
+        return 0;
     }
     char *model_name = game.conf.crtr_conf.model[model].name;
     snprintf(model_name, COMMAND_WORD_LEN, "%s", name);
     creature_desc[model - 1].name = model_name;
     creature_desc[model - 1].num = model;
     game.conf.crtr_conf.model_count++;
-    return true;
+    return model;
+}
+
+ThingModel script_register_creature_type(const char *name, ThingModel source)
+{
+    ThingModel model = get_id(creature_desc, name);
+    if (model >= 0) {
+        if (source > 0) {
+            SCRPTERRLOG("Trying to add creature type that already exists: %s", name);
+            return 0;
+        }
+        if (!first_discovered_creature || model < first_discovered_creature) {
+            return 0;
+        }
+    } else {
+        model = append_creature_type(name);
+        if (!model) {
+            SCRPTERRLOG("Cannot increase creature type count for creature type '%s', already at maximum %d types.", name, CREATURE_TYPES_MAX);
+            return 0;
+        }
+    }
+    if (!first_discovered_creature) {
+        return model;
+    }
+    ThingModel slot = first_discovered_creature++;
+    creature_copy_sources[slot] = source;
+    if (slot == model) {
+        return slot;
+    }
+    for (ThingModel i = 1; i <= slot; i++) {
+        if (creature_copy_sources[i] == model) {
+            creature_copy_sources[i] = slot;
+        } else if (creature_copy_sources[i] >= slot && creature_copy_sources[i] < model) {
+            creature_copy_sources[i]++;
+        }
+    }
+    for (ThingModel i = model; i > slot; i--) {
+        memcpy(game.conf.crtr_conf.model[i].name, game.conf.crtr_conf.model[i - 1].name, COMMAND_WORD_LEN);
+    }
+    snprintf(game.conf.crtr_conf.model[slot].name, COMMAND_WORD_LEN, "%s", name);
+    return slot;
+}
+
+void copy_creature_model(ThingModel model, ThingModel source)
+{
+    struct CreatureConfig *conf = &game.conf.crtr_conf;
+    struct CreatureModelConfig copy = conf->model[source];
+    memcpy(copy.name, conf->model[model].name, sizeof(copy.name));
+    conf->model[model] = copy;
+    memcpy(conf->creature_graphics[model], conf->creature_graphics[source], sizeof(conf->creature_graphics[model]));
+    conf->creature_sounds[model] = conf->creature_sounds[source];
+}
+
+TbBool load_creature_models(void)
+{
+    first_discovered_creature = 0;
+    TbBool loaded = true;
+    for (ThingModel model = 1; model < game.conf.crtr_conf.model_count; model++) {
+        if (!creature_copy_sources[model] && !load_default_creaturemodel_config(model, 0)) {
+            loaded = false;
+        }
+    }
+    for (ThingModel model = 1; model < game.conf.crtr_conf.model_count; model++) {
+        if (creature_copy_sources[model]) {
+            copy_creature_model(model, creature_copy_sources[model]);
+        }
+    }
+    return loaded;
 }
 
 TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config_textname, unsigned short flags)
@@ -670,6 +741,7 @@ TbBool parse_creaturetypes_common_blocks(char *buf, long len, const char *config
                     break;
                 }
             }
+            first_discovered_creature = game.conf.crtr_conf.model_count;
             break;
         }
         case 2: // JOBSCOUNT

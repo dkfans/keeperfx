@@ -1343,20 +1343,27 @@ static void set_configuration(lua_State *L, const struct NamedFieldSet* named_fi
 
 static int lua_New_creature_type(lua_State* L)
 {
-    script_new_creature_type(luaL_checkstring(L, 1));
-    for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
-    {
+    ThingModel model = script_register_creature_type(luaL_checkstring(L, 1), 0);
+    if (!model || !load_default_creaturemodel_config(model, 0)) {
+        return 0;
+    }
+    for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++) {
         struct Dungeon* dungeon = get_dungeon(plyr_idx);
-        if (dungeon_invalid(dungeon))
-            continue;
-        dungeon->creature_max_level[game.conf.crtr_conf.model_count-1] = CREATURE_MAX_LEVEL + 1;
+        if (!dungeon_invalid(dungeon)) {
+            dungeon->creature_max_level[model] = CREATURE_MAX_LEVEL + 1;
+        }
     }
     return 0;
 }
 
 static int lua_Copy_creature_type(lua_State* L)
 {
-    script_copy_creature_type(luaL_checkNamedCommand(L, 1, creature_desc),luaL_checkstring(L, 2));
+    ThingModel source = luaL_checkNamedCommand(L, 1, creature_desc);
+    luaL_argcheck(L, source > 0 && source < game.conf.crtr_conf.model_count, 1, "invalid creature model");
+    ThingModel model = script_register_creature_type(luaL_checkstring(L, 2), source);
+    if (model) {
+        copy_creature_model(model, source);
+    }
     return 0;
 }
 

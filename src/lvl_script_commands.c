@@ -1835,14 +1835,12 @@ static void count_creatures_at_action_point_check(const struct ScriptLine* sclin
 
 static void copy_creature_type_check(const struct ScriptLine* scline)
 {
-    script_copy_creature_type(scline->np[0],scline->tp[1]);
-    return;
+    script_register_creature_type(scline->tp[1], scline->np[0]);
 }
 
 static void new_creature_type_check(const struct ScriptLine* scline)
 {
-    script_new_creature_type(scline->tp[0]);
-    return;
+    script_register_creature_type(scline->tp[0], 0);
 }
 
 static void new_room_type_check(const struct ScriptLine* scline)

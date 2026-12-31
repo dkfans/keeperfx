@@ -38,15 +38,15 @@
 #include "config_spritecolors.h"
 #include "config_players.h"
 #include "config_sounds.h"
+#include "lvl_script.h"
 #include "room_library.h"
 #include "game_legacy.h"
 #include "post_inc.h"
 
 /******************************************************************************/
-TbBool load_stats_files(void)
+TbBool load_stats_files(LevelNumber level)
 {
     SYNCDBG(8, "Starting");
-    TbBool result = true;
 
     clear_research_for_all_players();
     init_all_creature_model_stats();
@@ -56,7 +56,6 @@ TbBool load_stats_files(void)
 
     //first preload some configs which contain names that are used in other cfgs in ListOnly mode
     load_config(&keeper_creaturetp_file_data,   CnfLd_ListOnly);
-    discover_creature_types();
     load_config(&keeper_terrain_file_data,      CnfLd_ListOnly);
     load_config(&keeper_objects_file_data,      CnfLd_ListOnly);
     load_config(&keeper_trapdoor_file_data,     CnfLd_ListOnly);
@@ -65,6 +64,11 @@ TbBool load_stats_files(void)
     load_config(&keeper_magic_file_data,        CnfLd_ListOnly);
     load_config(&creature_states_file_data,     CnfLd_ListOnly);
     load_config(&keeper_playerstates_file_data, CnfLd_ListOnly);
+
+    discover_creature_types();
+    if (level > 0) {
+        preload_script(level);
+    }
 
     // Load sounds before full config passes so that named sounds are available
     // when fields like AmbienceSound, PlaceSound, TriggerSound are parsed.
@@ -90,11 +94,7 @@ TbBool load_stats_files(void)
     load_config(&keeper_slabset_file_data,      CnfLd_Standard);
     load_config(&keeper_columns_file_data,      CnfLd_Standard);
 
-    for (int i = 1; i < game.conf.crtr_conf.model_count; i++)
-    {
-        if (!load_default_creaturemodel_config(i,0))
-            result = false;
-    }
+    TbBool result = load_creature_models();
     SYNCDBG(3,"Finished");
     return result;
 }

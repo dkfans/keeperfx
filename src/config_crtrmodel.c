@@ -288,7 +288,7 @@ TbBool parse_creaturemodel_attributes_blocks(long crtr_model,char *buf,long len,
       switch (cmd_num)
       {
       case 1: // NAME
-          // Name is ignored - it is defined in creature.cfg
+          // Name is ignored - it was registered before loading the model
           break;
       case 2: // HEALTH
           if (get_conf_parameter_single(buf,&pos,len,word_buf,sizeof(word_buf)) > 0)
