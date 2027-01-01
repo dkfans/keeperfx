@@ -124,6 +124,7 @@ TbResult LbPaletteFadeStep(unsigned char *from_palette,unsigned char *to_palette
     return RendererPaletteSet(palette);
 }
 
+// TODO : should be lifted to the higher-level palette management functions
 TbResult LbPaletteStopOpenFade(void)
 {
     fade_started = 0;
