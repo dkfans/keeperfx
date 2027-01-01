@@ -838,10 +838,8 @@ void return_to_player_camera(void)
     if (local_state.observer_camera_active && local_state.observer_camera_view_type != PVT_DungeonTop) {
         set_observer_camera_view(PVT_DungeonTop);
     }
-    if (local_state.observer_camera_active) {
-        local_state.observer_camera_active = false;
-        reset_palette_fade();
-    }
+    local_state.observer_camera_active = false;
+    reset_palette_fade();
     if (observer_is_active()) {
         local_observer_user_state.view_type = PVT_None;
         observer_update_view();
