@@ -99,7 +99,7 @@ bool GLMapFadePass::init_quad()
 
 void GLMapFadePass::Shutdown()
 {
-    // The mapper's ShutdownAll has already freed the targets.
+    // The mapper's ShutdownAll(), which runs after this, frees the targets.
     m_parchment_rt_handle = kInvalidGpuResource;
     m_tex_world_handle = kInvalidGpuResource;
     m_capture_gt_w = m_capture_gt_h = 0;
@@ -191,12 +191,12 @@ void GLMapFadePass::EnsureCaptureResources(int w, int h)
     m_capture_gt_h = h;
 }
 
-void GLMapFadePass::CaptureParchmentFrame(int w, int h)
+bool GLMapFadePass::CaptureParchmentFrame(int w, int h)
 {
     ASSERT_RENDER_THREAD();
-    if (!m_resource_mapper || m_parchment_rt_handle == kInvalidGpuResource) return;
+    if (!m_resource_mapper || m_parchment_rt_handle == kInvalidGpuResource) return false;
     const GLRenderTarget* rt = m_resource_mapper->ResolveRenderTarget(m_parchment_rt_handle);
-    if (!rt || w <= 0 || h <= 0) return;
+    if (!rt || w <= 0 || h <= 0) return false;
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, rt->fbo);
     if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
@@ -207,25 +207,29 @@ void GLMapFadePass::CaptureParchmentFrame(int w, int h)
     else
     {
         ERRORLOG("GLMapFadePass: parchment FBO incomplete -- transition will show a blank parchment side this run");
+        glBindFramebuffer(GL_FRAMEBUFFER, m_resource_mapper->GetScreenFramebuffer());
+        return false;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, m_resource_mapper->GetScreenFramebuffer());
+    return true;
 }
 
-void GLMapFadePass::CaptureWorldFrame(int w, int h)
+bool GLMapFadePass::CaptureWorldFrame(int w, int h)
 {
     ASSERT_RENDER_THREAD();
     KFX_ZONE("GLMapFadePass::CaptureWorldFrame");
-    if (!m_resource_mapper || m_tex_world_handle == kInvalidGpuResource) return;
+    if (!m_resource_mapper || m_tex_world_handle == kInvalidGpuResource) return false;
     const GLTexture* world_tex = m_resource_mapper->ResolveTexture(m_tex_world_handle);
     if (!world_tex || w <= 0 || h <= 0)
-        return;
+        return false;
         
     GLuint tmp_fbo = 0;
     glGenFramebuffers(1, &tmp_fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, tmp_fbo);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, world_tex->id, 0);
 
-    if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+    const bool complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete)
     {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_resource_mapper->GetScreenFramebuffer());
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -237,12 +241,13 @@ void GLMapFadePass::CaptureWorldFrame(int w, int h)
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_resource_mapper->GetScreenFramebuffer());
     glDeleteFramebuffers(1, &tmp_fbo);
+    return complete;
 }
 
-void GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
+bool GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
 {
     ASSERT_RENDER_THREAD();
-    if (!m_resource_mapper) return;
+    if (!m_resource_mapper) return false;
 
     const GLTexture* ghost_tex = m_resource_mapper->ResolveTexture(m_ghost_tex_handle);
     if (ghost_tex != nullptr && m_rt_cmd.ghost_table.size() == 256u * 256u)
@@ -255,7 +260,7 @@ void GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
     }
 
     if (m_parchment_rt_handle == kInvalidGpuResource || m_tex_world_handle == kInvalidGpuResource)
-        return;
+        return false;
     const GLRenderTarget* parchment_rt = m_resource_mapper->ResolveRenderTarget(m_parchment_rt_handle);
     const GLTexture* world_tex = m_resource_mapper->ResolveTexture(m_tex_world_handle);
     if (!parchment_rt || parchment_rt->color_attachments.empty() || !world_tex)
@@ -265,7 +270,7 @@ void GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
         if (!m_fail_logged)
             GLWARN("Not enough video memory for the map transition; showing the map straight away.");
         m_fail_logged = true;
-        return;
+        return false;
     }
 
     const GLProgram* prog = m_resource_mapper->ResolveProgram(m_shader_handle);
@@ -274,7 +279,7 @@ void GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
     const GLTexture* fade_tex = m_resource_mapper->ResolveTexture(m_fade_table_tex_handle);
     const GLTexture* index_tex = m_resource_mapper->ResolveTexture(m_palette_index_tex_handle);
     if (!prog || !geom || !ghost_tex || !palette_tex || !fade_tex || !index_tex)
-        return;
+        return false;
 
     glViewport(0, 0, screen_w, screen_h);
     glDisable(GL_DEPTH_TEST);
@@ -305,4 +310,5 @@ void GLMapFadePass::ResolveComposite(int screen_w, int screen_h)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDepthMask(GL_TRUE);
+    return true;
 }

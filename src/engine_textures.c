@@ -45,7 +45,6 @@ unsigned char *block_ptrs[TEXTURE_VARIATIONS_COUNT * TEXTURE_BLOCKS_COUNT];
 long block_dimension = 32;
 long block_count_per_row = 8;
 TbBool level_textures_ready = 0;
-volatile unsigned int level_textures_generation = 0;
 
 static int32_t anim_counter;
 static int32_t anim_start_frame;
@@ -366,7 +365,6 @@ void texture_sets_load_for_level(void)
     texture_sets_publish_ready();
     texture_sets_loading_level = false;
     level_textures_ready = 1;
-    level_textures_generation++;
 }
 
 void texture_sets_reload_level_set(void)

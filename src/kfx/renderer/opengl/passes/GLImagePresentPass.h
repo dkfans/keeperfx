@@ -12,6 +12,7 @@
 
 #include "kfx/renderer/opengl/core/GLFunctions.h"
 #include "kfx/renderer/GpuResourceHandle.h"
+#include "kfx/renderer/IFrameGraphExecutor.h"
 #include <vector>
 
 class GLResourceMapper;
@@ -100,7 +101,7 @@ public:
      *  RendererSoftware::PresentImage()'s letterboxing of an OPAQUE present,
      *  since nothing else draws on an FMV/splash/landview frame.
      *  Does not draw the transparent overlay -- see ResolveOverlay(). */
-    void Resolve(int screen_w, int screen_h);
+    FGPassResult Resolve(int screen_w, int screen_h);
 
     /** Draws the transparent overlay (e.g. the landview window frame) over
      *  whatever is already on screen. Called separately from Resolve() and
@@ -108,7 +109,7 @@ public:
      *  Game UI (e.g. landview ensigns), not just on top of the background,
      *  so it can't run in the same early image-present phase as Resolve().
      *  No-op if no overlay was submitted this frame. */
-    void ResolveOverlay(int screen_w, int screen_h);
+    FGPassResult ResolveOverlay(int screen_w, int screen_h);
 
 private:
     bool init_quad();

@@ -43,10 +43,10 @@ public:
     ICursorLayer*        GetCursorLayer()       override { return &m_cursorLayer; }
     IWorldViewRenderer*  GetWorldViewRenderer() override { return &m_world_renderer; }
 
-    void FGExecuteCursor() override { m_cursorLayer.Draw(); }
+    FGPassResult FGExecuteCursor() override { m_cursorLayer.Draw(); return FGPassResult::Drawn; }
     // Software rasterizes the world synchronously inside
     // WorldViewRenderer_DrawIsometricView()/_DrawFrontView() in keeper_screen_redraw
-    void FGResolveWorldCapture() override { m_world_renderer.ResolveDeferredWorld(); }
+    FGPassResult FGResolveWorldCapture() override { m_world_renderer.ResolveDeferredWorld(); return FGPassResult::Drawn; }
 
 private:
     bool ensure_present_target();

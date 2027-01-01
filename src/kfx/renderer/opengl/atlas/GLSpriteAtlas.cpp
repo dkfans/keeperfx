@@ -12,14 +12,41 @@
 #include <new>
 #include "post_inc.h"
 
+bool GLSpriteAtlas::called_from_query(const char* call) const
+{
+    if (m_query_thread.load(std::memory_order_relaxed) != std::this_thread::get_id())
+        return false;
+    static std::atomic<bool> s_logged{false};
+    if (!s_logged.exchange(true))
+        GLERR("The sprite atlas's in-use check called back into it (%s); the call is ignored. Logged once.", call);
+    return true;
+}
+
+bool GLSpriteAtlas::is_live(SpriteHandle handle) const
+{
+    m_query_thread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    const bool live = m_is_live(handle);
+    m_query_thread.store(std::thread::id{}, std::memory_order_relaxed);
+    return live;
+}
+
 void GLSpriteAtlas::SetLivenessQuery(std::function<bool(SpriteHandle)> is_live)
 {
+    if (called_from_query("SetLivenessQuery")) return;
     std::lock_guard<std::mutex> guard(m_mutex);
     m_is_live = std::move(is_live);
 }
 
 bool GLSpriteAtlas::Init()
 {
+    if (called_from_query("Init")) return false;
+    std::unique_lock<std::mutex> guard(m_mutex);
+    if (m_initialized)
+    {
+        GLERR("The interface sprite atlas was set up twice; keeping the first one.");
+        return false;
+    }
+    m_initialized = true;
     if (m_max_dim < k_start_dim)
         m_max_dim = k_start_dim;
     m_w = m_h = m_tex_w = m_tex_h = k_start_dim;
@@ -44,7 +71,9 @@ bool GLSpriteAtlas::Init()
         desc.wrap = GpuTextureWrap::Clamp;
         desc.debug_name = "sprite_atlas";
         m_texture_handle = m_resource_mapper->RequestCreateTexture(desc);
-        return m_resource_mapper->ResolveTexture(m_texture_handle) != nullptr;
+        const GpuResourceHandle handle = m_texture_handle;
+        guard.unlock();
+        return m_resource_mapper->ResolveTexture(handle) != nullptr;
     }
 
     return true;
@@ -55,6 +84,7 @@ void GLSpriteAtlas::Free() { }
 void GLSpriteAtlas::PackSprite(SpriteHandle handle, const struct TbSprite* spr)
 {
     if (handle == kInvalidSpriteHandle) return;
+    if (called_from_query("PackSprite")) return;
 
     static std::unordered_set<SpriteHandle> s_logged_no_data;
     static std::unordered_set<SpriteHandle> s_logged_bad_size;
@@ -103,6 +133,7 @@ void GLSpriteAtlas::PackSprite(SpriteHandle handle, const struct TbSprite* spr)
 void GLSpriteAtlas::PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, int h)
 {
     if (handle == kInvalidSpriteHandle || !pixels || w <= 0 || h <= 0) return;
+    if (called_from_query("PackRaw")) return;
 
     std::lock_guard<std::mutex> guard(m_mutex);
 
@@ -136,6 +167,7 @@ void GLSpriteAtlas::PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, i
 
 void GLSpriteAtlas::Release(const std::vector<SpriteHandle>& handles)
 {
+    if (called_from_query("Release")) return;
     std::lock_guard<std::mutex> guard(m_mutex);
     for (SpriteHandle handle : handles)
     {
@@ -241,7 +273,7 @@ bool GLSpriteAtlas::unused_share_is_large() const
     int64_t unused = 0;
     for (const auto& kv : m_entries)
     {
-        if (!m_is_live(kv.first))
+        if (!is_live(kv.first))
             unused += (int64_t)(kv.second.w + 1) * (kv.second.h + 1);
     }
     for (const auto& kv : m_free)
@@ -261,7 +293,7 @@ void GLSpriteAtlas::compact(int32_t target_w, int32_t target_h)
     live.reserve(m_entries.size());
     for (const auto& kv : m_entries)
     {
-        if (!m_is_live || m_is_live(kv.first))
+        if (!m_is_live || is_live(kv.first))
             live.push_back({ kv.first, kv.second });
     }
     const size_t dropped = m_entries.size() - live.size();
@@ -319,12 +351,14 @@ void GLSpriteAtlas::compact(int32_t target_w, int32_t target_h)
 
 bool GLSpriteAtlas::Contains(SpriteHandle handle) const
 {
+    if (called_from_query("Contains")) return false;
     std::lock_guard<std::mutex> guard(m_mutex);
     return m_entries.find(handle) != m_entries.end();
 }
 
 bool GLSpriteAtlas::GetUV(SpriteHandle handle, SpriteUV& out) const
 {
+    if (called_from_query("GetUV")) return false;
     std::lock_guard<std::mutex> guard(m_mutex);
     auto it = m_entries.find(handle);
     if (it == m_entries.end()) return false;
@@ -354,6 +388,7 @@ void GLSpriteAtlas::flush_dirty(unsigned int tex_id)
 
 void GLSpriteAtlas::FlushPendingGL()
 {
+    if (called_from_query("FlushPendingGL")) return;
     std::lock_guard<std::mutex> guard(m_mutex);
 
     if (m_resource_mapper == nullptr) return;

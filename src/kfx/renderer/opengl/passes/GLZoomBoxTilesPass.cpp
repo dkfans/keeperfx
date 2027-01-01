@@ -96,11 +96,13 @@ void GLZoomBoxTilesPass::FlipBuffers()
     m_cmd = IRZoomBoxTilesCmd{};
 }
 
-void GLZoomBoxTilesPass::Resolve(int screen_w, int screen_h)
+FGPassResult GLZoomBoxTilesPass::Resolve(int screen_w, int screen_h)
 {
     ASSERT_RENDER_THREAD();
-    if (!IsActiveRT() || !m_resource_mapper || !m_tile_atlas || !m_tile_atlas->IsInitialized())
-        return;
+    if (!IsActiveRT())
+        return FGPassResult::Skipped;
+    if (!m_resource_mapper || !m_tile_atlas || !m_tile_atlas->IsInitialized())
+        return FGPassResult::Failed;
 
     uint32_t set_mask = 0;
     for (int i = 0; i < m_rt_cmd.tiles_x * m_rt_cmd.tiles_y; ++i)
@@ -116,7 +118,7 @@ void GLZoomBoxTilesPass::Resolve(int screen_w, int screen_h)
     const GLTexture* palette_tex = m_resource_mapper->ResolveTexture(m_palette_tex_handle);
     const GLGeometryBuffer* geom = m_resource_mapper->ResolveGeometryBuffer(m_geom_handle);
     if (!shader_prog || !atlas_tex || !palette_tex || !geom || screen_w <= 0 || screen_h <= 0)
-        return;
+        return FGPassResult::Failed;
 
     m_vertex_scratch.clear();
     m_vertex_scratch.reserve((size_t)m_rt_cmd.tiles_x * (size_t)m_rt_cmd.tiles_y * 6 * 5);
@@ -157,7 +159,7 @@ void GLZoomBoxTilesPass::Resolve(int screen_w, int screen_h)
     }
 
     if (m_vertex_scratch.empty())
-        return;
+        return FGPassResult::Skipped;
 
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -185,6 +187,7 @@ void GLZoomBoxTilesPass::Resolve(int screen_w, int screen_h)
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
+    return FGPassResult::Drawn;
 }
 
 /******************************************************************************/

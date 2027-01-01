@@ -74,6 +74,9 @@ public:
      *  RendererOpenGL::FGDrawGameUI(). */
     void DrawGameUILayerRT(const TextCommandBuffers& text, GLTextRenderer* text_renderer);
 
+    /** RT: true if any run was dropped since the last call; resets the count. */
+    bool TakeDroppedRuns() { const bool any = m_dropped_runs != 0; m_dropped_runs = 0; return any; }
+
     /** Game thread: latch a new slab background tile buffer (gui_slab,
      *  GUI_SLAB_DIMENSION -- see gui_draw.c/.h) for upload on the render
      *  thread. Stored via atomics (same handoff shape as other game-thread
@@ -187,6 +190,12 @@ private:
      *  vertex buffer, glDrawArrays). Shared by FlushQuadLayer() and
      *  DrawGameUIQuadsInterleaved()'s text-interleaved walk. */
     void FlushQuadRun(const std::vector<UIQuad>& run, PassType pass, int remap_row);
+
+    static const char* PassTypeName(PassType pass);
+    /** Logs once per pass type why a run was not drawn: "<what> <why>". */
+    void ReportDroppedRun(PassType pass, size_t quad_count, const char* what, const char* why);
+    uint32_t m_dropped_run_logged = 0; // RT: one bit per PassType
+    uint32_t m_dropped_runs = 0;       // RT: runs dropped since the last TakeDroppedRuns()
 
     /** Merge+batch+draw one GameUI-shaped quad vector interleaved with text
      *  by seq -- shared by DrawGameUILayerRT() (the real per-frame path) and
