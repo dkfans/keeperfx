@@ -19,6 +19,7 @@
 #include "pre_inc.h"
 #include "observer.h"
 #include "kfx/renderer/RendererManager.h"
+#include "kfx/renderer/software/SwDrawTarget.h"
 #include "frontmenu_ingame_map.h"
 
 #include "globals.h"
@@ -101,6 +102,8 @@ static int32_t *MapShapeEnd = NULL;
  * panel_map_submit_to_renderer() once the data is handed off.
  */
 static unsigned char *s_minimap_pixels = NULL;
+static struct TiledSprite *s_backdrop = NULL;
+static long s_backdrop_units_per_px = 16;
 
 static long PanelMapY;
 static long PanelMapX;
@@ -885,6 +888,21 @@ void auto_gen_tables(long units_per_px)
     }
 }
 
+void panel_map_set_backdrop(struct TiledSprite *art, long units_per_px)
+{
+    s_backdrop = art;
+    s_backdrop_units_per_px = units_per_px;
+}
+
+/** Puts the panel art under the minimap into its buffer, for the slab colours to blend with. */
+static void draw_backdrop_into_minimap(void)
+{
+    struct SwTargetSaved saved;
+    SwTargetPushBuffer(s_minimap_pixels, MapDiagonalLength, MapDiagonalLength, &saved);
+    LbTiledSpriteDrawImmediate(-PanelMapX, -PanelMapY, s_backdrop_units_per_px, s_backdrop);
+    SwTargetPopBuffer(&saved);
+}
+
 void panel_map_draw_slabs(long x, long y, long units_per_px, long zoom)
 {
     PanelMapX = scale_value_for_resolution_with_upp(x,units_per_px);
@@ -898,6 +916,10 @@ void panel_map_draw_slabs(long x, long y, long units_per_px, long zoom)
 
     if ((cam == NULL) || (MapDiagonalLength < 1) || (s_minimap_pixels == NULL))
         return;
+
+    // Other backends start the buffer from the screen itself.
+    if (RendererCompositesMinimapBackground() && (s_backdrop != NULL))
+        draw_backdrop_into_minimap();
 
     const int32_t shift_x = -LbSinL(cam->rotation_angle_x) * zoom / 256;
     const int32_t shift_y = LbCosL(cam->rotation_angle_x) * zoom / 256;

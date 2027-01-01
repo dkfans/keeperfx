@@ -3,9 +3,9 @@
 #ifndef KFX_TILESETS_TILESETSLOG_H
 #define KFX_TILESETS_TILESETSLOG_H
 
-#include "bflib_basics.h"
+#include "kfx/log/KfxLog.h"
 
-#define TILESETLOG(format, ...)  LbJustLog("[tilesets] " format "\n", ##__VA_ARGS__)
-#define TILESETWARN(format, ...) LbWarnLog("[tilesets] " format "\n", ##__VA_ARGS__)
+#define TILESETLOG(format, ...) KfxLog("tilesets", KfxLog_Info, format, ##__VA_ARGS__)
+#define TILESETWARN(format, ...) KfxLog("tilesets", KfxLog_Warning, format, ##__VA_ARGS__)
 
 #endif

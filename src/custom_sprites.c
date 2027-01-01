@@ -1,10 +1,8 @@
 /******************************************************************************/
 // Free implementation of Bullfrog's Dungeon Keeper strategy game.
 /******************************************************************************/
-/** @file game_heap.c
- *     Definition of heap, used for storing memory-expensive sounds and graphics.
- * @par Purpose:
- *     Functions to create and maintain memory heap.
+/** @file custom_sprites.c
+ *     Loads custom sprites (creature, object and GUI) from mod and level folders.
  * @par Comment:
  *     None.
  * @author   KeeperFX Team
@@ -36,6 +34,7 @@
 #include <json-dom.h>
 #include <minizip/unzip.h>
 #include "kfx/renderer/RendererManager.h" // RendererPhysicalWidth
+#include "kfx/sprites/CreatureSprites.h"
 #include "post_inc.h"
 #include "bflib_sprite.h"
 
@@ -58,14 +57,6 @@ struct TbSpriteSheet * custom_sprites = NULL;
 unsigned short td_to_fp_sprite_add[KEEPERSPRITE_ADD_NUM];
 unsigned short fp_to_td_sprite_add[KEEPERSPRITE_ADD_NUM];
 
-TbSpriteData keepersprite_add[KEEPERSPRITE_ADD_NUM] = {
-        0
-};
-
-struct KeeperSprite creature_table_add[KEEPERSPRITE_ADD_NUM] = {
-        {0}
-};
-
 struct SpriteContext
 {
     struct TbHugeSprite sprite;
@@ -87,6 +78,8 @@ static struct NamedCommand added_icons[GUI_PANEL_SPRITES_NEW];
 static unsigned char added_icon_frame_count[GUI_PANEL_SPRITES_NEW];
 static int num_added_sprite = 0;
 static int num_added_icons = 0;
+// Frames of each view of a named animation, by its first top-down frame (first_id - KEEPERSPRITE_ADD_OFFSET)
+static uint16_t added_sprite_frames[KEEPERSPRITE_ADD_NUM];
 
 #define MAX_CUSTOM_ENSIGNS 64
 
@@ -128,8 +121,8 @@ enum CustomLoadFlags {
 static unsigned char big_scratch_data[1024*1024*16] = {0};
 unsigned char *big_scratch = big_scratch_data;
 
-static void compress_raw(struct TbHugeSprite *sprite, unsigned char *src_buf, int x, int y, int w, int h, const uint8_t *conversion_table);
 static uint8_t *create_rgb_to_pal_table(const uint8_t *palette);
+static void load_rgb_to_pal_table(void);
 struct SheetLoadContext
 {
     struct TbSpriteSheet *sheet;
@@ -197,6 +190,41 @@ static int cmp_named_command(const void *a, const void *b)
     const struct NamedCommand *val_a = a;
     const struct NamedCommand *val_b = b;
     return strcasecmp(val_a->name, val_b->name);
+}
+
+static TbBool register_graphic(struct NamedCommand *entries, int *count, int capacity,
+    const char *path, const char *name, int id)
+{
+    int first = 0;
+    int last = *count;
+    while (first < last) {
+        int mid = (first + last) / 2;
+        int order = strcasecmp(name, entries[mid].name);
+        if (order == 0) {
+            entries[mid].num = id;
+            JUSTLOG("Overriding graphic '%s/%s'", path, name);
+            return true;
+        }
+        if (order < 0) {
+            last = mid;
+        } else {
+            first = mid + 1;
+        }
+    }
+    if (*count >= capacity) {
+        ERRORLOG("No slots left for graphic '%s/%s'", path, name);
+        return false;
+    }
+    char *copy = strdup(name);
+    if (copy == NULL) {
+        ERRORLOG("Cannot allocate graphic name '%s/%s'", path, name);
+        return false;
+    }
+    memmove(entries + first + 1, entries + first, (*count - first) * sizeof(*entries));
+    entries[first].name = copy;
+    entries[first].num = id;
+    (*count)++;
+    return true;
 }
 
 struct TbSpriteSheet *load_custom_sheet_from_zip(const char *path, const unsigned char *palette) {
@@ -373,11 +401,20 @@ void show_ignored_fxdata_zip_messages(void)
     LbFileFindEnd(ff);
 }
 
+static void load_map_sprites(LevelNumber lvnum, const char *mod_dir, unsigned int load_flags)
+{
+    VALUE paths;
+    find_map_zips(lvnum, mod_dir, &paths);
+    for (size_t i = 0; i < value_array_size(&paths); i++) {
+        const char *path = value_string(value_array_get(&paths, i));
+        load_file_sprites(path, path, load_flags);
+    }
+    value_fini(&paths);
+}
+
 void load_sprites_for_multi_front(LevelNumber lvnum)
 {
-    char *fname = prepare_file_fmtpath(get_level_fgroup(lvnum), "map%05lu.zip", lvnum);
-    if (LbFileExists(fname))
-        load_file_sprites(fname, "lof map file", campaign_load_flags);
+    load_map_sprites(lvnum, NULL, campaign_load_flags);
 }
 
 /* @comment
@@ -387,8 +424,8 @@ static void load_sprites_for_mod(LevelNumber lvnum, const struct ModConfigItem *
 {
 
     const struct ModExistState *mod_state = &mod_item->state;
-    char* fname = NULL, *dname = NULL;
-    char mod_dir[256] = {0}, desc[256] = {0};;
+    char *dname = NULL;
+    char mod_dir[256] = {0}, desc[256] = {0};
     sprintf(mod_dir, "%s/%s", MODS_DIR_NAME, mod_item->name);
 
     if (mod_state->fx_data)
@@ -411,14 +448,8 @@ static void load_sprites_for_mod(LevelNumber lvnum, const struct ModConfigItem *
         }
     }
 
-    if (mod_state->cmpg_lvls)
-    {
-        fname = prepare_file_fmtpath_mod(mod_dir, FGrp_CmpgLvls, "map%05lu.zip", lvnum);
-        if (strlen(fname) > 0 && LbFileExists(fname))
-        {
-            sprintf(desc, "Mod[%s] CmpgLvls file", mod_item->name);
-            load_file_sprites(fname, desc, load_flags);
-        }
+    if (mod_state->cmpg_lvls) {
+        load_map_sprites(lvnum, mod_dir, load_flags);
     }
 }
 
@@ -458,6 +489,7 @@ static void clear_custom_ensigns(void)
 
 void init_custom_campaign_sprites(const char *dir_path, const char *dir_desc)
 {    
+    clear_map_zip_cache();
     clear_custom_ensigns();
     load_dir_sprites(dir_path, dir_desc, campaign_load_flags);
     if (mods_conf.after_campaign_cnt > 0)
@@ -469,6 +501,7 @@ void init_custom_campaign_sprites(const char *dir_path, const char *dir_desc)
 void init_custom_sprites(LevelNumber lvnum)
 {
     SYNCDBG(8, "Starting");
+    clear_map_zip_cache();
     free_spritesheet(&custom_sprites);
     custom_sprites = create_spritesheet();
     // This is a workaround because get_selected_level_number is zeroed on res change
@@ -484,15 +517,10 @@ void init_custom_sprites(LevelNumber lvnum)
     {
         ERRORLOG("Invalid level number %d for loading custom sprites", lvnum);
     }
-    // Clear sprite data
-    for (int i = 0; i < KEEPERSPRITE_ADD_NUM; i++)
-    {
-        if (keepersprite_add[i] != NULL)
-        {
-            free(keepersprite_add[i]);
-            keepersprite_add[i] = NULL;
-        }
-    }
+    // The store retires the previous level's mod frames; they are freed once the renderer is done with them.
+    // Mod frames are decoded later, off this thread, with the palette table handed over here.
+    load_rgb_to_pal_table();
+    CreatureSprites_BeginModSet(rgb_to_pal_table, MAX_COLOR_VALUE * MAX_COLOR_VALUE * MAX_COLOR_VALUE);
     // Clear added sprites
     for (int i = 0; i < num_added_sprite; i++)
     {
@@ -503,6 +531,7 @@ void init_custom_sprites(LevelNumber lvnum)
     }
     num_added_sprite = 0;
     memset(added_sprites, 0, sizeof(added_sprites));
+    memset(added_sprite_frames, 0, sizeof(added_sprite_frames));
 
     // Clear added icons
     for (int i = 0; i < num_added_icons; i++)
@@ -519,8 +548,6 @@ void init_custom_sprites(LevelNumber lvnum)
 
     clear_lens_assets();
 
-    // Clear creature table (there sprites live)
-    memset(creature_table_add, 0, sizeof(creature_table_add));
     memset(td_to_fp_sprite_add, 0, sizeof(td_to_fp_sprite_add));
     memset(fp_to_td_sprite_add, 0, sizeof(fp_to_td_sprite_add));
     next_free_sprite = 0;
@@ -569,15 +596,14 @@ void init_custom_sprites(LevelNumber lvnum)
         load_sprites_for_mod_list(lvnum, mods_conf.after_campaign_item, mods_conf.after_campaign_cnt, normal_load_flags);
     }
 
-    char *fname = prepare_file_fmtpath(get_level_fgroup(lvnum), "map%05lu.zip", lvnum);
-    if (LbFileExists(fname))
-        load_file_sprites(fname, "Main CmpgLvls file", normal_load_flags);
+    load_map_sprites(lvnum, NULL, normal_load_flags);
 
     if (mods_conf.after_map_cnt > 0)
     {
         load_sprites_for_mod_list(lvnum, mods_conf.after_map_item, mods_conf.after_map_cnt, normal_load_flags);
     }
-
+    // Every mod frame is registered; from here the loader thread may read them.
+    CreatureSprites_SealModSet();
 }
 
 /**
@@ -835,19 +861,23 @@ static int read_png_info(unzFile zip, const char *path, struct SpriteContext *co
 
 static int read_png_icon(unzFile zip, const char *path, const char *subpath, int *icon_ptr)
 {
-    struct TbHugeSprite sprite = {0};
-    size_t sz = decode_png_to_sprite(zip, path, subpath, &sprite, NULL);
-
-    if (sz == 0)
-        return 0;
-
     if (next_free_icon >= GUI_PANEL_SPRITES_NEW)
     {
         ERRORLOG("Too many custom icons allocated");
         return 0;
     }
 
-    add_sprite(custom_sprites, sprite.SWidth, sprite.SHeight, sz, sprite.Data);
+    struct TbHugeSprite sprite = {0};
+    size_t sz = decode_png_to_sprite(zip, path, subpath, &sprite, NULL);
+
+    if (sz == 0)
+        return 0;
+
+    if (!add_sprite(custom_sprites, sprite.SWidth, sprite.SHeight, sz, sprite.Data))
+    {
+        free(sprite.Data);
+        return 0;
+    }
     free(sprite.Data);
     *icon_ptr = next_free_icon + GUI_PANEL_SPRITES_COUNT;
     next_free_icon++;
@@ -927,36 +957,48 @@ static size_t decode_png_to_sprite(unzFile zip, const char *path, const char *su
         return 0;
     }
 
-    unsigned char *dst_buf = big_scratch;
+    unsigned char *dst_buf = malloc(out_size);
+    if (dst_buf == NULL)
+    {
+        spng_ctx_free(ctx);
+        return 0;
+    }
 
     r = spng_decode_image(ctx, dst_buf, out_size, fmt, SPNG_DECODE_TRNS);
     if (r)
     {
         ERRORLOG("Unable to decode %s/%s: %s",
                  path, subpath, spng_strerror(r));
+        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
 
-    size_t sz = (sprite->SWidth + 2) * (sprite->SHeight + 3);
-
-    sprite->Data = malloc(sz);
+    const size_t capacity = compress_raw_max_size((int)sprite->SWidth, (int)sprite->SHeight);
+    sprite->Data = (capacity > 0) ? malloc(capacity) : NULL;
     if (sprite->Data == NULL)
     {
         ERRORLOG("Unable to allocate sprite data for %s/%s",
                  path, subpath);
+        free(dst_buf);
         spng_ctx_free(ctx);
         return 0;
     }
 
-    compress_raw(sprite, dst_buf,
+    size_t sz = compress_raw(sprite, dst_buf,
                  0, 0,
                  sprite->SWidth,
                  sprite->SHeight,
-                 conversion_table);
+                 conversion_table, capacity);
 
+    free(dst_buf);
     spng_ctx_free(ctx);
-
+    if (sz == 0)
+    {
+        ERRORLOG("Unable to encode sprite %s/%s", path, subpath);
+        free(sprite->Data);
+        sprite->Data = NULL;
+    }
     return sz;
 }
 
@@ -985,7 +1027,7 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
                          int is_fp, VALUE *def, VALUE *itm)
 {
     struct TbHugeSprite *sprite = &context->sprite;
-    size_t out_size;
+    size_t out_size = 0;
     sprite->SHeight = 0;
     sprite->SWidth = 0;
 
@@ -1013,27 +1055,21 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
         spng_ctx_free(ctx);
         return 0;
     }
-    struct spng_plte plte = {0};
-    r = spng_get_plte(ctx, &plte);
-    // TODO: should we check palette?
-
     sprite->SWidth = ihdr.width;
     sprite->SHeight = ihdr.height;
 
     int fmt = SPNG_FMT_RGBA8; // for indexed should be SPNG_FMT_PNG
 
-    spng_decoded_image_size(ctx, fmt, &out_size);
-    if (limit < out_size) // Image is too big
+    r = spng_decoded_image_size(ctx, fmt, &out_size);
+    if (r)
     {
-        ERRORLOG("Unable to decode %s error: %s", path, spng_strerror(r));
+        ERRORLOG("Unable to determine decoded size for %s/%s: %s", path, subpath, spng_strerror(r));
         spng_ctx_free(ctx);
         return 0;
     }
-
-    unsigned char *dst_buf = big_scratch;
-    if (spng_decode_image(ctx, dst_buf, out_size, fmt, SPNG_DECODE_TRNS))
+    if (limit < out_size) // Image is too big
     {
-        ERRORLOG("Unable to decode %s/%s", path, subpath);
+        ERRORLOG("Decoded PNG is too large: %s/%s", path, subpath);
         spng_ctx_free(ctx);
         return 0;
     }
@@ -1045,25 +1081,39 @@ static int read_png_data(unzFile zip, const char *path, struct SpriteContext *co
     if (dst_w >= 255 || dst_h >= 255)
     {
         ERRORLOG("Sprites more than 255x255 are not supported");
+        spng_ctx_free(ctx);
         return 0;
     }
 
     if (next_free_sprite >= KEEPERSPRITE_ADD_NUM)
     {
         ERRORLOG("Too many custom sprites allocated");
+        spng_ctx_free(ctx);
         return 0;
     }
     int32_t sprite_idx = next_free_sprite;
+    struct KeeperSprite *ksprite = CreatureSprites_ModMetaSlot((uint32_t)sprite_idx);
+    if (ksprite == NULL)
+    {
+        ERRORLOG("No creature frame slot %d for %s/%s", (int)sprite_idx, path, subpath);
+        spng_ctx_free(ctx);
+        return 0;
+    }
+    // Only the header is read here; the pixels are decoded when the frame is first needed.
+    unz64_file_pos zip_pos = {0};
+    if ((unzGetFilePos64(zip, &zip_pos) != UNZ_OK)
+        || !CreatureSprites_RegisterModFrame((uint32_t)sprite_idx, path, subpath,
+            (uint64_t)zip_pos.pos_in_zip_directory, (uint64_t)zip_pos.num_of_file,
+            (int32_t)context->x, (int32_t)context->y, dst_w, dst_h))
+    {
+        ERRORLOG("Unable to register creature frame %s/%s", path, subpath);
+        spng_ctx_free(ctx);
+        return 0;
+    }
     next_free_sprite++;
     if (*context->id_ptr == 0) // First sprite for current view (FP/TD)
         *context->id_ptr = sprite_idx + KEEPERSPRITE_ADD_OFFSET;
     (*context->id_sz_ptr)++; // Add new sprite for current view (FP/TD)
-
-    size_t sz = (dst_w + 2) * (dst_h + 3);
-    keepersprite_add[sprite_idx] = malloc(sz);
-    context->sprite.Data = keepersprite_add[sprite_idx];
-    compress_raw(&context->sprite, dst_buf, context->x, context->y, dst_w, dst_h, NULL);
-    struct KeeperSprite *ksprite = &creature_table_add[sprite_idx];
 
     if (context->ksp_first == NULL)
     {
@@ -1169,7 +1219,7 @@ static uint8_t *create_rgb_to_pal_table(const uint8_t *palette)
     return table;
 }
 
-static void load_rgb_to_pal_table()
+static void load_rgb_to_pal_table(void)
 {
     if (rgb_to_pal_table) {
         return; // already done, skip
@@ -1196,9 +1246,21 @@ static void load_rgb_to_pal_table()
     rgb_to_pal_table = create_rgb_to_pal_table(palette);
 }
 
-static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, int x, int y, int w, int h, const uint8_t *conversion_table)
+size_t compress_raw_max_size(int w, int h)
+{
+    if (w <= 0 || h <= 0)
+        return 0;
+    // Worst row alternates single opaque (2 bytes) and transparent (1 byte) pixels, plus the row terminator.
+    return (size_t)h * ((size_t)w + ((size_t)w + 1) / 2 + 1);
+}
+
+size_t compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, int x, int y, int w, int h, const uint8_t *conversion_table, size_t capacity)
 {
     #define TEST_TRANSP(x) ((x & 0xFF000000u) < 0x40000000u)
+    if (sprite == NULL || sprite->Data == NULL || capacity < compress_raw_max_size(w, h) || compress_raw_max_size(w, h) == 0)
+    {
+        return 0;
+    }
     if (conversion_table == NULL)
     {
         load_rgb_to_pal_table();
@@ -1206,7 +1268,7 @@ static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, in
     }
     if (conversion_table == NULL)
     {
-        return;
+        return 0;
     }
     unsigned char *buf = sprite->Data;
     uint32_t *src_buf = (uint32_t *) inp_buf;
@@ -1268,6 +1330,7 @@ static void compress_raw(struct TbHugeSprite *sprite, unsigned char *inp_buf, in
         src_buf += tail;
     }
     #undef TEST_TRANSP
+    return (size_t)(buf - sprite->Data);
 }
 
 #if BFDEBUG_LEVEL > 0
@@ -1482,29 +1545,9 @@ static int process_sprite_from_list(const char *path, unzFile zip, int idx, VALU
         WARNLOG("Unable to collect sprites from %s", path);
         return 0;
     }
+    added_sprite_frames[context.td_id - KEEPERSPRITE_ADD_OFFSET] = (uint16_t)context.td_sz;
 
-    struct NamedCommand key = {name, 0};
-    struct NamedCommand *spr = bsearch(&key, added_sprites, num_added_sprite, sizeof(added_sprites[0]),
-                                       &cmp_named_command);
-    if (spr)
-    {
-        // TODO: remove old spr->num (all of them are removed on each map load)
-        spr->num = context.td_id;
-        JUSTLOG("Sprite '%s/%s' overwrites sprite with same name.", path,name);
-    }
-    else
-    {
-        if (num_added_sprite >= KEEPERSPRITE_ADD_NUM)
-        {
-            ERRORLOG("Too many custom sprites");
-            return 0;
-        }
-        spr = &added_sprites[num_added_sprite++];
-        spr->name = strdup(name);
-        spr->num = context.td_id;
-    }
-
-    return 1;
+    return register_graphic(added_sprites, &num_added_sprite, KEEPERSPRITE_ADD_NUM, path, name, context.td_id);
 }
 
 static TbBool add_custom_json_with_data(
@@ -2096,36 +2139,14 @@ static int process_icon_from_list(const char *path, unzFile zip, int idx, VALUE 
         }
     }
 
-    struct NamedCommand key = {name, 0};
-    struct NamedCommand *spr = bsearch(&key, added_icons, num_added_icons, sizeof(added_icons[0]),
-                                       &cmp_named_command);
-    if (spr)
-    {
-        spr->num = first_icon;
-        int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
-        if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
-            added_icon_frame_count[frame_idx] = icons_count;
-        }
-        JUSTLOG("Overriding icon '%s/%s'", path,name);
+    if (!register_graphic(added_icons, &num_added_icons, GUI_PANEL_SPRITES_NEW, path, name, first_icon)) {
+        return false;
     }
-    else
-    {
-        if (num_added_icons >= GUI_PANEL_SPRITES_NEW)
-        {
-            ERRORLOG("Too many custom icons");
-            return 0;
-        }
-        spr = &added_icons[num_added_icons];
-        spr->name = strdup(name);
-        spr->num = first_icon;
-        int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
-        if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
-            added_icon_frame_count[frame_idx] = icons_count;
-        }
-        num_added_icons++;
+    int frame_idx = first_icon - GUI_PANEL_SPRITES_COUNT;
+    if (frame_idx >= 0 && frame_idx < GUI_PANEL_SPRITES_NEW) {
+        added_icon_frame_count[frame_idx] = icons_count;
     }
-
-    return 1;
+    return true;
 }
 
 static int process_sheet_from_list(const char *path, unzFile zip, int idx, VALUE *root, struct TbSpriteSheet *sheet, const uint8_t *conversion_table)
@@ -2732,7 +2753,6 @@ static TbBool process_icon(const char *path, unzFile zip, VALUE *root)
         }
     }
 
-    qsort(added_icons, num_added_icons, sizeof(added_icons[0]), &cmp_named_command);
     return ret_ok;
 }
 
@@ -2749,7 +2769,6 @@ static TbBool process_sprite(const char *path, unzFile zip, VALUE *root)
         }
     }
 
-    qsort(added_sprites, num_added_sprite, sizeof(added_sprites[0]), &cmp_named_command);
     return ret_ok;
 }
 
@@ -2798,6 +2817,51 @@ int32_t get_icon_id(const char *name)
         return 0;
 
     return bad_icon_id; // -1 is used by SPELLBOOK_POSS etc
+}
+
+static void fill_graphics_entry(enum CustomGraphicsKind kind, const struct NamedCommand *named, struct CustomGraphicsEntry *entry)
+{
+    entry->name = named->name;
+    entry->first_id = named->num;
+    entry->fp_first_id = 0;
+    entry->frames = 0;
+    if (kind == CGK_Animation)
+    {
+        const int32_t slot = named->num - KEEPERSPRITE_ADD_OFFSET;
+        if ((slot >= 0) && (slot < KEEPERSPRITE_ADD_NUM))
+        {
+            entry->fp_first_id = td_to_fp_sprite_add[slot];
+            entry->frames = added_sprite_frames[slot];
+        }
+    }
+    else
+    {
+        entry->frames = get_custom_icon_frame_count((short)named->num);
+    }
+}
+
+int custom_graphics_count(enum CustomGraphicsKind kind)
+{
+    return (kind == CGK_Animation) ? num_added_sprite : num_added_icons;
+}
+
+TbBool custom_graphics_at(enum CustomGraphicsKind kind, int idx, struct CustomGraphicsEntry *entry)
+{
+    if ((idx < 0) || (idx >= custom_graphics_count(kind)))
+        return false;
+    fill_graphics_entry(kind, (kind == CGK_Animation) ? &added_sprites[idx] : &added_icons[idx], entry);
+    return true;
+}
+
+TbBool custom_graphics_find(enum CustomGraphicsKind kind, const char *name, struct CustomGraphicsEntry *entry)
+{
+    struct NamedCommand key = {name, 0};
+    const struct NamedCommand *table = (kind == CGK_Animation) ? added_sprites : added_icons;
+    const struct NamedCommand *found = bsearch(&key, table, custom_graphics_count(kind), sizeof(table[0]), &cmp_named_command);
+    if (found == NULL)
+        return false;
+    fill_graphics_entry(kind, found, entry);
+    return true;
 }
 
 int32_t get_anim_id(const char *name, struct ObjectConfigStats *objst)

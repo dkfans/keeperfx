@@ -89,7 +89,7 @@ const struct NamedCommand objects_genres_desc[] = {
   };
 
 static const struct NamedField objects_named_fields[] = {
-    //name                     //pos    //field                                                                 //default //min     //max    //NamedCommand
+    //name                     //pos    //field                                                    //default //min     //max    //NamedCommand
     {"NAME",                     0, field_t(struct ObjectConfigStats, code_name),                     0, INT32_MIN,UINT32_MAX, object_desc,                 value_name,      assign_null},
     {"GENRE",                    0, field_t(struct ObjectConfigStats, genre),                         0, INT32_MIN,UINT32_MAX, objects_genres_desc,         value_default,   assign_default},
     {"RELATEDCREATURE",          0, field_t(struct ObjectConfigStats, related_creatr_model),          0, INT32_MIN,UINT32_MAX, creature_desc,               value_default,   assign_default},

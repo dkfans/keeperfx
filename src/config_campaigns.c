@@ -1365,7 +1365,11 @@ TbBool is_campaign_loaded(void)
 TbBool init_campaigns_list_entries(struct CampaignsList *clist, long num_entries)
 {
     if (clist->items != NULL)
+    {
+        for (unsigned long i = 0; i < clist->items_num; i++)
+            free_campaign(&clist->items[i]);
         KfxFree(clist->items);
+    }
     clist->items = (struct GameCampaign *)KfxCalloc(num_entries, sizeof(struct GameCampaign));
     if (clist->items == NULL)
     {
@@ -1438,6 +1442,9 @@ TbBool load_campaign_to_list(const char *cmpgn_fname,struct CampaignsList *clist
             break;
         }
     }
+    // The slot gets reused, so release whatever the rejected entry allocated
+    free_campaign(campgn);
+    clear_campaign(campgn);
     return false;
 }
 

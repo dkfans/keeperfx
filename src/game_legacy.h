@@ -386,8 +386,8 @@ struct Game {
 #pragma pack()
 /******************************************************************************/
 extern struct Game game;
-/** Heap copy of game.conf taken once per level, right after config files are
- *  loaded and fixed up and before the level script can change anything
+/** Heap copy of game.conf taken once per level, after config files and
+ *  script type declarations are loaded and fixed up, before gameplay
  *  (save-format spec 5.3/13.1 P5.3): the config overlay diffs against this. */
 extern struct Configs *conf_baseline;
 void take_conf_baseline(void);

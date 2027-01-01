@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "kfx/renderer/RendererManager.h"
+#include "kfx/display/Display.h"
 #include "gui_draw.h"
 
 #include "globals.h"
@@ -69,16 +70,16 @@ void draw_bar64k(long pos_x, long pos_y, int units_per_px, long width)
     while (x < body_end)
     {
         spr = get_button_sprite(GBS_frontend_button_std_c);
-        LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+        LbSpriteDrawResized(x, pos_y, units_per_px, spr);
         x += spr->SWidth * units_per_px / 16;
     }
     x = body_end;
     spr = get_button_sprite(GBS_frontend_button_std_c);
-    LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(x, pos_y, units_per_px, spr);
     x += (spr->SWidth * units_per_px + 8) / 16;
     // Button ending sprite
     spr = get_button_sprite(GBS_frontend_button_std_r);
-    LbSpriteDrawResized(x/pixel_size, pos_y/pixel_size, units_per_px, spr);
+    LbSpriteDrawResized(x, pos_y, units_per_px, spr);
 }
 
 void draw_lit_bar64k(long pos_x, long pos_y, int units_per_px, long width)
@@ -118,13 +119,13 @@ void draw_slab64k_background(long pos_x, long pos_y, long width, long height)
 void draw_slab64k_background_immediate(long pos_x, long pos_y, long width, long height)
 {
     long i;
-    long scr_x = pos_x / pixel_size;
-    long scr_y = pos_y / pixel_size;
-    long scr_h = height / pixel_size;
-    long scr_w = width / pixel_size;
+    long scr_x = pos_x;
+    long scr_y = pos_y;
+    long scr_h = height;
+    long scr_w = width;
     if (scr_x < 0)
     {
-        i = scr_x + width / pixel_size;
+        i = scr_x + width;
         scr_x = 0;
         scr_w = i;
     }
@@ -134,7 +135,7 @@ void draw_slab64k_background_immediate(long pos_x, long pos_y, long width, long 
         scr_y = 0;
         scr_h = i;
     }
-    i = RendererPhysicalWidth() * pixel_size;
+    i = RendererPhysicalWidth();
     if (scr_x + scr_w > i)
         scr_w = i - scr_x;
     i = MyScreenHeight;
@@ -559,8 +560,8 @@ void draw_button_string(struct GuiButton *gbtn, int base_width, const char *text
     }
     LbTextDrawResized(w, h, tx_units_per_px, dtext);
     LbTextSetJustifyWindow(0, 0, RendererScreenWidth());
-    LbTextSetClipWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetClipWindow(0, 0, MyScreenWidth, MyScreenHeight);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
     RendererSetDrawFlags(flgmem);
 }
 
@@ -887,11 +888,11 @@ long get_frontmenu_background_area_rect(int rect_x, int rect_y, int rect_w, int 
 void draw_frontmenu_background(int rect_x,int rect_y,int rect_w,int rect_h)
 {
     // Validate parameters with video mode
-    TbScreenModeInfo *mdinfo = LbScreenGetModeInfo(LbScreenActiveMode());
+    const struct DisplayInfo *d = Display_Current();
     if (rect_w == POS_AUTO)
-      rect_w = mdinfo->Width-rect_x;
+      rect_w = d->width - rect_x;
     if (rect_h == POS_AUTO)
-      rect_h = mdinfo->Height-rect_y;
+      rect_h = d->height - rect_y;
     if (rect_w<0) rect_w=0;
     if (rect_h<0) rect_h=0;
     // Get background area rectangle

@@ -36,27 +36,6 @@ extern "C" {
 /******************************************************************************/
 extern TbBool emulate_integer_overflow(unsigned short nbits);
 
-// Functions which were previously defined as Inline,
-// but redefined for compatibility with both Ansi-C and C++.
-
-/** Return the little-endian longword at p. */
-unsigned long llong (unsigned char *p)
-{
-    unsigned long n = p[3];
-    n = (n << 8) + p[2];
-    n = (n << 8) + p[1];
-    n = (n << 8) + p[0];
-    return n;
-}
-
-/* Return the little-endian word at p. */
-unsigned long lword (unsigned char *p)
-{
-    unsigned long n = p[1];
-    n = (n << 8) + p[0];
-    return n;
-}
-
 /**
  * Returns a signed value, which is equal to val if it fits in nbits.
  * Otherwise, returns max value that can fit in nbits.

@@ -12,15 +12,15 @@
 #include <type_traits>
 #include <vector>
 
+#include "kfx/log/KfxLog.h"
 #include "kfx/platform/IFileSystem.h"
 #include "kfx/save/SaveManager.h"
 #include "kfx/save/core/save_schema.h"
 #include "kfx/save/core/schema/save_tables_decl.h"
 
-/** Log lines of the save manager carry one prefix, like the [display] lines, so they can be found together. */
-#define SAVELOG(format, ...) LbJustLog("[save-manager] " format "\n", ##__VA_ARGS__)
-#define SAVEWARN(format, ...) LbWarnLog("[save-manager] " format "\n", ##__VA_ARGS__)
-#define SAVEERR(format, ...) LbErrorLog("[save-manager] " format "\n", ##__VA_ARGS__)
+#define SAVELOG(format, ...) KfxLog("save-manager", KfxLog_Info, format, ##__VA_ARGS__)
+#define SAVEWARN(format, ...) KfxLog("save-manager", KfxLog_Warning, format, ##__VA_ARGS__)
+#define SAVEERR(format, ...) KfxLog("save-manager", KfxLog_Error, format, ##__VA_ARGS__)
 
 #define SAVED_GAME_FILENAME "fx1g%04d.sav"
 
@@ -119,12 +119,14 @@ struct ReadResult {
     uint8_t *conf_data; uint32_t conf_len;
     char *lua_data; uint32_t lua_len;
     char *custom_ilvl_data; uint32_t custom_ilvl_len;
+    uint8_t *sprn_data; uint32_t sprn_len;
 };
 
-/** Encodes a full KFXS buffer (META + SCHM + NAMS + CONF + GAME + ILVL + CILD + LUA). baseline may be NULL (no
- *  level set up yet); the CONF chunk is then an empty overlay. */
+/** Encodes a full KFXS buffer (META + SCHM + NAMS + CONF + GAME + ILVL + CILD + LUA + SPRN). baseline may be NULL (no
+ *  level set up yet); the CONF chunk is then an empty overlay. sprite_names may be NULL: no SPRN chunk. */
 enum SaveResult Build(const Game *game_state, const IntralevelData *ilvl, const char *custom_ilvl_data, uint32_t custom_ilvl_len,
-    const Configs *baseline, const char *lua_data, uint32_t lua_len, const CatalogueEntry *centry, SaveBuffer *out, SaveError *err);
+    const Configs *baseline, const char *lua_data, uint32_t lua_len, const SaveBuffer *sprite_names, const CatalogueEntry *centry,
+    SaveBuffer *out, SaveError *err);
 
 /** Builds the save from the running game and writes it. */
 bool Write(IFileSystem &filesystem, const char *fname, const CatalogueEntry *centry);

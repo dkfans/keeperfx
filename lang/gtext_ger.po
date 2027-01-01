@@ -7901,3 +7901,21 @@ msgstr "Dateien von %s und Host weichen ab"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Einzelspielerkarten (Koop)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Mausrad nach links"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Mausrad nach rechts"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Kartendefinitionen fehlen. Prüfe die mitgelieferten Kartendateien."

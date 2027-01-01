@@ -89,25 +89,8 @@ struct KeeperSprite {
   short frame_flags;
 };
 
-struct KeeperSpriteDisk {
-    uint32_t DataOffset;
-    unsigned char SWidth;
-    unsigned char SHeight;
-    unsigned char FrameWidth;
-    unsigned char FrameHeight;
-    unsigned char Rotable;
-    unsigned char FramesCount;
-    unsigned char FrameOffsW;
-    unsigned char FrameOffsH;
-    short offset_x;
-    short offset_y;
-};
-
 /******************************************************************************/
 //extern unsigned short creature_graphics[][22];
-extern struct KeeperSprite *creature_table;
-extern struct KeeperSprite creature_table_add[];
-extern size_t creature_table_length;
 /******************************************************************************/
 
 #pragma pack()
@@ -126,9 +109,9 @@ void set_creature_model_graphics(long crmodel, unsigned short frame, unsigned lo
 void set_creature_graphic(struct Thing *thing);
 void update_creature_graphic_anim(struct Thing *thing, const struct CreatureControl *cctrl);
 void update_creature_rendering_flags(struct Thing *thing);
+/** Starts background loads of every creature model's animations. Reads config only. */
+void CreatureSprites_PrefetchLevel(void);
 
-size_t creature_table_load_get_size(size_t disk_size);
-void creature_table_load_unpack(unsigned char *src, size_t disk_size);
 /******************************************************************************/
 #ifdef __cplusplus
 }

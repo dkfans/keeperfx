@@ -1762,7 +1762,8 @@ TbResult LbHugeSpriteDraw(const struct TbHugeSprite * spr, long sp_len,
  * @param sprite
  * @note originally named DrawBigSprite()
  */
-void LbTiledSpriteDraw(long start_x, long start_y, long units_per_px, struct TiledSprite *bigspr)
+static void draw_tiled_sprite(long start_x, long start_y, long units_per_px, struct TiledSprite *bigspr,
+    TbResult (*draw_sprite)(long, long, const struct TbSprite *, long, long))
 {
     long x;
     long y;
@@ -1783,7 +1784,7 @@ void LbTiledSpriteDraw(long start_x, long start_y, long units_per_px, struct Til
             delta_y = sprite->SHeight * units_per_px / 16;
             if (spr_idx)
             {
-                LbSpriteDrawScaled(x, y, sprite, delta_x, delta_y);
+                draw_sprite(x, y, sprite, delta_x, delta_y);
             } else
             {
                 unsigned short prev_spr_idx = (spr_idx - 10);
@@ -1802,6 +1803,16 @@ void LbTiledSpriteDraw(long start_x, long start_y, long units_per_px, struct Til
         }
         y += delta_y;
     }
+}
+
+void LbTiledSpriteDraw(long x, long y, long units_per_px, struct TiledSprite *bigspr)
+{
+    draw_tiled_sprite(x, y, units_per_px, bigspr, LbSpriteDrawScaled);
+}
+
+void LbTiledSpriteDrawImmediate(long x, long y, long units_per_px, struct TiledSprite *bigspr)
+{
+    draw_tiled_sprite(x, y, units_per_px, bigspr, LbSpriteDrawScaledImmediate);
 }
 
 int LbTiledSpriteHeight(struct TiledSprite *bigspr)

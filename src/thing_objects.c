@@ -1114,7 +1114,7 @@ static long object_being_dropped(struct Thing *thing)
         struct Room* room = get_room_thing_is_on(thing);
         if (!room_is_invalid(room) && room_role_matches(room->kind, RoRoF_GoldStorage))
         {
-            if ((thing->owner == room->owner) || is_neutral_thing(thing))
+            if (players_are_mutual_allies(thing->owner,room->owner) || is_neutral_thing(thing))
             {
                 if (gold_being_dropped_at_treasury(thing, room) == -1) {
                     return TUFRet_Deleted;

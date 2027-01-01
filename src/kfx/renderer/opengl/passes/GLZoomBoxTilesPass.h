@@ -13,6 +13,7 @@
 
 #include "kfx/renderer/opengl/core/GLFunctions.h"
 #include "kfx/renderer/GpuResourceHandle.h"
+#include "kfx/renderer/IFrameGraphExecutor.h"
 #include <vector>
 #include <cstdint>
 
@@ -71,7 +72,7 @@ public:
 
     /** Build one quad per revealed tile and draw them in a single batched
      *  call. */
-    void Resolve(int screen_w, int screen_h);
+    FGPassResult Resolve(int screen_w, int screen_h);
 
 private:
     IRZoomBoxTilesCmd m_cmd;    // GT: written by Submit()

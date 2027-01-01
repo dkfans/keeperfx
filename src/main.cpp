@@ -61,6 +61,9 @@
 #include "gui_msgs.h"
 #include "scrcapt.h"
 #include "vidmode.h"
+#include "kfx/display/Display.h"
+#include "kfx/display/DisplaySettings.h"
+#include "kfx/palette/PaletteTables.h"
 #include "kjm_input.h"
 #include "packets.h"
 #include "observer.h"
@@ -85,7 +88,6 @@
 #include "config_players.h"
 #include "player_computer.h"
 #include "timer.h"
-#include "game_heap.h"
 #include "game_saves.h"
 #include "engine_render.h"
 #include "engine_lenses.h"
@@ -144,14 +146,11 @@
 #include "game_loop.h"
 #include "net_input_lag.h"
 #include "moonphase.h"
+#include "kfx/sprites/CreatureSprites.h"
 #include "frontmenu_ingame_map.h"
 #include "room_library.h"
 #include <cstdint>
 #include "timer.h"
-
-#ifdef FUNCTESTING
-  #include "ftests/ftest.h"
-#endif
 
 #include "post_inc.h"
 
@@ -232,8 +231,6 @@ long double host_packet_received = 1;
 void setup_stuff(void)
 {
     texture_sets_init();
-    init_fades_table();
-    init_alpha_table();
 }
 
 TbBool all_dungeons_destroyed(const struct PlayerInfo *win_player)
@@ -272,13 +269,13 @@ void init_keeper(void)
     SYNCDBG(8,"Starting");
     engine_init();
     init_fp_td_animation_conversion_tables();
-    init_colours();
+    PaletteTables_InitDefault();
     init_spiral_steps();
     init_key_to_strings();
     // Load configs which may have per-campaign part, and even be modified within a level
     recheck_all_mod_exist();
     init_custom_sprites(SPRITE_LAST_LEVEL);
-    load_stats_files();
+    load_stats_files(0);
     check_and_auto_fix_stats();
     init_creature_scores();
     init_top_texture_to_cube_table();
@@ -300,11 +297,14 @@ void init_keeper(void)
 TbBool initial_setup(void)
 {
     SYNCDBG(6,"Starting");
-    // setting this will force video mode change, even if previous one is same
-    MinimalResolutionSetup = true;
     if (LbDataLoadAllV2(game_load_files))
     {
         ERRORLOG("Unable to load game_load_files");
+        return false;
+    }
+    if (!CreatureSprites_Init())
+    {
+        ERRORLOG("Unable to load the creature frames");
         return false;
     }
     load_pointer_file(0);
@@ -382,6 +382,11 @@ short setup_game(void)
   if (!init_sound())
     WARNMSG("Sound system disabled.");
   load_settings();
+  if (DisplaySettings_ListPosition() != 0)
+  {
+      const struct DisplayRequest req = DisplaySettings_RequestAt(DisplaySettings_ListPosition());
+      Display_Apply(&req);
+  }
   // Note: for some reason, signal handlers must be installed AFTER
   // init_sound(). This will probably change when we'll move sound
   // to SDL - then we'll put that line earlier, before setup_game().
@@ -410,15 +415,6 @@ short setup_game(void)
     }
 
   result = 1;
-  // Setup the intro video mode
-  if (result && (!start_params.no_intro) )
-  {
-      if (!setup_screen_mode_zero(get_movies_vidmode()))
-      {
-        ERRORLOG("Can't enter movies screen mode to play intro");
-        result=0;
-      }
-  }
 
   if (result == 1)
   {
@@ -471,8 +467,8 @@ short setup_game(void)
 
   if (result == 1)
   {
-      init_keeper();
       set_gamma(settings.gamma_correction, 0);
+      init_keeper();
       set_music_volume(settings.music_volume);
       SetSoundMasterVolume(settings.sound_volume);
       setup_mesh_randomizers();
@@ -532,8 +528,8 @@ TbBool engine_point_to_map(struct Camera *camera, long screen_x, long screen_y, 
     *map_x = 0;
     *map_y = 0;
     if ( (pointer_x >= 0) && (pointer_y >= 0)
-      && (pointer_x < (local_state.engine_window_width/pixel_size))
-      && (pointer_y < (local_state.engine_window_height/pixel_size)) )
+      && (pointer_x < (local_state.engine_window_width))
+      && (pointer_y < (local_state.engine_window_height)) )
     {
         if ( players_cursor_is_at_top_of_view() )
         {
@@ -570,7 +566,7 @@ TbBool screen_to_map(struct Camera *camera, int32_t screen_x, int32_t screen_y, 
     if (camera != NULL)
     {
       if (get_local_view_type() == PVT_MapScreen)
-          result = point_to_overhead_map(camera,screen_x/pixel_size,screen_y/pixel_size,&x,&y);
+          result = point_to_overhead_map(camera,screen_x,screen_y,&x,&y);
       else
           result = engine_point_to_map(camera,screen_x,screen_y,&x,&y);
     }
@@ -1571,14 +1567,14 @@ void engine(struct PlayerInfo *player, struct Camera *cam)
     mx = cam->mappos.x.val;
     my = cam->mappos.y.val;
     mz = cam->mappos.z.val;
-    pointer_x = (GetMouseX() - local_state.engine_window_x) / pixel_size;
-    pointer_y = (GetMouseY() - local_state.engine_window_y) / pixel_size;
-    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4) / pixel_size;
+    pointer_x = (GetMouseX() - local_state.engine_window_x);
+    pointer_y = (GetMouseY() - local_state.engine_window_y);
+    lens = cam->horizontal_fov * scale_value_by_horizontal_resolution(4);
     if (lens_mode == 0)
         update_blocks_pointed();
     update_local_mouse_light();
     LbScreenStoreGraphicsWindow(&grwnd);
-    store_engine_window(&ewnd,pixel_size);
+    store_engine_window(&ewnd,1);
     view_height_over_2 = ewnd.height/2;
     view_width_over_2 = ewnd.width/2;
     LbScreenSetGraphicsWindow(ewnd.x, ewnd.y, ewnd.width, ewnd.height);
@@ -1678,6 +1674,7 @@ extern "C" void network_yield_draw_frontend()
         poll_inputs();
         frontnet_start_input();
     }
+    CreatureSprites_Pump();
     frontend_draw();
     RendererPresentFrame();
 }
@@ -1697,6 +1694,12 @@ TbBool can_thing_be_queried(struct Thing *thing, PlayerNumber plyr_idx)
     {
         return true;
     }
+}
+
+/** Adds a command line parameter to the comma separated list of rejected ones. */
+static void append_bad_param(char* bad_params, int bad_params_size, const char* param)
+{
+    str_appendf(bad_params, bad_params_size, "%s%s", (bad_params[0] != '\0') ? ", " : "", param);
 }
 
 static short process_command_line(unsigned short argc, char *argv[])
@@ -1734,7 +1737,13 @@ static short process_command_line(unsigned short argc, char *argv[])
       char *par;
       par = argv[narg];
       if ( (par == NULL) || ((par[0] != '-') && (par[0] != '/')) )
-          return -1;
+      {
+          // Not a switch at all; report it like an unrecognized switch rather than quitting silently
+          append_bad_param(bad_params, sizeof(bad_params), (par == NULL) ? "(null)" : par);
+          bad_param = narg;
+          narg++;
+          continue;
+      }
       char parstr[CMDLN_MAXLEN+1];
       char pr2str[CMDLN_MAXLEN+1];
       char pr3str[CMDLN_MAXLEN+1];
@@ -1769,6 +1778,10 @@ static short process_command_line(unsigned short argc, char *argv[])
       if (strcasecmp(parstr, "gldebug") == 0)
       {
         GLStartupOptions_Get().debug_context = true;
+      } else
+      if (strcasecmp(parstr, "glallowcpu") == 0)
+      {
+        GLStartupOptions_Get().allow_cpu_driver = true;
       } else
       if (strcasecmp(parstr, "glfail") == 0)
       {
@@ -2028,42 +2041,9 @@ static short process_command_line(unsigned short argc, char *argv[])
       {
         set_flag(start_params.startup_flags, SFlg_EA);
       }
-      else if (strcasecmp(parstr, "ftests") == 0)
-      {
-#ifdef FUNCTESTING
-        if(ftest_parse_arg(pr2str)) // handle arg on ftest build
-#else
-        if(strlen(pr2str) > 0 && pr2str[0] != '-') // ignore arg on regular build
-#endif // FUNCTESTING
-        {
-            ++narg;
-        }
-
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_Enabled);
-#else
-        WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
-      }
       else if (strcasecmp(parstr, "log") == 0)
       {
           narg++;
-      }
-      else if(strcasecmp(parstr, "exitonfailedtest") == 0)
-      {
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_ExitOnTestFailure);
-#else
-       WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
-      }
-      else if(strcasecmp(parstr, "includelongtests") == 0)
-      {
-#ifdef FUNCTESTING
-        set_flag(start_params.functest_flags, FTF_IncludeLongTests);
-#else
-       WARNLOG("Flag '%s' disabled for release builds.", parstr);
-#endif // FUNCTESTING
       }
       else
       {
@@ -2103,15 +2083,11 @@ static short process_command_line(unsigned short argc, char *argv[])
       start_params.no_intro = true;
   }
 
-#ifdef FUNCTESTING
-  ftest_init(); // initialise test framework on ftest build
-#endif
-
   if(bad_param != 0)
   {
     char message[TEXT_BUFFER_LENGTH];
     snprintf(message, sizeof(message), "Incorrect command line parameters: '%s'.\nPlease correct your Run options.", bad_params);
-    warning_dialog(__func__, 0, message);
+    return warning_dialog(__func__, 0, message) == 1;
   }
 
   return (bad_param==0);
@@ -2137,7 +2113,6 @@ static short resolve_startup_config(void)
     features_enabled |= Ft_HiResCreatr;
     // Enable features that require more than 16 megs of memory
     features_enabled |= Ft_EyeLens;
-    features_enabled |= Ft_HiResVideo;
     features_enabled |= Ft_BigPointer;
     features_enabled |= Ft_AdvAmbSound;
 
@@ -2162,15 +2137,8 @@ static short resolve_startup_config(void)
         return 0;
     }
 
-#ifdef FUNCTESTING
-    start_params.startup_flags &= ~SFlg_Legal;
-    start_params.startup_flags &= ~SFlg_FX;
-    features_enabled |= Ft_SkipHeartZoom;
-#endif
-
     process_cmdline_overrides();
 
-    requested_renderer_type = (int)RendererResolveType((RendererType)requested_renderer_type);
     return 1;
 }
 
@@ -2229,31 +2197,19 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     // Setup polyscans
     setup_bflib_render();
     // View the legal screen
-    TbBool display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    if (!display_ok && requested_renderer_type != RENDERER_SOFTWARE)
+    screen_assets_register_listeners();
+    if (!Display_Startup())
     {
-        PlatformManager_DestroyWindow();
-        RendererReportSoftwareFallback("the game window could not be created for OpenGL");
-        requested_renderer_type = RENDERER_SOFTWARE;
-        display_ok = (setup_screen_mode_zero(get_frontend_vidmode()) != Lb_SCREEN_MODE_INVALID);
-    }
-    if (!display_ok)
-    {
-        ERRORLOG("Unable to set display mode for legal screen");
+        ERRORLOG("Unable to set up the display");
+        error_dialog_fatal(__func__, 1, "Basic engine initialization failed.\n");
         LbErrorLogClose();
         return 0;
     }
-
-    retval &= (RendererStartup((RendererType)requested_renderer_type) != 0);
     RendererSettings_Load();
     PlatformManager_SetWindowTitle(PROGRAM_NAME);
     LbSetIcon(1);
     RendererSetDoubleBuffering(true);
     srand(LbTimerClock());
-
-#ifdef FUNCTESTING
-    ftest_srand();
-#endif // FUNCTESTING
 
     if (!retval)
     {
@@ -2285,6 +2241,7 @@ int LbBullfrogMain(unsigned short argc, char *argv[])
     reset_game();
     RendererResetScreen(true);
     RendererShutdown();
+    CreatureSprites_Shutdown();
     if ( retval == 0 )
     {
         static const char *msg_text="Setting up game failed.\n";
@@ -2314,14 +2271,6 @@ int kfxmain(int argc, char *argv[])
       error_dialog(__func__, 1, "Exception raised!");
       return 1;
   }
-
-#ifdef FUNCTESTING
-  TbBool should_report_failure = flag_is_set(start_params.functest_flags, FTF_TestFailed) && flag_is_set(start_params.functest_flags, FTF_ExitOnTestFailure);
-  if(flag_is_set(start_params.functest_flags, FTF_Enabled) && (flag_is_set(start_params.functest_flags, FTF_Abort) || should_report_failure))
-  {
-      return -1;
-  }
-#endif
 
   return 0;
 }

@@ -22,6 +22,7 @@ public:
     void ClearScreen(unsigned char colour) override;
     void PresentFrame() override;
     void WaitIdle() override;
+    uint64_t CompletedFrame() const override;
 
     BackendCapabilities GetCapabilities() const override { return BackendCapabilities{ 1 }; }
     bool CanDraw() const override
@@ -58,24 +59,26 @@ public:
     void BeginOverlayCapture(OverlayCaptureKind kind) override;
     void EndOverlayCapture(OverlayCaptureKind kind) override;
 
-    void FGClearFrame() override;
-    void FGBeginWorldCapture() override;
-    void FGExecuteWorld() override;
-    void FGFlushSwipeOverlay() override;
-    void FGResolveWorldCapture() override;
-    void FGCaptureMapFadeWorld() override;
-    void FGDrawWorldSpriteLayer() override;
-    void FGDrawWorldOverlayFlatLayer() override;
-    void FGExecuteImagePresents() override;
-    void FGDrawZoomBoxes() override;
-    void FGDrawGameUI() override;
-    void FGDrawFrontOverlay() override;
-    void FGResolveMapFade() override;
-    void FGExecuteImagePresentOverlay() override;
-    void FGExecuteCursor() override;
+    FGPassResult FGClearFrame() override;
+    FGPassResult FGBeginWorldCapture() override;
+    FGPassResult FGExecuteWorld() override;
+    FGPassResult FGFlushSwipeOverlay() override;
+    FGPassResult FGResolveWorldCapture() override;
+    FGPassResult FGCaptureMapFadeWorld() override;
+    FGPassResult FGDrawWorldSpriteLayer() override;
+    FGPassResult FGDrawWorldOverlayFlatLayer() override;
+    FGPassResult FGExecuteImagePresents() override;
+    FGPassResult FGDrawZoomBoxes() override;
+    FGPassResult FGDrawGameUI() override;
+    FGPassResult FGDrawFrontOverlay() override;
+    FGPassResult FGResolveMapFade() override;
+    FGPassResult FGExecuteImagePresentOverlay() override;
+    FGPassResult FGExecuteCursor() override;
 
     bool ScheduleScreenshot(const char* path, int fmt) override;
-    void FGCaptureScreenshot() override;
+    FGPassResult FGCaptureScreenshot() override;
+    void FGBeginPass(FGPass pass) override;
+    void FGPassFailed(FGPass pass) override;
 
 private:
     struct Impl;
@@ -89,6 +92,7 @@ private:
     void render_thread_init();
     void render_thread_work();
     void render_thread_present();
+    void report_frame_gl_errors();
     void render_thread_cleanup();
 };
 

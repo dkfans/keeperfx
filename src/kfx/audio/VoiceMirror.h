@@ -21,6 +21,7 @@ struct VoiceSlot {
     uint32_t tick_started = 0; // tick_counter_ value when this voice started its current sound
     uint32_t steal_tick = 0; // tick_counter_ value when the gain-0 command was issued
     uint32_t generation = 0; // bumped by every Start pushed; finished events must match it
+    float duck_scale = 1.0f; // share of base_gain this copy gets while others of its sample play
     // Last queued volume/pan/pitch (valid while params_known), to skip unchanged updates.
     bool params_known = false;
     SoundVolume last_volume = 0;
@@ -32,6 +33,7 @@ struct VoiceSlot {
 struct StackPolicy {
     unsigned char mode = 0;
     short max_instances = 1;
+    bool stock = false; // from the shipped sounds.cfg, so only used when copies share a budget
 };
 
 // Returns true and fills `out` if smptbl_id has an explicit stacking policy.
@@ -42,6 +44,13 @@ class VoiceMirror {
 public:
     void init(size_t voice_count);
     void set_stack_policy_lookup(StackPolicyLookup lookup) { stack_policy_lookup_ = lookup; }
+    // shared_budget: copies of a sample share their volume. voice_limit caps the pool; without
+    // stealing a full pool drops the new sound.
+    void set_mixing(bool shared_budget, size_t voice_limit, bool stealing) {
+        shared_budget_ = shared_budget;
+        voice_limit_ = voice_limit;
+        stealing_ = stealing;
+    }
     // Random-pitch easter egg toggle.
     void set_bb_king_mode(bool enabled) { bb_king_mode_ = enabled; }
     SoundMilesID allocate(SoundEmitterID emit_id, uint32_t buffer_id, SoundSmplTblID smptbl_id,
@@ -69,8 +78,17 @@ public:
     size_t active_count() const;
 
 private:
+    // How copies of one sample stack.
+    struct StackRule {
+        int max_instances = 0; // 0: no cap
+        float duck_exponent = 0.0f; // each of n copies plays at n^-exponent; 0: full volume
+        bool tick_gate = true; // at most one start per game tick
+    };
+
+    StackRule stack_rule(SoundSmplTblID smptbl_id) const;
     void apply_duck_gain(SoundSmplTblID smptbl_id, CommandRing & commands);
-    bool find_stack_policy(SoundSmplTblID smptbl_id, StackPolicy & out) const;
+    // Readjusts, once each, the samples that lost a copy since the last tick.
+    void rebalance_stopped(CommandRing & commands);
     bool push_command(CommandRing & commands, const Command & cmd);
     Command make_command(CommandType type, size_t slot_index) const;
     bool push_start(size_t slot_index, Command start, CommandRing & commands);
@@ -82,8 +100,13 @@ private:
     void free_slot(size_t slot_index, CommandRing & commands);
 
     std::vector<VoiceSlot> slots_;
+    // Deferred so that many copies ending together can't flood the command ring.
+    std::vector<SoundSmplTblID> lost_copies_;
     StackPolicyLookup stack_policy_lookup_ = nullptr;
     bool bb_king_mode_ = false;
+    bool shared_budget_ = false;
+    bool stealing_ = true;
+    size_t voice_limit_ = SIZE_MAX;
     uint32_t tick_counter_ = 0;
     std::map<SoundSmplTblID, uint32_t> tick_samples_last_tick_;
     uint32_t drops_tick_gate_ = 0;

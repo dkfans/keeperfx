@@ -72,39 +72,20 @@ short play_smacker_file(char *filename, FrontendMenuState nstate)
     movie_flags |= SMK_NoSound;
 
   short result = 1;
-  if ((result)&&(nstate>-2))
+  if (nstate > -2)
   {
-    if ( setup_screen_mode_minimal(get_movies_vidmode()) )
-    {
       LbMouseChangeSprite(NULL);
       RendererClearScreen(0);
       RendererPresentFrame();
-    } else
-    {
-      ERRORLOG("Can't enter movies video mode to play a Smacker file");
-      result=0;
-    }
   }
-  if (result)
+  if (!play_smk(filename, movie_flags))
   {
-    if (!play_smk(filename, movie_flags))
-    {
       ERRORLOG("Smacker play error");
-      result=0;
-    }
+      result = 0;
   }
-  if (nstate>-2)
+  if (nstate <= -2)
   {
-    if ( !setup_screen_mode_minimal(get_frontend_vidmode()) )
-    {
-      ERRORLOG("Can't re-enter frontend video mode after playing Smacker file");
-      FatalError = 1;
-      exit_keeper = 1;
-      return 0;
-    }
-  } else
-  {
-    memset(frontend_palette, 0, PALETTE_SIZE);
+      memset(frontend_palette, 0, PALETTE_SIZE);
   }
   RendererClearScreen(0);
   RendererPresentFrame();

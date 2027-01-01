@@ -56,10 +56,10 @@
 #include "local_camera.h"
 #include "local_hand.h"
 #include "local_possession.h"
+#include "map_columns.h"
 #include "map_utils.h"
 #include "front_simple.h"
 #include "frontend.h"
-#include "game_heap.h"
 #include "game_lghtshdw.h"
 #include "gui_draw.h"
 #include "keeperfx.hpp"
@@ -72,6 +72,7 @@
 #include "thing_traps.h"
 #include "vidfade.h"
 #include "vidmode.h"
+#include "kfx/sprites/CreatureSprites.h"
 
 #include <math.h>
 #include "post_inc.h"
@@ -224,6 +225,8 @@ static long map_roll;
 static long map_tilt;
 static long view_alt;
 static long fade_min;
+/** Buckets nearer per screen pixel of height, for upright sprites in the dungeon views. */
+static float world_sprite_lean;
 static long fade_range;
 static long depth_init_off;
 static int normal_shade_left;
@@ -258,11 +261,6 @@ short mz;
 unsigned char temp_cluedo_mode; // This is true(1) if the "short wall" have been enabled in the graphics options
 struct Thing *thing_being_displayed;
 
-TbSpriteData *keepsprite[KEEPSPRITE_LENGTH];
-TbSpriteData sprite_heap_handle[KEEPSPRITE_LENGTH];
-struct HeapMgrHeader *graphics_heap;
-TbFileHandle jty_file_handle;
-
 struct MapVolumeBox map_volume_box;
 long view_height_over_2;
 long view_width_over_2;
@@ -285,7 +283,8 @@ static const char splittypes[64] = {
 static void draw_things_on_map_block(struct Map *mapblk, MapSubtlCoord stl_x, MapSubtlCoord stl_y, struct Camera *frontview_cam);
 static void (*render_sprite_debug_fn) (struct Thing*, long scrpos_x, long scrpos_y) = NULL;
 static int render_sprite_debug_level = 0;
-static void draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame, unsigned char *outbuf);
+static TbBool draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame,
+    unsigned char *outbuf, size_t outbuf_size);
 void draw_jonty_mapwho(struct BucketKindJontySprite *jspr);
 
 static TbBool animation_sprite_id_invalid(unsigned short animation_sprite)
@@ -433,11 +432,11 @@ static long compute_cells_away(void) // For overhead view, not for 1st person vi
     long ncells_a;
     half_width = (local_state.engine_window_width >> 1);
     half_height = (local_state.engine_window_height >> 1);
-    xcell = ((half_width<<1) + (half_width>>4))/pixel_size - local_state.engine_window_x/pixel_size;
-    ycell = ((8 * high_offset[1]) >> 8) - (half_width>>4)/pixel_size - local_state.engine_window_y/pixel_size;
+    xcell = ((half_width<<1) + (half_width>>4)) - local_state.engine_window_x;
+    ycell = ((8 * high_offset[1]) >> 8) - (half_width>>4) - local_state.engine_window_y;
     get_floor_pointed_at(xcell, ycell, &xmax, &ymax);
-    xcell = (half_width)/pixel_size - local_state.engine_window_x/pixel_size;
-    ycell = (half_height)/pixel_size - local_state.engine_window_y/pixel_size;
+    xcell = (half_width) - local_state.engine_window_x;
+    ycell = (half_height) - local_state.engine_window_y;
     get_floor_pointed_at(xcell, ycell, &xmin, &ymin);
     xcell = abs(ymax - ymin);
     ycell = abs(xmax - xmin);
@@ -1053,7 +1052,7 @@ static void fill_in_points_cluedo(struct Camera *cam, long bstl_x, long bstl_y, 
     long eview_z;
     int hview_y;
     int hview_z;
-    zoom = camera_zoom / pixel_size;
+    zoom = camera_zoom;
     view_z = object_origin.z + (cells_away << 8)
         + ((bpos * camera_matrix.r[2].v[2]
          + (apos + camera_matrix.r[2].v[1]) * (camera_matrix.r[2].v[0] - view_alt)
@@ -1284,7 +1283,7 @@ static void fill_in_points_isometric(struct Camera *cam, long bstl_x, long bstl_
     int zoom;
     int hview_z;
 
-    zoom = camera_zoom / pixel_size;
+    zoom = camera_zoom;
     hpos = -view_alt * apos;
     view_x = view_width_over_2 + (zoom
          * (object_origin.x
@@ -1466,7 +1465,7 @@ void frame_wibble_generate(void)
     }
     int zoom;
     {
-        zoom = camera_zoom / pixel_size;
+        zoom = camera_zoom;
     }
 
     int zm00;
@@ -1521,9 +1520,9 @@ static void do_perspective_rotation(long x, long y, long z)
     long zoom;
     long engine_w;
     long engine_h;
-    zoom = camera_zoom / pixel_size;
-    engine_w = local_state.engine_window_width/pixel_size;
-    engine_h = local_state.engine_window_height/pixel_size;
+    zoom = camera_zoom;
+    engine_w = local_state.engine_window_width;
+    engine_h = local_state.engine_window_height;
     epos.x = -x;
     epos.y = 0;
     epos.z = y;
@@ -2257,9 +2256,9 @@ static void fiddle_gamut(long pos_x, long pos_y)
     case PVM_IsoWibbleView:
     case PVM_IsoStraightView:
         // Retrieve coordinates on limiting map points
-        ewwidth = local_state.engine_window_width / pixel_size;
-        ewheight = local_state.engine_window_height / pixel_size - ((8 * high_offset[1]) >> 8);
-        ewzoom = (768 * (camera_zoom/pixel_size)) >> 17;
+        ewwidth = local_state.engine_window_width;
+        ewheight = local_state.engine_window_height - ((8 * high_offset[1]) >> 8);
+        ewzoom = (768 * (camera_zoom)) >> 17;
         fiddle_gamut_find_limits(floor_x, floor_y, ewwidth, ewheight, ewzoom);
         // Place the area at proper base coords
         fiddle_gamut_set_base(floor_x, floor_y, pos_x, pos_y);
@@ -2300,13 +2299,10 @@ static void create_line_element(long a1, long a2, long a3, long a4, long bckt_id
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_SlabSelector;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-        poly->p.X = a1 / pixel_size;
-        poly->p.Y = a2 / pixel_size;
-        poly->p.U = a3 / pixel_size;
-        poly->p.V = a4 / pixel_size;
-    }
+    poly->p.X = a1;
+    poly->p.Y = a2;
+    poly->p.U = a3;
+    poly->p.V = a4;
     poly->p.S = color;
 }
 
@@ -2334,13 +2330,10 @@ static void create_line_segment(struct EngineCoord *start, struct EngineCoord *e
     poly->b.kind = QK_SlabSelector;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     // Fill parameters
-    if (pixel_size > 0)
-    {
-        poly->p.X = start->view_width;
-        poly->p.Y = start->view_height;
-        poly->p.U = end->view_width;
-        poly->p.V = end->view_height;
-    }
+    poly->p.X = start->view_width;
+    poly->p.Y = start->view_height;
+    poly->p.U = end->view_width;
+    poly->p.V = end->view_height;
     poly->p.S = color;
 }
 
@@ -2812,6 +2805,16 @@ static void process_isometric_map_volume_boxes(long x, long y, long z)
     map_volume_box = own_box;
 }
 
+/** Keeps each corner's own depth; the first person view keeps one depth per polygon. */
+static void set_corner_depths(struct BucketKindPolygonStandard *poly, int bucket_idx,
+    const struct EngineCoord *ec1, const struct EngineCoord *ec2, const struct EngineCoord *ec3)
+{
+    const TbBool flat = (lens_mode != 0);
+    poly->depth[0] = flat ? bucket_idx * BUCKETS_STEP : ec1->z;
+    poly->depth[1] = flat ? bucket_idx * BUCKETS_STEP : ec2->z;
+    poly->depth[2] = flat ? bucket_idx * BUCKETS_STEP : ec3->z;
+}
+
 static void do_a_trig_gourad_tr(struct EngineCoord *engine_coordinate_1, struct EngineCoord *engine_coordinate_2, struct EngineCoord *engine_coordinate_3, short textr_idx, long argument5)
 {
     struct BucketKindPolygonNearFP *triangle_bucket_near_1;
@@ -3201,6 +3204,7 @@ static void do_a_trig_gourad_tr(struct EngineCoord *engine_coordinate_1, struct 
                 buckets[divided_z] = &triangle_bucket_far->b;
 
                 triangle_bucket_far->block = textr_idx;
+                set_corner_depths(triangle_bucket_far, divided_z, engine_coordinate_1, engine_coordinate_2, engine_coordinate_3);
                 triangle_bucket_far->vertex_first.X = engine_coordinate_1->view_width;
                 triangle_bucket_far->vertex_first.Y = engine_coordinate_1->view_height;
                 triangle_bucket_far->vertex_first.U = texture_scroll.x.val;
@@ -3670,6 +3674,7 @@ static void do_a_trig_gourad_bl(struct EngineCoord *engine_coordinate_1, struct 
                 triangle_bucket_far->b.kind = QK_PolygonStandard;
                 buckets[divided_z] = &triangle_bucket_far->b;
                 triangle_bucket_far->block = argument4;
+                set_corner_depths(triangle_bucket_far, divided_z, engine_coordinate_1, engine_coordinate_2, engine_coordinate_3);
 
                 triangle_bucket_far->vertex_first.X = engine_coordinate_1->view_width;
                 triangle_bucket_far->vertex_first.Y = engine_coordinate_1->view_height;
@@ -4250,6 +4255,7 @@ static void do_a_gpoly_gourad_tr(struct EngineCoord *ec1, struct EngineCoord *ec
             current_polygon_bucket->b.kind = 0;
             buckets[bucket_index] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
             ec1_fieldA = ec1->shade_intensity;
             ec2_fieldA = ec2->shade_intensity;
             ec3_fieldA = ec3->shade_intensity;
@@ -4308,6 +4314,7 @@ static void do_a_gpoly_unlit_tr(struct EngineCoord *ec1, struct EngineCoord *ec2
             current_polygon_bucket->b.kind = 0;
             buckets[bucket_index] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
             current_polygon_bucket->vertex_first.X = ec1->view_width;
             current_polygon_bucket->vertex_first.Y = ec1->view_height;
             current_polygon_bucket->vertex_first.U = 0;
@@ -4353,6 +4360,7 @@ static void do_a_gpoly_unlit_bl(struct EngineCoord *ec1, struct EngineCoord *ec2
         current_polygon_bucket->b.kind = 0;
         buckets[bucket_index] = &current_polygon_bucket->b;
         current_polygon_bucket->block = textr_id;
+        set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
         current_polygon_bucket->vertex_first.X = ec1->view_width;
         current_polygon_bucket->vertex_first.Y = ec1->view_height;
         current_polygon_bucket->vertex_first.U = 0x1FFFFF;
@@ -4407,6 +4415,7 @@ static void do_a_gpoly_gourad_bl(struct EngineCoord *ec1, struct EngineCoord *ec
             current_polygon_bucket->b.kind = 0;
             buckets[zdiv16] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, zdiv16, ec1, ec2, ec3);
             ec1_fieldA = ec1->shade_intensity;
             ec2_fieldA = ec2->shade_intensity;
             ec3_fieldA = ec3->shade_intensity;
@@ -4956,7 +4965,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
     unsigned short animation_sprite;
     unsigned char current_frame;
     short angle;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f, 0);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -4986,7 +4995,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
         shade_intensity = get_thing_shade(thing);
     shade_intensity >>= 8;
 
-    int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000) / pixel_size) / 0x10000;
+    int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000)) / 0x10000;
     if ( thing->rendering_flags & TRF_Tint_Flags )
     {
         RendererAddDrawFlags(Lb_SPRITE_REMAP);
@@ -5040,7 +5049,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
         thing_being_displayed = NULL;
     }
     {
-        int wants_outline = (g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u;
+        int wants_outline = creature_outline_enabled && ((g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u);
         if ((ustate->view_type == PVT_CreatureContrl) || (ustate->view_type == PVT_CreaturePasngr))
             wants_outline = 0;
         RendererSetCurrentSpriteContext((int)thing->owner, wants_outline);
@@ -5575,8 +5584,8 @@ static void draw_stripey_line(long x1,long y1,long x2,long y2,unsigned char line
     unsigned char color_index = get_gameturn() & 0xf;
 
     // get engine window width and height
-    long relative_window_width = ((local_state.engine_window_width * 256) / (pixel_size * 256)) - 1;
-    long relative_window_height = ((local_state.engine_window_height * 256) / (pixel_size * 256)) - 1;
+    long relative_window_width = local_state.engine_window_width - 1;
+    long relative_window_height = local_state.engine_window_height - 1;
 
     // Bresenham’s Line Drawing Algorithm - handles all octants
     // A and B are relative, and are set to be either X (shallow curves) or Y (steep curves).
@@ -6570,6 +6579,12 @@ static void draw_subdivided_near_polygon(struct BucketKindPolygonNearFP *polygon
     }
 
 }
+/** Decode target for one creature shadow, 256-byte rows. The shadow sampler reads the first
+ *  256x256. The extra rows keep the shadow of a mod frame whose offset plus height passes
+ *  row 255 (its visible part still draws, as it did before); anything larger is rejected
+ *  by the decode's bounds check. */
+static unsigned char s_shadow_decode_buf[256 * 512];
+
 void display_drawlist(void) // Draws isometric and 1st person view. Not frontview.
 {
     const struct Camera *cam;
@@ -6615,8 +6630,10 @@ void display_drawlist(void) // Draws isometric and 1st person view. Not frontvie
                 break;
             case QK_CreatureShadow: // Shadows of creatures in isometric and 1st person view
                 // TODO: this could be cached
-                draw_keepsprite_unscaled_in_buffer(item.creatureShadow->anim_sprite, item.creatureShadow->angle, item.creatureShadow->current_frame, big_scratch);
-                vec_map = big_scratch;
+                if (!draw_keepsprite_unscaled_in_buffer(item.creatureShadow->anim_sprite, item.creatureShadow->angle, item.creatureShadow->current_frame,
+                        s_shadow_decode_buf, sizeof(s_shadow_decode_buf)))
+                    break;
+                vec_map = s_shadow_decode_buf;
                 vec_mode = VM_SpriteTranslucent;
                 vec_colour = item.creatureShadow->vertex_first.S;
                 trig(&item.creatureShadow->vertex_first, &item.creatureShadow->vertex_second, &item.creatureShadow->vertex_third);
@@ -6773,6 +6790,20 @@ static void draw_view_map_plane(struct Camera *cam, long aposc, long bposc, long
     }
 }
 
+/** How much nearer the camera gets per screen pixel going up a standing figure. */
+static float measure_sprite_lean(void)
+{
+    struct EngineCoord foot = {0};
+    struct EngineCoord head = {0};
+    head.y = COORD_PER_STL;
+    rotpers(&foot, &camera_matrix);
+    rotpers(&head, &camera_matrix);
+    int32_t rise = foot.view_height - head.view_height;
+    if (rise <= 0)
+        return 0.0f;
+    return (float)(foot.z - head.z) / (16.0f * (float)rise); // 16: depth units per bucket
+}
+
 void draw_view(struct Camera *cam, unsigned char a2)
 {
     long zoom_mem;
@@ -6829,10 +6860,11 @@ void draw_view(struct Camera *cam, unsigned char a2)
     else
     { // isometric and straight view
         fade_min = 1000000;
-        setup_rotate_stuff(x, y, z, fade_max, fade_min, camera_zoom/pixel_size, cam_map_angle, map_roll);
+        setup_rotate_stuff(x, y, z, fade_max, fade_min, camera_zoom, cam_map_angle, map_roll);
         do_perspective_rotation(x, y, z);
         cells_away = compute_cells_away();
     }
+    world_sprite_lean = (lens_mode == 0) ? measure_sprite_lean() : 0.0f;
 
     xcell = (x >> 8);
     aposc = -(x & 0xFF);
@@ -6879,23 +6911,23 @@ static void draw_texturedquad_block(struct BucketKindTexturedQuad *txquad)
         vec_map = block_ptrs[txquad->texture_idx];
         break;
     }
-    point_a.X = (txquad->texture_x >> 8) / pixel_size;
-    point_a.Y = (txquad->texture_y >> 8) / pixel_size;
+    point_a.X = (txquad->texture_x >> 8);
+    point_a.Y = (txquad->texture_y >> 8);
     point_a.U = orient_to_mapU1[txquad->orient] + txquad->texture_scroll.x.val;
     point_a.V = orient_to_mapV1[txquad->orient] + txquad->texture_scroll.y.val;
     point_a.S = txquad->shade_intensity0;
-    point_d.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    point_d.Y = (txquad->texture_y >> 8) / pixel_size;
+    point_d.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    point_d.Y = (txquad->texture_y >> 8);
     point_d.U = orient_to_mapU2[txquad->orient] + txquad->texture_scroll.x.val;
     point_d.V = orient_to_mapV2[txquad->orient] + txquad->texture_scroll.y.val;
     point_d.S = txquad->shade_intensity1;
-    point_b.X = ((txquad->zoom_x + txquad->texture_x) >> 8) / pixel_size;
-    point_b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    point_b.X = ((txquad->zoom_x + txquad->texture_x) >> 8);
+    point_b.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     point_b.U = orient_to_mapU3[txquad->orient] + txquad->texture_scroll.x.val;
     point_b.V = orient_to_mapV3[txquad->orient] + txquad->texture_scroll.y.val;
     point_b.S = txquad->shade_intensity2;
-    point_c.X = (txquad->texture_x >> 8) / pixel_size;
-    point_c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8) / pixel_size;
+    point_c.X = (txquad->texture_x >> 8);
+    point_c.Y = ((txquad->zoom_y + txquad->texture_y) >> 8);
     point_c.U = orient_to_mapU4[txquad->orient] + txquad->texture_scroll.x.val;
     point_c.V = orient_to_mapV4[txquad->orient] + txquad->texture_scroll.y.val;
     point_c.S = txquad->shade_intensity3;
@@ -7085,8 +7117,8 @@ TbBool map_to_screen(struct Coord3d *pos, int32_t *screen_x, int32_t *screen_y)
         coord.y = pos->z.val - map_z_pos;
         coord.z = map_y_pos - pos->y.val;
         rotpers(&coord, &camera_matrix);
-        x = coord.view_width * pixel_size;
-        y = coord.view_height * pixel_size;
+        x = coord.view_width;
+        y = coord.view_height;
     }
     *screen_x = local_state.engine_window_x + x;
     *screen_y = local_state.engine_window_y + y;
@@ -7107,11 +7139,8 @@ static void add_thing_sprite_to_polypool(struct Thing *thing, long scr_x, long s
     poly->b.kind = QK_JontySprite;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-        poly->scr_x = scr_x / pixel_size;
-        poly->scr_y = scr_y / pixel_size;
-    }
+    poly->scr_x = scr_x;
+    poly->scr_y = scr_y;
     poly->depth_fade = a4;
     poly->bucket_idx = bckt_idx;
 }
@@ -7130,11 +7159,8 @@ static void add_spinning_key_to_polypool(struct Thing *thing, long scr_x, long s
     poly->b.kind = QK_JontyISOSprite;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-      poly->scr_x = scr_x / pixel_size;
-      poly->scr_y = scr_y / pixel_size;
-    }
+    poly->scr_x = scr_x;
+    poly->scr_y = scr_y;
     poly->depth_fade = a4;
     poly->bucket_idx = bckt_idx;
 }
@@ -7155,11 +7181,8 @@ static void create_status_box_element(struct Thing *thing, long a2, long a3, lon
     poly->b.kind = QK_CreatureStatus;
     buckets[bckt_idx] = (struct BasicQ *)poly;
     poly->thing = thing;
-    if (pixel_size > 0)
-    {
-        poly->x = a2 / pixel_size;
-        poly->y = a3 / pixel_size;
-    }
+    poly->x = a2;
+    poly->y = a3;
     poly->z = a4;
 }
 
@@ -7232,11 +7255,8 @@ static void add_number_to_polypool(long x, long y, long number, long bckt_idx)
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_FloatingGoldText;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = number;
 }
 
@@ -7253,11 +7273,8 @@ static void add_room_flag_pole_to_polypool(long x, long y, long room_idx, long b
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_RoomFlagBottomPole;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = room_idx;
 }
 
@@ -7274,11 +7291,8 @@ static void add_room_flag_top_to_polypool(long x, long y, long room_idx, long bc
     poly->b.next = buckets[bckt_idx];
     poly->b.kind = QK_RoomFlagStatusBox;
     buckets[bckt_idx] = (struct BasicQ *)poly;
-    if (pixel_size > 0)
-    {
-      poly->x = x / pixel_size;
-      poly->y = y / pixel_size;
-    }
+    poly->x = x;
+    poly->y = y;
     poly->lvl = room_idx;
 }
 
@@ -7520,51 +7534,20 @@ static unsigned short get_thing_shade(struct Thing* thing)
     return shval;
 }
 
-static long load_single_frame(TbSpriteData *data_ptr, unsigned short kspr_idx)
+/** Starts loading the animation without waiting; a frame still loading is read when drawn. */
+static TbBool require_keepersprite(uint32_t kspr_idx)
 {
-    long nlength;
-    nlength = creature_table[kspr_idx+1].DataOffset - creature_table[kspr_idx].DataOffset;
-    *data_ptr = he_alloc(nlength);
-
-    LbFileSeek(jty_file_handle, creature_table[kspr_idx].DataOffset, 0);
-    LbFileRead(jty_file_handle, *data_ptr, nlength);
-
-    keepsprite[kspr_idx] = data_ptr;
-    return 1;
+    return CreatureSprites_RequestAnimation(kspr_idx);
 }
 
-static long load_keepersprite_if_needed(unsigned short kspr_idx)
+/** Frame bytes for one draw; false if the frame is out of range or missing. */
+static TbBool acquire_keepersprite_frame(int32_t frame_idx, struct CreatureFrameView *view)
 {
-    int frame_num;
-    int frame_count;
-    struct KeeperSprite *kspr_arr;
-    kspr_arr = &creature_table[kspr_idx];
-    if (kspr_arr->Rotable) {
-        frame_count = 5 * kspr_arr->FramesCount;
-    } else {
-        frame_count = kspr_arr->FramesCount;
-    }
-    for (frame_num=0; frame_num < frame_count; frame_num++)
-    {
-        TbSpriteData *sprite_data_ptr = &sprite_heap_handle[kspr_idx+frame_num];
-        if ((*sprite_data_ptr) == NULL)
-        {
-            if (!load_single_frame(sprite_data_ptr, kspr_idx+frame_num))
-            {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
-static long heap_manage_keepersprite(unsigned short kspr_idx)
-{
-    long result;
-    if (kspr_idx >= KEEPERSPRITE_ADD_OFFSET)
-        return 1;
-    result = load_keepersprite_if_needed(kspr_idx);
-    return result;
+    if ((frame_idx < 0)
+        || ((frame_idx >= KEEPSPRITE_LENGTH) && (frame_idx < KEEPERSPRITE_ADD_OFFSET))
+        || (frame_idx >= KEEPERSPRITE_ADD_OFFSET + KEEPERSPRITE_ADD_NUM))
+        return false;
+    return CreatureSprites_Acquire((uint32_t)frame_idx, view);
 }
 
 static void set_sprite_scale(struct SpriteScale *out, long frame_x, long frame_y,
@@ -7583,7 +7566,7 @@ static void set_sprite_scale(struct SpriteScale *out, long frame_x, long frame_y
 }
 
 TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
-    unsigned char current_frame, int32_t *out_draw_idx,
+    unsigned char current_frame, uint64_t *out_cache_key,
     const unsigned char **out_data, int *out_src_w, int *out_src_h,
     const struct KeeperSprite **out_kspr)
 {
@@ -7595,7 +7578,7 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
         current_frame = creature_sprites->FramesCount - 1;
     }
     long kspr_idx = keepersprite_index(anim_sprite);
-    if (!heap_manage_keepersprite(kspr_idx)) {
+    if (!require_keepersprite((uint32_t)kspr_idx)) {
         return false;
     }
 
@@ -7618,22 +7601,13 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
         return false;
     }
 
-    const TbSpriteData *sprite_data_ptr = NULL;
-    if (draw_idx >= 0) {
-        if (draw_idx >= KEEPERSPRITE_ADD_OFFSET) {
-            if (draw_idx - KEEPERSPRITE_ADD_OFFSET < KEEPERSPRITE_ADD_NUM) {
-                sprite_data_ptr = &keepersprite_add[draw_idx - KEEPERSPRITE_ADD_OFFSET];
-            }
-        } else if (draw_idx < KEEPSPRITE_LENGTH) {
-            sprite_data_ptr = keepsprite[draw_idx];
-        }
-    }
-    if (sprite_data_ptr == NULL || *sprite_data_ptr == NULL) {
+    struct CreatureFrameView view;
+    if (!acquire_keepersprite_frame((int32_t)draw_idx, &view)) {
         return false;
     }
 
-    *out_draw_idx = (int32_t)draw_idx;
-    *out_data = *sprite_data_ptr;
+    *out_cache_key = view.cache_key;
+    *out_data = view.data;
     *out_src_w = kspr->SWidth;
     *out_src_h = kspr->SHeight;
     if (out_kspr != NULL)
@@ -7644,7 +7618,7 @@ TbBool resolve_keepersprite_draw_data(unsigned short anim_sprite, short angle,
 TbBool resolve_keepersprite_cursor_geometry(short x, short y, unsigned short kspr_base,
     short kspr_angle, unsigned char sprgroup, long scale,
     struct SpriteScale *out_scale,
-    int32_t *out_draw_idx, const unsigned char **out_data, int *out_src_w, int *out_src_h)
+    uint64_t *out_cache_key, const unsigned char **out_data, int *out_src_w, int *out_src_h)
 {
     struct KeeperSprite *creature_sprites = keepersprite_array(kspr_base);
     if (creature_sprites == NULL || creature_sprites->FramesCount == 0) {
@@ -7653,7 +7627,7 @@ TbBool resolve_keepersprite_cursor_geometry(short x, short y, unsigned short ksp
 
     const struct KeeperSprite *kspr = NULL;
     if (!resolve_keepersprite_draw_data(kspr_base, kspr_angle, sprgroup,
-            out_draw_idx, out_data, out_src_w, out_src_h, &kspr))
+            out_cache_key, out_data, out_src_w, out_src_h, &kspr))
     {
         return false;
     }
@@ -7708,26 +7682,17 @@ static void draw_keepersprite(const struct SpriteScale *sprite_scale, const stru
     if (clipped_height <= 0) {
         return;
     }
-    const TbSpriteData * sprite_data_ptr = NULL;
-    if (kspr_idx >= 0) {
-        if (kspr_idx >= KEEPERSPRITE_ADD_OFFSET) {
-            if (kspr_idx - KEEPERSPRITE_ADD_OFFSET < KEEPERSPRITE_ADD_NUM) {
-                sprite_data_ptr = &keepersprite_add[kspr_idx - KEEPERSPRITE_ADD_OFFSET];
-            }
-        } else if (kspr_idx < KEEPSPRITE_LENGTH) {
-            sprite_data_ptr = keepsprite[kspr_idx];
-        }
-    }
-    if (sprite_data_ptr == NULL || *sprite_data_ptr == NULL) {
+    struct CreatureFrameView view;
+    if (!acquire_keepersprite_frame((int32_t)kspr_idx, &view)) {
         WARNDBG(9,"Unallocated KeeperSprite %ld can't be drawn at (%ld,%ld)",kspr_idx,(long)sprite_scale->content_x,(long)sprite_scale->content_y);
         return;
     }
 
     RendererSubmitKeeperSprite(sprite_scale,
-            *sprite_data_ptr, kspr->SWidth, kspr->SHeight, (int32_t)clipped_height,
+            view.data, kspr->SWidth, kspr->SHeight, (int32_t)clipped_height,
             (unsigned int)RendererGetDrawFlags(),
             (RendererGetDrawFlags() & Lb_SPRITE_REMAP) ? lbSpriteReMapPtr : NULL,
-            (int32_t)kspr_idx);
+            view.cache_key);
     SYNCDBG(18,"Finished");
 }
 
@@ -7928,7 +7893,7 @@ void process_keeper_sprite(short x, short y, unsigned short kspr_base, short ksp
     scaled_y += water_y_offset;
     if (creature_sprites->Rotable == 0)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!require_keepersprite((uint32_t)kspr_idx))
         {
             return;
         }
@@ -7944,7 +7909,7 @@ void process_keeper_sprite(short x, short y, unsigned short kspr_base, short ksp
     } else
     if (creature_sprites->Rotable == 2)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!require_keepersprite((uint32_t)kspr_idx))
         {
             return;
         }
@@ -8064,7 +8029,9 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
     long angle;
     int32_t scaled_size;
     struct ObjectConfigStats* objst;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx);
+    // Only things that stand on the floor lean; effects and shots are not upright figures.
+    TbBool upright = (thing->class_id == TCls_Creature) || (thing->class_id == TCls_Object) || (thing->class_id == TCls_DeadCreature);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f, jspr->scr_y);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -8142,7 +8109,7 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
         thing_being_displayed = NULL;
     }
     {
-        int wants_outline = (g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u;
+        int wants_outline = creature_outline_enabled && ((g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u);
         if ((ustate->view_type == PVT_CreatureContrl) || (ustate->view_type == PVT_CreaturePasngr))
             wants_outline = 0;
         RendererSetCurrentSpriteContext((int)thing->owner, wants_outline);
@@ -8324,131 +8291,102 @@ static void sprite_to_sbuff_xflip(const TbSpriteData sprdata, unsigned char *out
     }
 }
 
-static void draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame, unsigned char *outbuf)
+/** True if decoding a height-row, width-column frame at outbuf + base stays inside the buffer.
+ *  A mirrored decode runs leftwards from base, a normal one rightwards; rows are 256 bytes. */
+static TbBool shadow_decode_fits(int32_t base, int32_t width, int32_t height, TbBool flip, size_t outbuf_size)
+{
+    if ((width <= 0) || (height <= 0))
+        return false;
+    const int64_t lowest = flip ? (int64_t)base - (width - 1) : (int64_t)base;
+    const int64_t highest = (int64_t)base + 256 * (int64_t)(height - 1) + (flip ? 0 : width - 1);
+    return (lowest >= 0) && (highest < (int64_t)outbuf_size);
+}
+
+/** Decodes one frame's shadow mask into outbuf (256-byte rows). False if nothing was decoded:
+ *  frame missing, or its metadata would place any write outside the buffer. */
+static TbBool draw_keepsprite_unscaled_in_buffer(unsigned short kspr_n, short angle, unsigned char current_frame,
+    unsigned char *outbuf, size_t outbuf_size)
 {
     struct KeeperSprite *kspr_arr;
     unsigned long kspr_idx;
     struct KeeperSprite *kspr;
-    TbSpriteData sprite_data;
-    unsigned int keepsprite_id;
-    unsigned char *tmpbuf;
-    int skip_w;
-    int skip_h;
-    int fill_w;
-    int fill_h;
+    struct CreatureFrameView view;
+    int32_t fill_w;
+    int32_t fill_h;
+    int32_t base;
     TbBool flip_range;
-    short quarter;
     int i;
     if ( ((angle & ANGLE_MASK) <= 1151) || ((angle & ANGLE_MASK) >= 1919) )
         flip_range = false;
     else
         flip_range = true;
     i = ((angle + DEGREES_22_5) & ANGLE_MASK);
-    quarter = abs(4 - (i >> 8)); // i is restricted by "&" so (i>>8) is 0..7
+    const short quarter = abs(4 - (i >> 8)); // i is restricted by "&" so (i>>8) is 0..7
     kspr_arr = keepersprite_array(kspr_n);
     if (kspr_arr == NULL) {
-        return;
+        return false;
     }
     if (kspr_arr->FramesCount == 0) {
-        return;
+        return false;
     }
     if (current_frame >= kspr_arr->FramesCount) {
         current_frame = kspr_arr->FramesCount - 1;
     }
     kspr_idx = keepersprite_index(kspr_n);
+    if (!require_keepersprite((uint32_t)kspr_idx))
+    {
+        return false;
+    }
 
     if (kspr_arr->Rotable == 0)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
+        if (!acquire_keepersprite_frame((int32_t)(current_frame + kspr_idx), &view))
         {
-            return;
-        }
-        keepsprite_id = current_frame + kspr_idx;
-        if (keepsprite_id >= KEEPERSPRITE_ADD_OFFSET)
-        {
-            sprite_data = keepersprite_add[keepsprite_id - KEEPERSPRITE_ADD_OFFSET];
-        }
-        else if (keepsprite_id >= KEEPSPRITE_LENGTH)
-        {
-            ERRORLOG("Sprite %d outside of valid range.", keepsprite_id);
-            return;
-        }
-        else
-        {
-            sprite_data = *keepsprite[keepsprite_id];
+            return false;
         }
         kspr = &kspr_arr[current_frame];
         fill_w = kspr->FrameWidth;
         fill_h = kspr->FrameHeight;
-        if ( flip_range )
-        {
-            tmpbuf = outbuf;
-            skip_w = kspr->FrameWidth - kspr->FrameOffsW;
-            skip_h = kspr->FrameOffsH;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff_xflip(sprite_data, &outbuf[256 * skip_h + skip_w], kspr->SHeight, 256);
-        }
+        if (flip_range)
+            base = 256 * (int32_t)kspr->FrameOffsH + ((int32_t)kspr->FrameWidth - (int32_t)kspr->FrameOffsW);
         else
-        {
-
-            tmpbuf = outbuf;
-            skip_w = kspr->FrameOffsW;
-            skip_h = kspr->FrameOffsH;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff(sprite_data, &outbuf[256 * skip_h + skip_w], kspr->SHeight, 256);
-        }
+            base = 256 * (int32_t)kspr->FrameOffsH + (int32_t)kspr->FrameOffsW;
     }
     else if (kspr_arr->Rotable == 2)
     {
-        if (!heap_manage_keepersprite(kspr_idx))
-        {
-            return;
-        }
         kspr = &kspr_arr[current_frame + quarter * kspr_arr->FramesCount];
+        if (!acquire_keepersprite_frame((int32_t)(current_frame + quarter * kspr->FramesCount + kspr_idx), &view))
+        {
+            return false;
+        }
         fill_w = kspr->SWidth;
         fill_h = kspr->SHeight;
-        keepsprite_id = current_frame + quarter * kspr->FramesCount + kspr_idx;
-        if (keepsprite_id >= KEEPERSPRITE_ADD_OFFSET)
-        {
-            sprite_data = keepersprite_add[keepsprite_id - KEEPERSPRITE_ADD_OFFSET];
-        }
-        else if (keepsprite_id >= KEEPSPRITE_LENGTH)
-        {
-            return; // WTF?!!
-        }
-        else
-        {
-            sprite_data = *keepsprite[keepsprite_id];
-        }
-        if ( flip_range )
-        {
-            tmpbuf = outbuf;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff_xflip(sprite_data, &outbuf[kspr->SWidth], kspr->SHeight, 256);
-        }
-        else
-        {
-            tmpbuf = outbuf;
-            for (i = fill_h; i > 0; i--)
-            {
-                memset(tmpbuf, 0, fill_w);
-                tmpbuf += 256;
-            }
-            sprite_to_sbuff(sprite_data, &outbuf[0], kspr->SHeight, 256);
-        }
+        base = flip_range ? (int32_t)kspr->SWidth : 0;
     }
+    else
+    {
+        return false;
+    }
+    if (!shadow_decode_fits(base, kspr->SWidth, kspr->SHeight, flip_range, outbuf_size))
+    {
+        return false;
+    }
+
+    // Clear the frame's box; clamped so a large FrameWidth/FrameHeight never runs past the buffer.
+    const int32_t clear_w = min(fill_w, 256);
+    const int32_t clear_h = min(fill_h, (int32_t)(outbuf_size / 256));
+    unsigned char *row = outbuf;
+    for (i = clear_h; i > 0; i--)
+    {
+        memset(row, 0, clear_w);
+        row += 256;
+    }
+    const TbSpriteData sprite_data = (TbSpriteData)view.data;
+    if (flip_range)
+        sprite_to_sbuff_xflip(sprite_data, &outbuf[base], kspr->SHeight, 256);
+    else
+        sprite_to_sbuff(sprite_data, &outbuf[base], kspr->SHeight, 256);
+    return true;
 }
 
 static void update_frontview_pointed_block(unsigned long laaa, unsigned char qdrant, long w, long h, long qx, long qy)
@@ -8567,7 +8505,7 @@ void create_frontview_map_volume_box(struct Camera *cam, unsigned char stl_width
     create_line_element(coord_x + box_width, coord_y,                      coord_x + box_width, coord_y + box_height,         coord_z - box_height,             line_color);
     long near_bckt = frontview_floor_line_bucket(floor_z, box_height - stl_width, stl_width);
     create_line_element(coord_x,             coord_y + depth,              coord_x + box_width, coord_y + depth,              frontview_floor_line_bucket(floor_z, 0, stl_width), line_color);
-    create_line_element(coord_x,             coord_y + box_height + depth - pixel_size, coord_x + box_width, coord_y + box_height + depth - pixel_size, near_bckt, line_color);
+    create_line_element(coord_x,             coord_y + box_height + depth - 1, coord_x + box_width, coord_y + box_height + depth - 1, near_bckt, line_color);
     create_line_element(coord_x,             coord_y + box_height,         coord_x,             coord_y + box_height + depth, near_bckt,                        line_color);
     create_line_element(coord_x + box_width, coord_y + box_height,         coord_x + box_width, coord_y + box_height + depth, near_bckt,                        line_color);
 }
@@ -8697,7 +8635,7 @@ void create_fancy_frontview_map_volume_box(struct RoomSpace roomspace, struct Ca
                 if (air_below)
                 {
                     create_line_element(    coord_x + x_start, coord_y + y_end,           coord_x + x_end,   coord_y + y_end,           bckt_idx,             line_color);
-                    create_line_element(    coord_x + x_start, coord_y + y_end + depth - pixel_size, coord_x + x_end, coord_y + y_end + depth - pixel_size, floor_near_bckt, line_color);
+                    create_line_element(    coord_x + x_start, coord_y + y_end + depth - 1, coord_x + x_end, coord_y + y_end + depth - 1, floor_near_bckt, line_color);
                 }
             }
             else if (!is_in_roomspace) //this handles "inside corners"
@@ -8751,7 +8689,7 @@ void create_fancy_frontview_map_volume_box(struct RoomSpace roomspace, struct Ca
                     if (bottom_edge)
                     {
                         create_line_element(    coord_x + x_start, coord_y + y_end,           coord_x + x_end,   coord_y + y_end,           bckt_idx,             line_color);
-                        create_line_element(    coord_x + x_start, coord_y + y_end + depth - pixel_size, coord_x + x_end, coord_y + y_end + depth - pixel_size, floor_near_bckt, line_color);
+                        create_line_element(    coord_x + x_start, coord_y + y_end + depth - 1, coord_x + x_end, coord_y + y_end + depth - 1, floor_near_bckt, line_color);
                     }
                     line_color = map_volume_box.color; // switch back to default color (red/green) for the inner line
                 }
@@ -8874,8 +8812,8 @@ static void do_map_who_for_thing(struct Thing *thing)
         ecor.y = (render_floorpos - map_z_pos); // For shadows
 
         // Shadows
-        if ((thing->class_id == TCls_Creature) && ((thing->movement_flags & TMvF_BeingSacrificed) == 0))
-        {
+        if ((thing->class_id == TCls_Creature) && ((thing->movement_flags & TMvF_BeingSacrificed) == 0)
+            && !subtile_has_abyss_on_top(interp.mappos.x.stl.num, interp.mappos.y.stl.num)) {
             int count;
             int i;
 
@@ -9001,7 +8939,7 @@ static void draw_frontview_thing_on_element(struct Thing *thing, struct Map *map
         convert_world_coord_to_front_view_screen_coord(&interp.mappos, cam, &cx, &cy, &cz);
         if (is_free_space_in_poly_pool(1))
         {
-            int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000) / pixel_size) / 0x10000;
+            int size_on_screen = thing->sprite_size * (int)((((int64_t)camera_zoom << 13) / 0x10000)) / 0x10000;
             add_thing_sprite_to_polypool(thing, cx, cy, cy, cz - 3 - (size_on_screen >> 1));
             if ((thing->class_id == TCls_Creature) && is_free_space_in_poly_pool(1))
             {
@@ -9139,10 +9077,10 @@ void draw_frontview_engine(struct Camera *cam)
     cam->zoom = camera_zoom;//TODO [zoom] remove when all cam->zoom will be changed to camera_zoom
     cam_x = cam->mappos.x.val;
     cam_y = cam->mappos.y.val;
-    pointer_x = (GetMouseX() - local_state.engine_window_x) / pixel_size;
-    pointer_y = (GetMouseY() - local_state.engine_window_y) / pixel_size;
+    pointer_x = (GetMouseX() - local_state.engine_window_x);
+    pointer_y = (GetMouseY() - local_state.engine_window_y);
     LbScreenStoreGraphicsWindow(&grwnd);
-    store_engine_window(&ewnd,pixel_size);
+    store_engine_window(&ewnd,1);
     LbScreenSetGraphicsWindow(ewnd.x, ewnd.y, ewnd.width, ewnd.height);
     WorldViewRenderer_BeginWorldPass(ewnd.width, ewnd.height, ewnd.x, ewnd.y);
     RendererSetGameViewport(ewnd.x, ewnd.y, ewnd.width, ewnd.height);

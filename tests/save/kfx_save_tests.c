@@ -335,6 +335,13 @@ struct Sa2 { struct El e[2]; };
 SAVE_STRUCT(El, struct El, SAVE_FIELD(struct El, v, SV_U8));
 TDESC(sa3, "Sa", struct Sa3, SAVE_SUB_EX(struct Sa3, e, El, .dims = { 3 }));
 TDESC(sa2, "Sa", struct Sa2, SAVE_SUB_EX(struct Sa2, e, El, .dims = { 2 }));
+/* The same struct with a default: elements and fields the file lacks get it. */
+TDESC(el_d, "El", struct El, SAVE_FIELD_EX(struct El, v, SV_U8, .default_value = 7));
+TDESC(sa3d, "Sa", struct Sa3, { SAVE_MEMBER(struct Sa3, e, SV_STRUCT), .sub = &el_d, .dims = { 3 } });
+struct Sw1 { uint8_t a; };
+struct Sw2 { uint8_t a; struct El e[2]; };
+TDESC(sw1, "Sw", struct Sw1, SAVE_FIELD(struct Sw1, a, SV_U8));
+TDESC(sw2d, "Sw", struct Sw2, SAVE_FIELD(struct Sw2, a, SV_U8), { SAVE_MEMBER(struct Sw2, e, SV_STRUCT), .sub = &el_d, .dims = { 2 } });
 
 static void test_arrays(void)
 {
@@ -400,6 +407,20 @@ static void test_arrays(void)
         CHECK(convert1(&sa3, &live, &sa2, &n, &err) == SVR_Unsupported, "struct array shrink over a live entry wasn't refused");
         memset(&n, 0, sizeof(n));
         CHECK((convert1(&sa3, &spare, &sa2, &n, &err) == SVR_Ok) && (n.e[1].v == 2), "struct array shrink over an empty entry failed");
+    }
+    {
+        struct Sa2 o = { { { 1 }, { 2 } } };
+        struct Sa3 n;
+        memset(&n, 0, sizeof(n));
+        CHECK(convert1(&sa2, &o, &sa3d, &n, &err) == SVR_Ok, "struct array grow refused");
+        CHECK((n.e[0].v == 1) && (n.e[1].v == 2) && (n.e[2].v == 7), "a grown struct element didn't get its field defaults");
+    }
+    {
+        struct Sw1 o = { 5 };
+        struct Sw2 n;
+        memset(&n, 0, sizeof(n));
+        CHECK(convert1(&sw1, &o, &sw2d, &n, &err) == SVR_Ok, "a new struct field was refused");
+        CHECK((n.a == 5) && (n.e[0].v == 7) && (n.e[1].v == 7), "a new struct field didn't get its field defaults");
     }
 }
 /******************************************************************************/
@@ -1065,7 +1086,7 @@ static void test_config_overlay_strings(void)
     /* Only the number in front of the string changes: the string must not appear in the overlay. */
     current->slab_conf.room_cfgstats[1].msg_needed.id = 7;
     CHECK(save_config_overlay_write(current, baseline, &overlay, &err) == SVR_Ok, "overlay write: %s", err.message);
-    CHECK(save_config_overlay_apply(overlay.data, overlay.len, loaded, &err) == SVR_Ok, "overlay apply: %s", err.message);
+    CHECK(save_config_overlay_apply(overlay.data, overlay.len, loaded, NULL, &err) == SVR_Ok, "overlay apply: %s", err.message);
     CHECK(loaded->slab_conf.room_cfgstats[1].msg_needed.id == 7, "the number was not applied");
     CHECK(loaded->slab_conf.room_cfgstats[1].msg_needed.path[0] == '\0', "an unchanged string came back as \"%s\"",
         loaded->slab_conf.room_cfgstats[1].msg_needed.path);
@@ -1076,7 +1097,7 @@ static void test_config_overlay_strings(void)
     memset(current, 0, sizeof(*current));
     snprintf(current->slab_conf.room_cfgstats[1].msg_needed.path, sizeof(current->slab_conf.room_cfgstats[1].msg_needed.path), "needed.wav");
     CHECK(save_config_overlay_write(current, baseline, &overlay, &err) == SVR_Ok, "overlay write: %s", err.message);
-    CHECK(save_config_overlay_apply(overlay.data, overlay.len, loaded, &err) == SVR_Ok, "overlay apply: %s", err.message);
+    CHECK(save_config_overlay_apply(overlay.data, overlay.len, loaded, NULL, &err) == SVR_Ok, "overlay apply: %s", err.message);
     CHECK(strcmp(loaded->slab_conf.room_cfgstats[1].msg_needed.path, "needed.wav") == 0, "the string came back as \"%s\"",
         loaded->slab_conf.room_cfgstats[1].msg_needed.path);
     save_buf_free(&overlay);

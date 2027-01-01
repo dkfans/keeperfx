@@ -255,7 +255,7 @@ TbBool process_dungeon_control_packet_spell_overcharge(NetUserId user, const str
             case OcC_do_not_expand:
             case OcC_Null:
             default:
-                ustate->cast_expand_level++;
+                ustate->cast_expand_level = 0;
                 break;
         }
         return true;

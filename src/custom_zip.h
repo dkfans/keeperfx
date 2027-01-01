@@ -4,8 +4,8 @@
 /** @file custom_zip.h
  *     Header file for custom_zip.c.
  * @par Purpose:
- *     Shared helpers for reading named entries out of a level's mapNNNNN.zip
- *     bundle (custom sprites/icons/lenses, and custom sounds/speech).
+ *     Shared helpers for reading a level's mapNNNNN.zip and mapNNNNN.*.zip
+ *     bundles (custom sprites/icons/lenses, and custom sounds/speech).
  *     If more things are going to use the zip loader, best this is in a separate file so the sprite/icon/lens code doesn't have to drag in the sound/speech code.
  * @par Comment:
  *     None.
@@ -46,14 +46,18 @@ int fastUnzConstructCache(unzFile zip);
  */
 int fastUnzClearCache(void);
 
+void clear_map_zip_cache(void);
+struct VALUE;
+void find_map_zips(LevelNumber lvnum, const char *mod_dir, struct VALUE *paths);
+
 /**
- * @brief Read a single named entry out of a map's mapNNNNN.zip bundle into a freshly
+ * @brief Read a single named entry from the map archives into a freshly
  * malloc'd buffer.
  *
  * Only ever reads the exact entry_name requested — never scans/lists the zip's
  * contents for the caller, so nothing is picked up unless a config explicitly names it.
  *
- * @param lvnum       Level number whose mapNNNNN.zip should be searched.
+ * @param lvnum       Level number whose archives should be searched.
  * @param entry_name  Path of the entry within the zip, e.g. "sound/boom.wav".
  * @param out_data    On success, set to a malloc'd buffer (caller must free()).
  * @param out_size    On success, set to the entry's uncompressed size.

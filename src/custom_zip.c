@@ -2,8 +2,8 @@
 // Free implementation of Bullfrog's Dungeon Keeper strategy game.
 /******************************************************************************/
 /** @file custom_zip.c
- *     Shared helpers for reading named entries out of a level's mapNNNNN.zip
- *     bundle (custom sprites/icons/lenses, and custom sounds/speech).
+ *     Shared helpers for reading a level's mapNNNNN.zip and mapNNNNN.*.zip
+ *     bundles (custom sprites/icons/lenses, and custom sounds/speech).
  * @par Purpose:
  *     Factored out of custom_sprites.c so non-sprite consumers (sound_manager,
  *     gui_soundmsgs) don't need to depend on the sprite/icon/lens loading code
@@ -31,138 +31,188 @@
 #define PATH_MAX 4096
 #endif
 
-/*
- * Speedup zip stuff
- * We postulate only one zip file loaded at once
- */
-static VALUE zip_cache_v;
-static VALUE *zip_cache = &zip_cache_v;
+static VALUE zip_cache;
+static VALUE map_zip_paths;
+static VALUE map_zip_indexes;
+static LevelNumber cached_level;
+
+static int seek_zip_entry(unzFile zip, const VALUE *record)
+{
+    unz64_file_pos pos = {
+        .pos_in_zip_directory = value_int64(value_array_get(record, 0)),
+        .num_of_file = value_int64(value_array_get(record, 1))
+    };
+    return unzGoToFilePos64(zip, &pos);
+}
 
 int fastUnzLocateFile(unzFile zip, const char *szFileName, int iCaseSensitivity)
 {
-    //return unzLocateFile(file, szFileName, iCaseSensitivity);
-    char seek_for[PATH_MAX];
-    strncpy(seek_for, szFileName, PATH_MAX - 1);
-    seek_for[PATH_MAX - 1] = '\0';
-    make_lowercase(seek_for);
-    VALUE *rec = value_dict_get(zip_cache, seek_for);
-    if (rec == NULL)
+    char key[PATH_MAX];
+    snprintf(key, sizeof(key), "%s", szFileName);
+    make_lowercase(key);
+    VALUE *record = value_dict_get(&zip_cache, key);
+    if (record == NULL) {
         return UNZ_END_OF_LIST_OF_FILE;
-    unz64_file_pos file_pos = {
-            .pos_in_zip_directory = value_int64(value_array_get(rec, 0)),
-            .num_of_file = value_int64(value_array_get(rec, 1))
-    };
-    return unzGoToFilePos64(zip, &file_pos);
+    }
+    return seek_zip_entry(zip, record);
 }
 
-/*
- * Construct a cache for files.
- * Also if there is no indexFile just return instead
- * */
-int fastUnzConstructCache(unzFile zip)
+static int build_zip_index(unzFile zip, VALUE *index)
 {
-    char szCurrentFileName[PATH_MAX];
-    if (value_type(zip_cache) != VALUE_NULL)
-    {
-        ERRORLOG("Zip cache is not clear!");
+    if (value_init_dict(index) != 0) {
+        return UNZ_INTERNALERROR;
     }
-    value_init_dict(zip_cache);
-
-    for (int err = unzGoToFirstFile(zip);
-         err == UNZ_OK;
-         err = unzGoToNextFile(zip))
-    {
-        if (UNZ_OK != unzGetCurrentFileInfo64(zip, NULL,
-                                              szCurrentFileName, sizeof(szCurrentFileName) - 1,
-                                              NULL, 0, NULL, 0)
-                )
-        {
+    for (int err = unzGoToFirstFile(zip); err == UNZ_OK; err = unzGoToNextFile(zip)) {
+        char name[PATH_MAX];
+        unz64_file_pos pos;
+        if (unzGetCurrentFileInfo64(zip, NULL, name, sizeof(name), NULL, 0, NULL, 0) != UNZ_OK ||
+            unzGetFilePos64(zip, &pos) != UNZ_OK) {
             continue;
         }
-        make_lowercase(szCurrentFileName);
-
-        unz64_file_pos file_pos;
-        unzGetFilePos64(zip, &file_pos);
-
-        VALUE *rec = value_dict_add(zip_cache, szCurrentFileName);
-        value_init_array(rec);
-        value_init_int64(value_array_append(rec), file_pos.pos_in_zip_directory);
-        value_init_int64(value_array_append(rec), file_pos.num_of_file);
+        name[sizeof(name) - 1] = '\0';
+        make_lowercase(name);
+        VALUE *record = value_dict_add(index, name);
+        if (record == NULL) {
+            continue;
+        }
+        value_init_array(record);
+        value_init_int64(value_array_append(record), pos.pos_in_zip_directory);
+        value_init_int64(value_array_append(record), pos.num_of_file);
     }
     return UNZ_OK;
 }
 
-int fastUnzClearCache()
+int fastUnzConstructCache(unzFile zip)
 {
-    value_fini(zip_cache);
+    if (value_type(&zip_cache) != VALUE_NULL) {
+        ERRORLOG("Zip cache is not clear!");
+        value_fini(&zip_cache);
+    }
+    return build_zip_index(zip, &zip_cache);
+}
+
+int fastUnzClearCache(void)
+{
+    value_fini(&zip_cache);
     return 0;
 }
 
-/* end of zip stuff */
+void clear_map_zip_cache(void)
+{
+    value_fini(&map_zip_paths);
+    value_fini(&map_zip_indexes);
+}
+
+void find_map_zips(LevelNumber lvnum, const char *mod_dir, VALUE *paths)
+{
+    value_init_array(paths);
+    char prefix[32];
+    size_t prefix_len = snprintf(prefix, sizeof(prefix), "map%05d.", lvnum);
+    short group = get_level_fgroup(lvnum);
+    char pattern[40];
+    snprintf(pattern, sizeof(pattern), "%s*zip", prefix);
+    char path[PATH_MAX];
+    prepare_file_path_buf_mod(path, sizeof(path), mod_dir, group, pattern);
+    struct TbFileEntry entry;
+    struct TbFileFind *files = LbFileFindFirst(path, &entry);
+    if (files == NULL) {
+        return;
+    }
+    do {
+        if (strncasecmp(entry.Filename, prefix, prefix_len) != 0) {
+            continue;
+        }
+        const char *suffix = entry.Filename + prefix_len;
+        size_t index = 0;
+        if (strcasecmp(suffix, "zip") != 0) {
+            const char *ext = strrchr(suffix, '.');
+            if (ext == NULL || ext == suffix || strcasecmp(ext, ".zip") != 0) {
+                continue;
+            }
+            index = value_array_size(paths);
+        }
+        prepare_file_path_buf_mod(path, sizeof(path), mod_dir, group, entry.Filename);
+        if (path[0] == 0) {
+            continue;
+        }
+        VALUE *item = value_array_insert(paths, index);
+        if (item == NULL || value_init_string(item, path) != 0) {
+            ERRORLOG("Cannot allocate map archive path");
+            value_fini(paths);
+            value_init_array(paths);
+            break;
+        }
+    } while (LbFileFindNext(files, &entry) >= 0);
+    LbFileFindEnd(files);
+}
+
+static TbBool read_current_entry(unzFile zip, const char *path, const char *entry_name, unsigned char **out_data, size_t *out_size)
+{
+    unz_file_info64 info;
+    if (unzGetCurrentFileInfo64(zip, &info, NULL, 0, NULL, 0, NULL, 0) != UNZ_OK) {
+        return false;
+    }
+    if (info.uncompressed_size > 32 * 1024 * 1024) {
+        WARNLOG("Zip entry too large: '%s' in '%s'", entry_name, path);
+        return false;
+    }
+    size_t size = (size_t)info.uncompressed_size;
+    unsigned char *data = malloc(size);
+    if (data == NULL || unzOpenCurrentFile(zip) != UNZ_OK) {
+        free(data);
+        return false;
+    }
+    int bytes = unzReadCurrentFile(zip, data, size);
+    if (unzCloseCurrentFile(zip) != UNZ_OK || bytes != (int)size) {
+        WARNLOG("Failed to read '%s' from '%s'", entry_name, path);
+        free(data);
+        return false;
+    }
+    *out_data = data;
+    *out_size = size;
+    return true;
+}
 
 TbBool read_map_zip_entry(LevelNumber lvnum, const char *entry_name, unsigned char **out_data, size_t *out_size)
 {
-    if ((out_data == NULL) || (out_size == NULL) || (entry_name == NULL))
-    {
+    if (out_data == NULL || out_size == NULL || entry_name == NULL) {
         return false;
     }
     *out_data = NULL;
     *out_size = 0;
-
-    char *fname = prepare_file_fmtpath(get_level_fgroup(lvnum), "map%05lu.zip", lvnum);
-    if (!LbFileExists(fname))
-    {
-        return false;
+    if (value_type(&map_zip_paths) != VALUE_ARRAY || cached_level != lvnum) {
+        clear_map_zip_cache();
+        cached_level = lvnum;
+        find_map_zips(lvnum, NULL, &map_zip_paths);
+        value_init_dict(&map_zip_indexes);
     }
-
-    unzFile zip = unzOpen(fname);
-    if (zip == NULL)
-    {
-        return false;
-    }
-
-    TbBool ok = false;
-    if (UNZ_OK == fastUnzConstructCache(zip))
-    {
-        if (UNZ_OK == fastUnzLocateFile(zip, entry_name, 0))
-        {
-            unz_file_info64 zip_info = {0};
-            if (UNZ_OK == unzGetCurrentFileInfo64(zip, &zip_info, NULL, 0, NULL, 0, NULL, 0))
-            {
-                if (zip_info.uncompressed_size > 32 * 1024 * 1024)
-                {
-                    WARNLOG("Zip entry too large: '%s' in '%s'", entry_name, fname);
-                }
-                else
-                {
-                    unsigned char *data = malloc((size_t)zip_info.uncompressed_size);
-                    if (data != NULL)
-                    {
-                        if (UNZ_OK == unzOpenCurrentFile(zip))
-                        {
-                            if (unzReadCurrentFile(zip, data, zip_info.uncompressed_size) == (int)zip_info.uncompressed_size)
-                            {
-                                *out_data = data;
-                                *out_size = (size_t)zip_info.uncompressed_size;
-                                ok = true;
-                            }
-                            else
-                            {
-                                WARNLOG("Failed to read '%s' from '%s'", entry_name, fname);
-                                free(data);
-                            }
-                            unzCloseCurrentFile(zip);
-                        }
-                        else
-                        {
-                            free(data);
-                        }
-                    }
-                }
-            }
+    char key[PATH_MAX];
+    snprintf(key, sizeof(key), "%s", entry_name);
+    make_lowercase(key);
+    for (size_t i = value_array_size(&map_zip_paths); i > 0; i--) {
+        const char *path = value_string(value_array_get(&map_zip_paths, i - 1));
+        VALUE *index = value_dict_get_or_add(&map_zip_indexes, path);
+        if (index == NULL) {
+            continue;
         }
-        fastUnzClearCache();
+        if (value_type(index) == VALUE_DICT && value_dict_get(index, key) == NULL) {
+            continue;
+        }
+        unzFile zip = unzOpen(path);
+        if (zip == NULL) {
+            continue;
+        }
+        if (value_type(index) == VALUE_NULL && build_zip_index(zip, index) != UNZ_OK) {
+            unzClose(zip);
+            continue;
+        }
+        VALUE *record = value_dict_get(index, key);
+        TbBool found = record != NULL && seek_zip_entry(zip, record) == UNZ_OK &&
+            read_current_entry(zip, path, entry_name, out_data, out_size);
+        unzClose(zip);
+        if (found) {
+            return true;
+        }
     }
-    unzClose(zip);
-    return ok;
+    return false;
 }

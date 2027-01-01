@@ -7244,3 +7244,21 @@ msgstr "%s 與房主的檔案不同"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "單人地圖（合作）..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "滾輪左滑"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "滾輪右滑"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "缺少地圖定義。請檢查地圖隨附的檔案。"

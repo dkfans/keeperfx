@@ -135,7 +135,7 @@ enum SaveResult save_config_overlay_write(const struct Configs *current, const s
 }
 
 static uint8_t *resolve_path(const struct SaveStructDesc *desc, uint8_t *base,
-    const char *path, uint8_t *out_stored_type, uint32_t *out_elem_size)
+    const char *path, uint8_t *out_stored_type, uint32_t *out_elem_size, uint8_t *out_sprite_ref)
 {
     const char *text = path;
     for (;;)
@@ -203,12 +203,13 @@ static uint8_t *resolve_path(const struct SaveStructDesc *desc, uint8_t *base,
             return nullptr; /* a scalar leaf has no further segments */
         *out_stored_type = field->stored_type;
         *out_elem_size = elem;
+        *out_sprite_ref = field->sprite_ref;
         return elem_ptr;
     }
 }
 
 enum SaveResult save_config_overlay_apply(const uint8_t *conf_data, uint32_t conf_len,
-    struct Configs *current, struct SaveError *err)
+    struct Configs *current, const struct SaveSpriteRemap *remap, struct SaveError *err)
 {
     ByteReader reader(conf_data, conf_len);
     const auto count = reader.Get<uint32_t>();
@@ -231,7 +232,8 @@ enum SaveResult save_config_overlay_apply(const uint8_t *conf_data, uint32_t con
                 break;
             uint8_t out_type;
             uint32_t out_size;
-            uint8_t *dst = resolve_path(&save_desc_Configs, reinterpret_cast<uint8_t *>(current), path, &out_type, &out_size);
+            uint8_t sprite_ref = SSR_None;
+            uint8_t *dst = resolve_path(&save_desc_Configs, reinterpret_cast<uint8_t *>(current), path, &out_type, &out_size, &sprite_ref);
             if ((dst == nullptr) || (out_type != SV_STR))
                 continue;
             const uint32_t copy_len = (slen < out_size) ? slen : (out_size - 1);   // the last byte stays the terminator
@@ -245,12 +247,23 @@ enum SaveResult save_config_overlay_apply(const uint8_t *conf_data, uint32_t con
             break;
         uint8_t out_type;
         uint32_t out_size;
-        uint8_t *dst = resolve_path(&save_desc_Configs, reinterpret_cast<uint8_t *>(current), path, &out_type, &out_size);
+        uint8_t sprite_ref = SSR_None;
+        uint8_t *dst = resolve_path(&save_desc_Configs, reinterpret_cast<uint8_t *>(current), path, &out_type, &out_size, &sprite_ref);
         if ((dst == nullptr) || (out_type == SV_STR) || (out_type == SV_STRUCT))
             continue;
         struct SaveValue value;
         if (save_value_load_le(raw, stored_type, &value) < 0)
             continue;
+        if ((sprite_ref != SSR_None) && (remap != nullptr) && !value.is_float)
+        {
+            /* A graphics number the save's mod files gave: the config files' own value stays when it has no match. */
+            const int64_t stored = value.neg ? -static_cast<int64_t>(value.mag) : static_cast<int64_t>(value.mag);
+            int64_t mapped;
+            if (!remap->map(remap->context, sprite_ref, stored, &mapped))
+                continue;
+            value.neg = (mapped < 0);
+            value.mag = value.neg ? static_cast<uint64_t>(-mapped) : static_cast<uint64_t>(mapped);
+        }
         save_value_store_mem(dst, out_size, out_type, &value, 1);
     }
     if (!reader.ok())

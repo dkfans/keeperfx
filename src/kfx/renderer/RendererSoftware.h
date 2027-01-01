@@ -21,6 +21,7 @@ public:
     void SetDisplayPalette(const unsigned char* pal6) override;
     void ClearScreen(unsigned char colour) override;
     void PresentFrame() override;
+    uint64_t CompletedFrame() const override;
     BackendCapabilities GetCapabilities() const override { return BackendCapabilities{ 0 }; }
     bool BeginFrame() override;
     void EndFrame() override;
@@ -42,10 +43,10 @@ public:
     ICursorLayer*        GetCursorLayer()       override { return &m_cursorLayer; }
     IWorldViewRenderer*  GetWorldViewRenderer() override { return &m_world_renderer; }
 
-    void FGExecuteCursor() override { m_cursorLayer.Draw(); }
+    FGPassResult FGExecuteCursor() override { m_cursorLayer.Draw(); return FGPassResult::Drawn; }
     // Software rasterizes the world synchronously inside
     // WorldViewRenderer_DrawIsometricView()/_DrawFrontView() in keeper_screen_redraw
-    void FGResolveWorldCapture() override { m_world_renderer.ResolveDeferredWorld(); }
+    FGPassResult FGResolveWorldCapture() override { m_world_renderer.ResolveDeferredWorld(); return FGPassResult::Drawn; }
 
 private:
     bool ensure_present_target();

@@ -521,6 +521,9 @@ enum GUIStrings {
     GUIStr_NetConnectionUnstable,
     GUIStr_NetFilesDiffer,
     GUIStr_NetLevelPacks,
+    GUIStr_MouseScrollWheelLeft,
+    GUIStr_MouseScrollWheelRight,
+    GUIStr_MissingMapTypes,
     GuiStrEnd
 };
 

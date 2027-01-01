@@ -228,7 +228,11 @@ enum IngameButtonDesignationIDs {
     BID_MNFCT_TD32,
     BID_MNFCT_NXPG,
     BID_QUERY_2,
-    BID_ASSIST
+    BID_ASSIST,     // 135
+    BID_SOUND_VOL,
+    BID_MUSIC_VOL,
+    BID_MENTOR_VOL,
+    BID_MOUSE_MUL
 };
 
 struct GuiMenu;
@@ -399,6 +403,8 @@ void gui_video_cluedo_maintain(struct GuiButton *gbtn);
 void maintain_zoom_to_event(struct GuiButton *gbtn);
 void maintain_scroll_up(struct GuiButton *gbtn);
 void maintain_scroll_down(struct GuiButton *gbtn);
+void maintain_battle_up(struct GuiButton* gbtn);
+void maintain_battle_down(struct GuiButton* gbtn);
 void frontend_continue_game_maintain(struct GuiButton *gbtn);
 void frontend_main_menu_load_game_maintain(struct GuiButton *gbtn);
 void frontend_main_menu_netservice_maintain(struct GuiButton *gbtn);
@@ -442,8 +448,6 @@ void maintain_zoom_to_event(struct GuiButton *gbtn);
 void gui_close_objective(struct GuiButton *gbtn);
 void gui_scroll_text_up(struct GuiButton *gbtn);
 void gui_scroll_text_down(struct GuiButton *gbtn);
-void maintain_scroll_up(struct GuiButton *gbtn);
-void maintain_scroll_down(struct GuiButton *gbtn);
 void gui_scroll_text_down(struct GuiButton *gbtn);
 void frontend_ldcampaign_change_state(struct GuiButton *gbtn);
 void frontend_netservice_change_state(struct GuiButton *gbtn);

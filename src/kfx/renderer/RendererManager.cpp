@@ -9,6 +9,7 @@
 #include "kfx/renderer/ITextRenderer.h"
 #include "kfx/renderer/IUIRenderer.h"
 #include "kfx/renderer/ICursorLayer.h"
+#include "kfx/renderer/RendererFrameCounter.h"
 #include "kfx/renderer/IWorldViewRenderer.h"
 #include "kfx/renderer/ir/WorldCommands.h"
 #include "kfx/lense/LensManager.h"
@@ -16,7 +17,6 @@
 #include "kfx/platform/PlatformManager.h"
 #include "kfx/renderer/opengl/core/GLCaps.h"
 #include "kfx/renderer/opengl/core/GLLog.h"
-#include "vidmode.h"
 #include <cstdio>
 #include <cstring>          // memcpy (s_last_palette_rgb8 buffering)
 #include <string>
@@ -45,7 +45,7 @@ static IRenderer* create_renderer(RendererType type)
 
 RendererType RendererResolveType(RendererType requested)
 {
-    return (requested == RENDERER_AUTO) ? RENDERER_SOFTWARE : requested;
+    return (requested == RENDERER_AUTO) ? RENDERER_OPENGL : requested;
 }
 
 unsigned int RendererGetRequiredWindowFlags(RendererType type)
@@ -115,29 +115,6 @@ void RendererReportSoftwareFallback(const char* reason)
     error_dialog(__func__, 1, message);
 }
 
-int RendererStartup(RendererType type)
-{
-    const RendererType resolved = RendererResolveType(type);
-    if (RendererInit(resolved))
-        return 1;
-    if (resolved == RENDERER_SOFTWARE)
-        return 0;
-
-    const char* failed = RendererGetInitFailureReason();
-    const std::string reason = failed ? failed : "the graphics driver could not start it";
-
-    RendererShutdown();
-    LbScreenReset(false);
-    PlatformManager_DestroyWindow();
-    // Shown while no window exists, so it can't open behind a fullscreen one.
-    RendererReportSoftwareFallback(reason.c_str());
-
-    requested_renderer_type = RENDERER_SOFTWARE;
-    if (!setup_screen_mode_zero(get_frontend_vidmode()))
-        return 0;
-    return RendererInit(RENDERER_SOFTWARE);
-}
-
 void RendererShutdown(void)
 {
     if (s_active_renderer == nullptr)
@@ -195,6 +172,11 @@ void RendererWaitIdle(void)
 {
     if (s_active_renderer != nullptr)
         s_active_renderer->WaitIdle();
+}
+
+uint64_t RendererCompletedFrame(void)
+{
+    return s_active_renderer != nullptr ? s_active_renderer->CompletedFrame() : RendererFrameCounter_Current();
 }
 
 void RendererPresentFrame(void)
@@ -328,12 +310,6 @@ void RendererApplyPossessionPalette(long step, const unsigned char *main_palette
     }
     LbScreenWaitVbi();
     RendererPaletteSet(palette);
-}
-
-TbResult RendererSetupScreen(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid)
-{
-    return LbScreenSetup(mode, width, height, palette, buffers_count, wscreen_vid);
 }
 
 TbResult RendererResetScreen(TbBool exiting_application)
@@ -497,21 +473,21 @@ void RendererSubmitKeeperHandSprite(short x, short y, unsigned short kspr_base,
         cursor->SubmitKeeperHandSprite(x, y, kspr_base, angle, sprgroup, scale, draw_flags);
 }
 
-void RendererBeginWorldSpriteCapture(int32_t bucket_idx)
+void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
-        world->BeginWorldSpriteCapture(bucket_idx);
+        world->BeginWorldSpriteCapture(bucket_idx, lean, foot_y);
 }
 
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,
     const unsigned char* data, int src_w, int src_h, int32_t content_h,
-    unsigned int draw_flags, const unsigned char* remap, int32_t sprite_id)
+    unsigned int draw_flags, const unsigned char* remap, uint64_t cache_key)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
         world->SubmitKeeperSprite(scale, data, src_w, src_h,
-                                  content_h, draw_flags, remap, sprite_id);
+                                  content_h, draw_flags, remap, cache_key);
 }
 
 /******************************************************************************/
@@ -537,11 +513,11 @@ int RendererGetCurrentSpriteWantsOutline(void)
     return s_current_sprite_wants_outline;
 }
 
-void RendererClearKeeperSpriteAtlas(void)
+void RendererReleaseLevelAssets(void)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
-        world->ClearKeeperSpriteAtlas();
+        world->ReleaseLevelAssets();
 }
 
 void RendererUpdateAnimatedTiles(void)

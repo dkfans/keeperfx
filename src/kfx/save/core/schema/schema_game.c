@@ -190,7 +190,7 @@ SAVE_STRUCT(GuiMessage, struct GuiMessage,
     SAVE_FIELD(struct GuiMessage, expiration_turn, SV_U32),
     SAVE_FIELD(struct GuiMessage, target_idx, SV_I16),
     SAVE_FIELD(struct GuiMessage, type, SV_I8),
-    SAVE_FIELD(struct GuiMessage, icon_idx, SV_I16),
+    SAVE_FIELD_EX(struct GuiMessage, icon_idx, SV_I16, .sprite_ref = SSR_Icon),
     SAVE_FIELD(struct GuiMessage, archon_digit, SV_I8),
 );
 

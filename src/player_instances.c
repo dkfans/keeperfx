@@ -536,6 +536,42 @@ int32_t pinstfe_passenger_control_creature(NetUserId user, int32_t *n)
     return 0;
 }
 
+/**
+ * Cancels a possession entry zoom interrupted before the creature became
+ * controlled (the user is not in a creature view yet).
+ *
+ * controlled_thing_idx may still hold a previously queried creature, so the
+ * normal leave cleanup must not run on the influenced target: it would return
+ * at its index-mismatch guard without resetting the entry target, which
+ * direct-control entry already put into CrSt_ManualControl. Instead validate
+ * the influenced target and, for direct control, restore its start state --
+ * but only if no other user has taken control of it in the meantime. The user
+ * view is reset the same way as the guard branch of the leave functions.
+ */
+static void cancel_possession_entry(NetUserId user, struct Thing *thing, TbBool direct)
+{
+    struct UserState* ustate = get_user_state(user);
+    if (direct && thing_exists(thing)
+      && (thing->creation_turn == ustate->influenced_thing_creation)
+      && (thing->class_id == TCls_Creature) && !thing_is_picked_up(thing)
+      && !thing_controlled_by_other_user(user, thing, UCT_Direct | UCT_Passenger | UCT_Other | UCT_PossessionEntryZoom))
+    {
+        thing->alloc_flags &= ~TAlF_IsControlled;
+        set_start_state(thing);
+    }
+    set_user_view_type(user, PVT_DungeonTop);
+    if (direct)
+    {
+        set_user_lens(user, 0);
+    }
+    ustate->init_flags &= ~UsrIF_CreaturePassengerMode;
+    update_local_view(user, false);
+    ustate->dungeon_camera.x = subtile_coord_center(game.map_subtiles_x/2);
+    ustate->dungeon_camera.y = subtile_coord_center(game.map_subtiles_y/2);
+    sync_local_camera(user);
+    clear_selected_thing(ustate);
+}
+
 int32_t pinstfs_direct_leave_creature(NetUserId user, int32_t *n)
 {
     struct PlayerInfo *player = get_user_player(user);
@@ -561,7 +597,15 @@ int32_t pinstfs_direct_leave_creature(NetUserId user, int32_t *n)
       LbGrabMouseCheck(MG_OnPossessionLeave);
   }
   thing = thing_get(ustate->influenced_thing_idx);
-  leave_creature_as_controller(user, thing);
+  if (ustate->view_type == PVT_CreatureContrl)
+  {
+      leave_creature_as_controller(user, thing);
+  } else
+  {
+      // Entry zoom interrupted before controlled_thing_idx was populated;
+      // restore the influenced target separately (see cancel_possession_entry).
+      cancel_possession_entry(user, thing, true);
+  }
   ustate->init_flags |= UsrIF_KeyboardInputDisabled;
   ustate->influenced_thing_idx = 0;
   ustate->influenced_thing_creation = 0;
@@ -599,7 +643,15 @@ int32_t pinstfs_passenger_leave_creature(NetUserId user, int32_t *n)
     turn_on_main_panel_menu();
     local_state.show_panel = local_state.show_gui;
   }
-  leave_creature_as_passenger(user, thing);
+  if (ustate->view_type == PVT_CreaturePasngr)
+  {
+      leave_creature_as_passenger(user, thing);
+  } else
+  {
+      // Entry zoom interrupted before possession began; cancel it separately
+      // (passenger entry does not pause the creature, so nothing to restore).
+      cancel_possession_entry(user, thing, false);
+  }
   ustate->init_flags |= UsrIF_KeyboardInputDisabled;
   ustate->influenced_thing_idx = 0;
   ustate->influenced_thing_creation = 0;
@@ -1013,6 +1065,67 @@ TbBool leave_user_controlled_creature(NetUserId user)
     case PVT_CreaturePasngr:
         leave_creature_as_passenger(user, thing);
         return true;
+    }
+    return false;
+}
+
+/**
+ * Starts the leave instance for the creature the user is possessing (or is
+ * zooming to possess), matching the normal possession exit packets.
+ * Returns true if a leave instance was started.
+ */
+TbBool start_leave_controlled_creature(NetUserId user)
+{
+    struct UserState *ustate = get_user_state(user);
+    if (user_state_invalid(ustate))
+        return false;
+    // During the possession entry zoom the creature is not controlled yet,
+    // it is only in influenced_thing_idx. controlled_thing_idx can then still
+    // hold a previously queried creature (switching from a query state to a
+    // possession state preserves the selection), so preserve the influenced
+    // entry target instead of overwriting it with the queried creature.
+    const TbBool in_possession_entry = ((ustate->instance_num == PI_DirctCtrl) || (ustate->instance_num == PI_PsngrCtrl));
+    if (!in_possession_entry && (ustate->controlled_thing_idx != 0))
+    {
+        ustate->influenced_thing_idx = ustate->controlled_thing_idx;
+        ustate->influenced_thing_creation = ustate->controlled_thing_creatrn;
+    }
+    switch (ustate->view_type)
+    {
+    case PVT_CreatureContrl:
+    {
+        struct Thing *thing = thing_get(ustate->controlled_thing_idx);
+        if (!thing_is_invalid(thing))
+        {
+            struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+            if (!creature_control_invalid(cctrl))
+            {
+                struct Thing *dragtng = thing_get(cctrl->dragtng_idx);
+                if (!thing_is_invalid(dragtng))
+                {
+                    creature_drop_dragged_object(thing, dragtng);
+                }
+            }
+        }
+        set_user_instance(user, PI_DirctCtLeave, true);
+        return true;
+    }
+    case PVT_CreaturePasngr:
+        set_user_instance(user, PI_PsngrCtLeave, true);
+        return true;
+    default:
+        break;
+    }
+    switch (ustate->instance_num)
+    {
+    case PI_DirctCtrl:
+        set_user_instance(user, PI_DirctCtLeave, true);
+        return true;
+    case PI_PsngrCtrl:
+        set_user_instance(user, PI_PsngrCtLeave, true);
+        return true;
+    default:
+        break;
     }
     return false;
 }

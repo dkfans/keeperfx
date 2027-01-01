@@ -7849,3 +7849,21 @@ msgstr "Os arquivos de %s diferem do anfitrião"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Mapas para um jogador (cooperativo)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Roda do mouse para a esquerda"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Roda do mouse para a direita"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Faltam definições do mapa. Verifique os arquivos fornecidos com o mapa."

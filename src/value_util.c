@@ -1,6 +1,5 @@
 /******************************************************************************/
 // Free implementation of Bullfrog's Dungeon Keeper strategy game.
-// Created by Sim on 12/31/22.
 
 #include "pre_inc.h"
 #include "value_util.h"
@@ -11,11 +10,8 @@
 #include "config_objects.h"
 #include "config_trapdoor.h"
 #include "bflib_basics.h"
-#include "bflib_fileio.h"
 #include "bflib_dernc.h"
-#include "value_util.h"
 #include "custom_sprites.h"
-#include "thing_objects.h"
 
 #include "thing_list.h"
 

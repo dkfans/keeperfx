@@ -6,9 +6,9 @@
 // Selectable renderer backends.
 enum RendererType {
     RENDERER_INVALID  = -1,
-    RENDERER_AUTO     = 0,  // pick the best available backend at startup
     RENDERER_SOFTWARE = 1,  // CPU software renderer, SDL display output
     RENDERER_OPENGL   = 2,  // OpenGL backend
+    RENDERER_AUTO     = 3,  // OpenGL, or software without a dialog if it can't start; not 0, which the config parser reads as unrecognised
 };
 
 enum OverlayCaptureKind {
@@ -38,6 +38,9 @@ public:
     /** Blocks until the backend has stopped reading game-thread data for the
      *  frame in flight. Game thread only. */
     virtual void WaitIdle() {}
+    /** Data last used by a frame numbered below this may be freed; the last drawn
+     *  frame is not below it if it can be drawn again. Game thread only. */
+    virtual uint64_t CompletedFrame() const = 0;
 
     struct BackendCapabilities {
         // True when the backend composites the minimap over the panel artwork

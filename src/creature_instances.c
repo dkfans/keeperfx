@@ -38,15 +38,15 @@
 #include "config_creature.h"
 #include "config_crtrstates.h"
 #include "config_effects.h"
-#include "power_specials.h"
+#include "config_magic.h"
+#include "config_terrain.h"
+#include "config_textures.h"
 #include "room_data.h"
 #include "room_util.h"
 #include "map_blocks.h"
 #include "map_utils.h"
 #include "spdigger_stack.h"
 #include "tasks_list.h"
-#include "config_magic.h"
-#include "config_terrain.h"
 #include "gui_soundmsgs.h"
 #include "sounds.h"
 #include "game_legacy.h"
@@ -643,10 +643,10 @@ CrInstance process_creature_ranged_buff_spell_casting(struct Thing* creatng)
 
 long instf_dig(struct Thing *creatng, int32_t *param)
 {
-    long stl_x;
-    long stl_y;
+    uint32_t stl_x;
+    uint32_t stl_y;
     long taskkind;
-    long gold;
+    GoldAmount gold;
     SYNCDBG(16,"Starting");
     TRACE_THING(creatng);
     struct CreatureControl* cctrl = creature_control_get_from_thing(creatng);
@@ -663,14 +663,31 @@ long instf_dig(struct Thing *creatng, int32_t *param)
     if (slabmap_block_invalid(slb)) {
         return 0;
     }
+
+    struct Coord3d hitpos = creatng->mappos;
+    hitpos.x.val = subtile_coord_center(stl_x);
+    hitpos.y.val = subtile_coord_center(stl_y);
+
     long dig_damage = calculate_damage_did_to_slab_with_single_hit(creatng, slb);
     if ((slb->health > dig_damage) || slab_kind_is_indestructible(slb->kind))
     {
         if (!slab_kind_is_indestructible(slb->kind))
             slb->health -= dig_damage;
         struct ShotConfigStats* shotst = get_shot_model_stats(ShM_Dig);
-        thing_play_sample(creatng, shotst->dig.sndsample_idx + SOUND_RANDOM(shotst->dig.sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
-        create_effect(&creatng->mappos, shotst->dig.effect_model, creatng->owner);
+        short sndsample_idx = shotst->dig.sndsample_idx;
+        unsigned char sndsample_range = shotst->dig.sndsample_range;
+        EffectOrEffElModel hit_effect_model = shotst->dig.effect_model;
+        if (hit_effect_model == TngEffElm_None) // if no shot specific model, overwrite with default texture effect
+        {
+            hit_effect_model = tileset_dig[path_tileset_id_at_pos(hitpos)].effect_model;
+        }
+        if (sndsample_idx == 0)
+        {
+            sndsample_idx = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_idx;
+            sndsample_range = tileset_dig[path_tileset_id_at_pos(hitpos)].sndsample_range;
+        }
+        thing_play_sample(creatng, sndsample_idx + SOUND_RANDOM(sndsample_range), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
+        create_used_effect_or_element(&creatng->mappos, hit_effect_model, creatng->owner,0);
         if (taskkind == SDDigTask_MineGold)
         {
             gold = calculate_gold_digged_out_of_slab_with_single_hit(dig_damage, slb);
@@ -846,19 +863,18 @@ long instf_damage_wall(struct Thing *creatng, int32_t *param)
         stl_x = stl_num_decode_x(cctrl->damage_wall_coords);
         stl_y = stl_num_decode_y(cctrl->damage_wall_coords);
     }
-    struct Coord3d pos = creatng->mappos;
     struct SlabMap* slb = get_slabmap_for_subtile(stl_x, stl_y);
     if (slb->health > 2)
     {
-        create_effect(&pos, TngEff_RockChips, creatng->owner);
+        create_used_effect_or_element(&creatng->mappos, tileset_dig[path_tileset_id_at_pos(creatng->mappos)].effect_model, creatng->owner, 0);
         slb->health -= 2;
     } else
     {
         MapSlabCoord slb_x = subtile_slab(stl_x);
         MapSlabCoord slb_y = subtile_slab(stl_y);
+        create_tileset_rubble_for_dug_slab(slb_x, slb_y); // create rubble first, so it is owner specific
         place_slab_type_on_map(SlbT_EARTH, stl_x, stl_y, creatng->owner, 0);
         do_slab_efficiency_alteration(slb_x, slb_y);
-        create_dirt_rubble_for_dug_slab(slb_x, slb_y);
         thing_play_sample(creatng, snd_dig_dirt, NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);
     }
     thing_play_sample(creatng, snd_dig_spell + SOUND_RANDOM(snd_dig_spell_count), NORMAL_PITCH, 0, 3, 0, 2, FULL_LOUDNESS);

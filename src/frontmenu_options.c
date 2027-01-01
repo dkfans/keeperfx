@@ -18,6 +18,7 @@
 /******************************************************************************/
 #include "pre_inc.h"
 #include "observer.h"
+#include "kfx/display/Display.h"
 #include "kfx/renderer/RendererManager.h"
 #include "frontmenu_options.h"
 #include "globals.h"
@@ -328,13 +329,14 @@ void gui_video_cluedo_maintain(struct GuiButton *gbtn)
 
 void gui_switch_video_mode(struct GuiButton *gbtn)
 {
-    switch_to_next_video_mode_wrapper();
+    cycle_resolution_with_hint();
 }
 
 void gui_display_current_resolution(struct GuiButton *gbtn)
 {
-    char* mode = get_vidmode_name(LbScreenActiveMode());
-    show_onscreen_msg(40, "%s", mode);
+    char desc[64];
+    Display_Describe(desc, sizeof(desc));
+    show_onscreen_msg(40, "%s", desc);
 }
 
 void frontend_set_mouse_sensitivity(struct GuiButton *gbtn)

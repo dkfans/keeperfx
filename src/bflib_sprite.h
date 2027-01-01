@@ -68,13 +68,13 @@ struct TiledSprite {
 };
 #pragma pack()
 
-/** Decode RLE sprite data into dst (dst_stride bytes/row). */
+/** Decode RLE sprite data into dst (dst_stride bytes/row) as (index, coverage) pairs. */
 static inline void LbSpriteDecode(unsigned char *dst, int dst_stride,
                                    const unsigned char *data, int w, int h)
 {
     int y;
     for (y = 0; y < h; ++y)
-        memset(dst + y * dst_stride, 0, (size_t)w);
+        memset(dst + y * dst_stride, 0, (size_t)w * 2);
 
     for (y = 0; y < h; ++y) {
         unsigned char *row = dst + y * dst_stride;
@@ -88,7 +88,10 @@ static inline void LbSpriteDecode(unsigned char *dst, int dst_stride,
                 int count = (int)cmd;
                 int i;
                 for (i = 0; i < count; ++i) {
-                    if (x < w) row[x] = *data ? *data : 1;
+                    if (x < w) {
+                        row[x * 2] = *data;
+                        row[x * 2 + 1] = 255;
+                    }
                     ++data;
                     ++x;
                 }

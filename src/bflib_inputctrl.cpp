@@ -476,7 +476,10 @@ static void process_event(const SDL_Event *ev)
 #endif
         mouseDelta.x = 0;
         mouseDelta.y = 0;
-        mouseControl(ev->wheel.y > 0 ? MActn_WHEELMOVEUP : MActn_WHEELMOVEDOWN, &mouseDelta);
+        if (ev->wheel.y != 0)
+            mouseControl(ev->wheel.y > 0 ? MActn_WHEELMOVEUP : MActn_WHEELMOVEDOWN, &mouseDelta);
+        if (ev->wheel.x != 0)
+            mouseControl(ev->wheel.x > 0 ? MActn_WHEELMOVERIGHT : MActn_WHEELMOVELEFT, &mouseDelta);
         break;
 
 #if KFX_TRACKPAD_GESTURES

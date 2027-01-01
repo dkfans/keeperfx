@@ -1,7 +1,7 @@
 name: Build macOS
 
 # Native macOS (Apple Silicon) build check: configures and builds keeperfx and
-# keeperfx_hvlog with Homebrew dependencies and runs the save format tests.
+# keeperfx_hvlog with Homebrew dependencies and runs the tests.
 # See docs/macos.md. Runs untrusted PR code, so read-only permissions.
 #
 # macOS runner minutes are expensive on private forks, so outside the upstream
@@ -12,7 +12,8 @@ on:
     paths:
       - 'src/**'
       - 'deps/**'
-      - 'tests/save/**'
+      - 'tests/**'
+      - 'config/fxdata/lua/**'
       - 'tools/save-tool/**'
       - 'tools/save-layout/**'
       - 'build/cmake/**'
@@ -39,13 +40,13 @@ jobs:
             miniupnpc libnatpmp openssl@3 zstd curl
 
     - name: Configure
-      run: cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKFX_SAVE_TESTS=ON
+      run: cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKFX_TESTS=ON
 
     - name: Build
-      run: cmake --build out --target keeperfx keeperfx_hvlog kfx_save_tests
+      run: cmake --build out --target keeperfx keeperfx_hvlog kfx_tests kfx_save_tests kfx_save_records_tests
 
-    - name: Save format tests
-      run: ctest --test-dir out --output-on-failure
+    - name: Tests
+      run: ctest --test-dir out --output-on-failure --parallel 4
 
     - name: Check binaries
       run: |

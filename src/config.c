@@ -40,6 +40,7 @@
 
 #include "config_campaigns.h"
 #include "config_keeperfx.h"
+#include "config_sounds.h"
 #include "config_translation.h"
 #include "net_filecheck.h"
 #include "front_simple.h"
@@ -970,6 +971,9 @@ int assign_conf_command_field(const char *buf,int32_t *pos,long buflen,const str
                     {
                         k = parse_named_field_value(&commands[i + n],word_buf,named_fields_set,idx,config_textname,ccf_None);
                         assign_named_field_value(&commands[i + n],k,named_fields_set,idx,config_textname,ccf_None);
+                        int count = sound_count_for_next_field(&commands[i + n], word_buf);
+                        if (count > 0) // A number after the sound name overwrites this
+                            assign_named_field_value(&commands[i + n + 1],count,named_fields_set,idx,config_textname,ccf_None);
                         n++;
                     }
                 }

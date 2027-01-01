@@ -4,6 +4,7 @@
 #include "kfx/renderer/opengl/world/GLWorldViewRenderer.h"
 #include "bflib_sprite.h"
 #include "engine_render.h"  // resolve_keepersprite_cursor_geometry()
+#include "kfx/sprites/CreatureFrameKey.h"
 #include "kfx/renderer/SpriteScale.h"
 #include "post_inc.h"
 
@@ -23,12 +24,12 @@ void GLCursorLayer::SubmitKeeperHandSprite(short x, short y, unsigned short kspr
                                           short angle, unsigned char sprgroup,
                                           int32_t scale, TbDrawFlagsMask draw_flags)
 {
-    int32_t draw_idx = -1;
+    uint64_t cache_key = CREATURE_FRAME_KEY_NONE;
     const unsigned char* data = nullptr;
     int src_w = 0, src_h = 0;
     struct SpriteScale sprite_scale;
     if (!resolve_keepersprite_cursor_geometry(x, y, kspr_base, angle, sprgroup, (long)scale,
-            &sprite_scale, &draw_idx, &data, &src_w, &src_h))
+            &sprite_scale, &cache_key, &data, &src_w, &src_h))
     {
         return;
     }
@@ -37,7 +38,7 @@ void GLCursorLayer::SubmitKeeperHandSprite(short x, short y, unsigned short kspr
 
     m_world->BeginCursorCapture();
     m_world->SubmitKeeperSprite(&sprite_scale, data, src_w, src_h, src_h,
-                                (unsigned int)draw_flags, nullptr, draw_idx);
+                                (unsigned int)draw_flags, nullptr, cache_key);
     m_world->EndCursorCapture();
 }
 

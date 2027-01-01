@@ -88,6 +88,24 @@ enum SaveNameDomain {
     SND_COUNT
 };
 
+/** What kind of graphics number a field holds (SaveFieldDesc::sprite_ref). Mod animations and icons are numbered
+ *  in the order the mod files load, so a load maps them by name (the SPRN chunk) to the numbers this run gave. */
+enum SaveSpriteRef {
+    /** Not a graphics number. */
+    SSR_None = 0,
+    /** A sprite animation; numbers from KEEPERSPRITE_ADD_OFFSET up are mod animations. */
+    SSR_Animation,
+    /** A GUI icon; numbers from GUI_PANEL_SPRITES_COUNT up are mod icons. */
+    SSR_Icon
+};
+
+/** Maps a stored graphics number to the one this run uses. map returns false when the number has no match, and
+ *  leaves *mapped alone then. */
+struct SaveSpriteRemap {
+    bool (*map)(void *context, uint8_t sprite_ref, int64_t stored, int64_t *mapped);
+    void *context;
+};
+
 struct SaveStructDesc;
 
 #define SAVE_UNION_MAX_VALUES 8
@@ -124,6 +142,7 @@ struct SaveFieldDesc {
     const char *const *aliases;   /* previous names, NULL-terminated */
     int32_t default_value;
     uint16_t name_domain;
+    uint8_t sprite_ref;           /* SaveSpriteRef; the fallback for a number with no match is default_value */
     const char *rebuilt_by;
 };
 

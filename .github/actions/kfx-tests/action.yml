@@ -1,0 +1,60 @@
+name: KeeperFX tests
+description: Configure, build and run tests/ with ctest
+inputs:
+  packages:
+    description: apt packages to install (Linux only)
+    default: ''
+  i386:
+    description: Add the i386 package architecture
+    default: 'false'
+  wine:
+    description: Set up a Wine prefix before the tests run
+    default: 'false'
+  cmake-args:
+    description: Extra configure arguments
+    default: ''
+  build-dir:
+    description: Build directory
+    default: out-tests
+runs:
+  using: composite
+  steps:
+    - name: Install packages
+      if: runner.os == 'Linux' && inputs.packages != ''
+      shell: bash
+      env:
+        PKGS: ${{ inputs.packages }}
+        I386: ${{ inputs.i386 }}
+      run: |
+        set -eu
+        if [ "$I386" = true ]; then sudo dpkg --add-architecture i386; fi
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq $PKGS
+
+    # ctest runs several .exe at once; they must not all create the prefix
+    - name: Create the Wine prefix
+      if: inputs.wine == 'true'
+      shell: bash
+      env:
+        WINEDEBUG: -all
+      run: wineboot --init && wineserver -w
+
+    - name: Configure
+      shell: bash
+      env:
+        ARGS: ${{ inputs.cmake-args }}
+        OUT: ${{ inputs.build-dir }}
+      run: cmake -S tests -B "$OUT" $ARGS
+
+    - name: Build
+      shell: bash
+      env:
+        OUT: ${{ inputs.build-dir }}
+      run: cmake --build "$OUT" --parallel
+
+    - name: Test
+      shell: bash
+      env:
+        OUT: ${{ inputs.build-dir }}
+        WINEDEBUG: -all
+      run: ctest --test-dir "$OUT" --output-on-failure --parallel 4

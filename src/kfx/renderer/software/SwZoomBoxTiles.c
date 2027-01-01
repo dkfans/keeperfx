@@ -9,7 +9,7 @@
 #include "kfx/renderer/software/SwZoomBoxTiles.h"
 #include "kfx/renderer/software/SwDrawTarget.h"
 #include "kfx/renderer/RendererManager.h" // RendererScreenWidth
-#include "bflib_video.h"     // MyScreenWidth/Height, pixel_size
+#include "bflib_video.h"     // MyScreenWidth/Height
 #include "bflib_vidraw.h"    // setup_vecs, vec_screen*
 #include "engine_textures.h" // block_ptrs
 #include "vidmode.h"         // pixmap.fade_tables
@@ -255,7 +255,7 @@ static void scale_tmap2(long texture_block_index, long flags, long fade_level, l
 void SwDrawZoomBoxTiles(const uint16_t* tile_block_ids, int32_t tiles_x, int32_t tiles_y,
                         int32_t dst_x, int32_t dst_y, int32_t tile_w, int32_t tile_h)
 {
-    setup_vecs(SwTargetWScreen(), 0, RendererScreenWidth(), MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    setup_vecs(SwTargetWScreen(), 0, RendererScreenWidth(), MyScreenWidth, MyScreenHeight);
     int32_t scr_y = dst_y;
     for (int32_t dy = 0; dy < tiles_y; dy++, scr_y += tile_h)
     {
@@ -265,7 +265,7 @@ void SwDrawZoomBoxTiles(const uint16_t* tile_block_ids, int32_t tiles_x, int32_t
             const uint16_t k = tile_block_ids[dy * tiles_x + dx];
             if (k == 0xFFFF)
                 continue;
-            scale_tmap2(k, 0, -1, scr_x / pixel_size, scr_y / pixel_size, tile_w / pixel_size, tile_h / pixel_size);
+            scale_tmap2(k, 0, -1, scr_x, scr_y, tile_w, tile_h);
         }
     }
 }

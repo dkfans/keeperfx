@@ -2,7 +2,7 @@
 #define RENDERER_RENDERERMANAGER_H
 
 #include "bflib_basics.h"  // TbResult
-#include "bflib_video.h"   // TbScreenMode, TbScreenCoord
+#include "bflib_video.h"   // TbScreenCoord
 #include "kfx/renderer/DrawState.h" // TbDrawFlagsMask
 
 // RendererType/OverlayCaptureKind are C++ enums; C translation units see
@@ -12,7 +12,7 @@
 #else
 typedef int RendererType;
 #  define RENDERER_INVALID  (-1)
-#  define RENDERER_AUTO     0
+#  define RENDERER_AUTO     3
 #  define RENDERER_SOFTWARE 1
 #  define RENDERER_OPENGL   2
 
@@ -32,9 +32,6 @@ extern "C" {
 
 // Lifecycle: initialise the requested backend (nonzero on success) / shut it down.
 int          RendererInit(RendererType type);
-/** Starts the requested renderer; if a hardware renderer can't start, switches
- *  to software and tells the player. Returns 1 when a renderer is running. */
-int          RendererStartup(RendererType type);
 /** Plain reason the last RendererInit() failed, or NULL. */
 const char*  RendererGetInitFailureReason(void);
 /** Logs and tells the player that OpenGL could not start and software is used. */
@@ -46,7 +43,7 @@ RendererType RendererResolveType(RendererType requested);
 
 // Window flags (KfxWindowFlags, bflib_video.h) required by a given backend --
 // e.g. KFX_WF_OPENGL for RENDERER_OPENGL. Queried by
-// LbScreenSetup() before the one-and-only SDL_CreateWindow() call, so the
+// Display before the one-and-only SDL_CreateWindow() call, so the
 // window is born with the correct flags instead of being destroyed and
 // recreated later to add them.
 unsigned int RendererGetRequiredWindowFlags(RendererType type);
@@ -75,6 +72,8 @@ void RendererSetPaletteForRenderers(const unsigned char *pal6);
 void RendererClearScreen(unsigned char colour);
 /** Waits until the renderer has finished reading game data for the frame in flight. Game thread only. */
 void RendererWaitIdle(void);
+/** Data last used by a frame numbered below this may be freed: the renderer can no longer draw it. Game thread only. */
+uint64_t RendererCompletedFrame(void);
 
 // Present the drawn frame to the window (blit draw surface + flip).
 void RendererPresentFrame(void);
@@ -185,8 +184,6 @@ int  RendererConsumeForceUIFlip(void);
 void RendererApplyPossessionPalette(long step, const unsigned char *main_palette);
 
 // Screen lifecycle (window + draw surface).
-TbResult RendererSetupScreen(TbScreenMode mode, TbScreenCoord width, TbScreenCoord height,
-    unsigned char *palette, short buffers_count, TbBool wscreen_vid);
 TbResult RendererResetScreen(TbBool exiting_application);
 TbResult RendererScreenInitialize(void);
 TbResult RendererSetDoubleBuffering(TbBool state);
@@ -228,20 +225,23 @@ void WorldViewRenderer_DrawIsometricView(void);
 void WorldViewRenderer_DrawFrontView(struct Camera* cam);
 
 
-void RendererBeginWorldSpriteCapture(int32_t bucket_idx);
+void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y);
 // scale = where the frame lands and where the content sits in it (SpriteScale.h).
 // content_h = visible rows out of src_h for this draw (water/lava
 // clipping) -- pass == src_h for "no clipping".
+// data stays valid until the renderer completes this frame; cache_key is
+// creature_frame_cache_key(), CREATURE_FRAME_KEY_NONE to bypass the GPU cache.
 struct SpriteScale;
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,
     const unsigned char* data, int src_w, int src_h, int32_t content_h,
-    unsigned int draw_flags, const unsigned char* remap, int32_t sprite_id);
+    unsigned int draw_flags, const unsigned char* remap, uint64_t cache_key);
 
 void RendererSetCurrentSpriteContext(int player_idx, int wants_outline);
 int  RendererGetCurrentSpriteOwner(void);
 int  RendererGetCurrentSpriteWantsOutline(void);
 
-void RendererClearKeeperSpriteAtlas(void);
+/** Drop per-level GPU state (unused tile sets, remap CLUT rows). No-op when no renderer is active. */
+void RendererReleaseLevelAssets(void);
 
 /** Re-upload the tile atlas's animated rows (lava, water, dig-tag
  *  cross-hatch). Call before drawing, after update_animating_texture_maps()

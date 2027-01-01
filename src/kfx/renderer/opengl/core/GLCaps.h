@@ -36,6 +36,9 @@ struct GLCaps {
  *  to show in a dialog. */
 std::string GLCaps_CheckHard(const GLCaps& caps);
 
+/** True when GL_RENDERER names a driver that draws on the CPU. */
+bool GLCaps_IsCpuDriver(const std::string& renderer);
+
 /** Smallest doubling of current that holds needed, capped at limit. A result
  *  below needed means the limit is reached. */
 int32_t AtlasNextCapacity(int32_t current, int32_t needed, int32_t limit);
@@ -62,6 +65,7 @@ struct GLStartupOptions {
     bool debug_context = false;           ///< -gldebug, or any debug build.
     GLFailStage fail = GLFailStage::None; ///< -glfail <stage>
     bool caps_low = false;                ///< -glcaps low
+    bool allow_cpu_driver = false;        ///< -glallowcpu
 };
 
 GLStartupOptions& GLStartupOptions_Get();

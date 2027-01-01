@@ -680,6 +680,7 @@ static table_t create_table_in_table(context_t *ctx, table_t tab, token_t keytok
     if (dest)
     {
         meta = value_dict_get(value_array_get(tab.meta, IDX_CHILDREN), newkey);
+        xfree(newkey);
         /* special case: if table exists, but was created implicitly ... */
         if (value_bool(value_array_get(meta, IDX_IMPLICIT)))
         {
@@ -689,7 +690,6 @@ static table_t create_table_in_table(context_t *ctx, table_t tab, token_t keytok
             value_init_bool(value_array_get(meta, IDX_IMPLICIT), 0);
             return ret;
         }
-        xfree(newkey); /* don't need this anymore */
         e_keyexists(ctx, keytok.lineno);
         return ret;
     }
@@ -697,6 +697,7 @@ static table_t create_table_in_table(context_t *ctx, table_t tab, token_t keytok
     /* create a new table entry */
     dest = value_dict_add(tab.tab, newkey);
     meta = value_dict_add(value_array_get(tab.meta, IDX_CHILDREN), newkey);
+    xfree(newkey); /* the dictionaries keep their own copy */
     if (!dest || !meta || init_meta(meta))
     {
         e_outofmemory(ctx, FLINE);
@@ -742,6 +743,7 @@ static table_t create_keyarray_in_table(context_t *ctx, table_t tab,
     /* make a new array entry */
     VALUE *dest = value_dict_add(tab.tab, newkey);
     VALUE *meta = value_dict_add(value_array_get(tab.meta, IDX_CHILDREN), newkey);
+    xfree(newkey); /* the dictionaries keep their own copy */
     if (!dest || !meta || init_meta(meta))
     {
         e_outofmemory(ctx, FLINE);

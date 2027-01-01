@@ -12,6 +12,7 @@
 #include "kfx/renderer/ir/WorldCommands.h"
 #include "kfx/renderer/ir/IRCommandBuffer.h"
 #include "kfx/renderer/GpuResourceHandle.h"
+#include "kfx/renderer/IFrameGraphExecutor.h"
 #include "kfx/renderer/PaletteTransform.h"
 #include "kfx/renderer/opengl/world/GLKeeperSpriteCache.h"
 
@@ -36,7 +37,7 @@ public:
         enum Type {
             CMD_TILES,
             CMD_IR_KEEPER_SPRITES,
-            CMD_CLEAR_KSPR_ATLAS,
+            CMD_RELEASE_LEVEL_ASSETS,
             CMD_UPDATE_ANIMATED_TILES,
         } type;
         int vert_start = 0;       // CMD_TILES
@@ -56,6 +57,8 @@ public:
         float    z_ndc;     // pre-computed NDC depth
         uint32_t flags;     // bit0 = flip_h, bit1 = glow, bit2 = darken pass
         float    origin[2]; // sprite's top-left texel in its cache layer
+        float    z_per_px;  // NDC depth gained per pixel above the foot
+        float    foot_y;    // screen row of the foot
     };
 
     /** Consecutive instances drawn with one blend: added, or subtracted for the darken pass. */
@@ -71,8 +74,10 @@ public:
         float layer;
         float z_ndc;        // sprite z + outline bias
         float flip;         // 0/1
+        float z_per_px;     // NDC depth gained per pixel above the foot
         float color[4];     // owner colour + outline alpha
         float origin[2];    // sprite's top-left texel in its cache layer
+        float foot_y;       // screen row of the foot
     };
 
     /** One creature-shadow quad captured at DrawIsometricView() time */
@@ -80,8 +85,8 @@ public:
         float x[4], y[4], u[4], v[4];
         float z_ndc;
         float darken;
-        int32_t draw_idx;
-        const unsigned char* data;
+        uint64_t cache_key;                 // creature_frame_cache_key()
+        const unsigned char* data;          // valid until the renderer completes this frame
         int src_w, src_h;
     };
 
@@ -92,7 +97,7 @@ public:
      *  (RendererOpenGL); must outlive this. */
     void SetAtlas(GLTileAtlas* atlas) { m_atlas = atlas; }
     /** Re-upload the animated tile rows of the tile atlas. Queued as a
-     *  render-thread command, same shape as ClearKeeperSpriteAtlas() below --
+     *  render-thread command, same shape as ReleaseLevelAssets() below --
      *  call before drawing, after update_animating_texture_maps() reports changes. */
     void UpdateAnimatedTiles() override;
     // Palette/fade textures: only the handle is stored, resolved fresh at
@@ -165,8 +170,9 @@ public:
 
     void SetPaletteSource(const uint8_t* palette) override { m_palette_data = palette; }
 
-    /** Clear the keeper-sprite atlas + CLUT caches (called between levels). */
-    void ClearKeeperSpriteAtlas() override;
+    /** Drop per-level GPU state between levels: unused tile sets and remap CLUT rows.
+     *  The creature sprite cache is kept. */
+    void ReleaseLevelAssets() override;
 
     /** Largest the creature sprite cache may grow: min(driver layers, budget). Before CompileShaders(). */
     void SetKeeperSpriteCacheLimits(int32_t max_layers, int32_t budget_layers);
@@ -175,7 +181,7 @@ public:
 
     void SubmitPossessionLens(const IRWorldLensCmd& cmd) override;
 
-    bool BeginLensCapture(const float* clear_rgba);
+    FGPassResult BeginLensCapture(const float* clear_rgba);
 
     void ResolveLensComposite();
 
@@ -183,8 +189,8 @@ public:
     void SubmitKeeperSprite(const struct SpriteScale* scale,
                             const unsigned char* data, int src_w, int src_h, int32_t content_h,
                             unsigned int draw_flags, const unsigned char* remap,
-                            int32_t sprite_id) override;
-    void BeginWorldSpriteCapture(int32_t bucket_idx) override;
+                            uint64_t cache_key) override;
+    void BeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y) override;
 
     // ── Cursor keeper-sprite ───────────────────────────────────────────────────
     void BeginCursorCapture();
@@ -204,6 +210,7 @@ private:
                          const struct PolyPoint* p0,
                          const struct PolyPoint* p1,
                          const struct PolyPoint* p2,
+                         const int32_t* depth = nullptr,
                          int32_t cam_z0 = 0, int32_t cam_z1 = 0, int32_t cam_z2 = 0,
                          int32_t wx0 = 0, int32_t wy0 = 0, int32_t wz0 = 0,
                          int32_t wx1 = 0, int32_t wy1 = 0, int32_t wz1 = 0,
@@ -230,7 +237,7 @@ private:
     void free_keeper_sprite_resources();  // called from free_gl_resources()
 
 
-    void execute_clear_atlas();
+    void execute_release_level_assets();
 
     /** Rebuild CLUT row 0 (identity) when the palette has changed since the
      *  last check; invalidates every cached remap row (they bake in RGB
@@ -240,9 +247,9 @@ private:
     using KsprCacheRef = GLKeeperSpriteCache::Ref;
 
     /** Looks a frame up in the creature sprite cache (see GLKeeperSpriteCache).
-     *  Keyed by @p sprite_id (stable across sprite-heap reload). False means
+     *  Keyed by @p cache_key (creature_frame_cache_key()). False means
      *  use the per-sprite path. */
-    bool resolve_kspr_cache(int32_t sprite_id, const unsigned char* data, int src_w, int src_h,
+    bool resolve_kspr_cache(uint64_t cache_key, const unsigned char* data, int src_w, int src_h,
                             KsprCacheRef* out);
     void push_keeper_sprite_instance(const KsprInstance& inst, bool darken);
 
@@ -265,7 +272,7 @@ private:
     void free_shadow_resources();  // called from free_gl_resources()
 
     void append_shadow_quad(const struct BucketKindCreatureShadow* sh,
-                            int32_t draw_idx, const unsigned char* data,
+                            uint64_t cache_key, const unsigned char* data,
                             int src_w, int src_h);
 
     void draw_shadows_gpu();
@@ -448,6 +455,8 @@ private:
     PaletteTransform m_rt_palette_xform;      // RT: engine palette to m_rt_palette, for glow
 
     float    m_current_sprite_z       = 0.0f;
+    float    m_current_sprite_lean    = 0.0f;  // NDC depth per screen pixel of height
+    int32_t  m_current_sprite_foot_y  = 0;     // screen row the sprite stands on
     uint64_t m_current_sprite_sort_key = 0;
     uint32_t m_sprite_entry_seq        = 0;
     size_t   m_kspr_pass_start         = 0;

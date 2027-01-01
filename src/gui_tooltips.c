@@ -607,7 +607,7 @@ void draw_tooltip_slab64k(char *tttext, long pos_x, long pos_y, long ttwidth, lo
             LbTextDrawResized(tx, ty, tx_units_per_px, tttext);
         }
     }
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenHeight/pixel_size, MyScreenWidth/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenHeight, MyScreenWidth);
     RendererSetDrawFlags(flg_mem);
 }
 
@@ -632,7 +632,7 @@ long find_string_width_to_first_character(char *str, char fch)
     len = sizeof(text)-1;
   }
   snprintf(text, len, "%s", str);
-  return pixel_size * LbTextStringWidth(text);
+  return LbTextStringWidth(text);
 }
 
 void move_characters_forward_and_fill_empty_space(char *str,long move_pos,long shift,long clear_pos,long dst_pos,char fill_ch)
@@ -703,7 +703,7 @@ void draw_tooltip(void)
     if (flag_is_set(tool_tip_box.flags,TTip_Visible)) {
         draw_tooltip_at(tool_tip_box.pos_x,tool_tip_box.pos_y,tool_tip_box.text);
     }
-    LbTextSetWindow(0/pixel_size, 0/pixel_size, MyScreenWidth/pixel_size, MyScreenHeight/pixel_size);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
 }
 
 /******************************************************************************/

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <atomic>
+#include <thread>
 #include "kfx/renderer/SpriteHandle.h"
 #include "kfx/renderer/GpuResourceHandle.h"
 
@@ -28,13 +30,14 @@ public:
 
     /** Tells the atlas which handles are still in use. When it fills up it
      *  keeps those and drops the rest. Without one, every packed handle is
-     *  treated as live. Called with a lock held by the atlas, so the query
-     *  must not call back into it. */
+     *  treated as live. Called with the atlas's lock held: a call back into
+     *  the atlas from the query is refused and logged. */
     void SetLivenessQuery(std::function<bool(SpriteHandle)> is_live);
 
     /** Largest width or height the atlas may grow to. Before Init(). */
     void SetMaxSize(int32_t max_dim) { m_max_dim = max_dim; }
 
+    /** Once only; a second call is refused and keeps the first texture. */
     bool Init();
     void Free();
 
@@ -46,6 +49,9 @@ public:
      *  glyph bitmap) at its already-assigned handle.
      *  ideally, format is agnostic but 8bit it is for now.*/
     void PackRaw(SpriteHandle handle, const uint8_t* pixels, int w, int h);
+
+    /** Frees the space of sprites that are gone, for later sprites of the same size. */
+    void Release(const std::vector<SpriteHandle>& handles);
 
     bool GetUV(SpriteHandle handle, SpriteUV& out) const;
     bool Contains(SpriteHandle handle) const;
@@ -79,8 +85,18 @@ private:
     };
     std::unordered_map<SpriteHandle, AtlasEntry> m_entries;
     std::function<bool(SpriteHandle)> m_is_live;
+    // Released rects by size, keyed (w << 16) | h
+    std::unordered_map<uint32_t, std::vector<AtlasEntry>> m_free;
 
     mutable std::mutex m_mutex;
+    bool m_initialized = false; ///< Under m_mutex.
+    /** The thread inside m_is_live, so a call back from it is refused instead of deadlocking. */
+    mutable std::atomic<std::thread::id> m_query_thread{};
+
+    /** Asks m_is_live (which must be set). Caller already holds m_mutex. */
+    bool is_live(SpriteHandle handle) const;
+    /** True, logging once, when called from inside the liveness query. */
+    bool called_from_query(const char* call) const;
 
     /** Shelf-allocate a w x h (+1px margin) rect, advancing the packer
      *  cursor. When the atlas is full it compacts first if a quarter or more
@@ -90,6 +106,9 @@ private:
      *  the rect still doesn't fit.
      *  Caller already holds m_mutex. */
     bool alloc_shelf_rect(int w, int h, int* out_x, int* out_y, const char* what);
+
+    /** Takes over a released rect of exactly w x h, zeroed. Caller already holds m_mutex. */
+    bool reuse_free_rect(int w, int h, int* out_x, int* out_y);
 
     /** True when unused sprites cover a quarter or more of the layout.
      *  Caller already holds m_mutex. */

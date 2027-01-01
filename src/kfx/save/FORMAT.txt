@@ -17,6 +17,7 @@ CONTENTS
  13  Limits
  14  Results
  15  Source files
+ 16  SPRN chunk
 
 
 1  CONVENTIONS
@@ -109,6 +110,7 @@ CONTENTS
     ILVL   campaign progress                    struct IntralevelData
     LUA    Lua state                            opaque bytes
     CILD   script-custom intralevel data        opaque bytes
+    SPRN   names of mod animations and icons    16
     RECS   run of records of one struct         11
     PHDR   replay header record                 struct PacketSaveHead
     TURN   marker, zero length                  12
@@ -122,6 +124,7 @@ CONTENTS
     ILVL                                    REQ     yes
     CILD                                    -       no    only when there is data
     LUA                                     -       yes   only when Lua has state
+    SPRN                                    -       yes   only when mod graphics are loaded
 
   Record file (continue link, HighScore)
     SCHM                                    REQ     yes
@@ -326,7 +329,8 @@ CONTENTS
 
 8.2  Arrays of a different size
   Elements are matched by index in each dimension.
-  Elements of the build with none in the file: default value, or zero.
+  Elements of the build with none in the file: default value, or zero; a
+  struct element gets the default of each of its fields.
   Elements of the file past the end of the build's array: must be zero
   (a struct element: every byte it stores is zero), else refused.
 
@@ -412,6 +416,8 @@ CONTENTS
   On load: the build's config is loaded from files first, then each entry
   is applied by path. A path or type the build does not have is skipped.
   Values are converted as in 8.1, and cut to fit.
+  A field that holds a mod graphics number is mapped as in 16; an entry
+  whose number has no match is skipped, so the config files' value stays.
 
 
 11  RECS CHUNK
@@ -481,8 +487,53 @@ CONTENTS
   core/save_inspect.[ch]          reading META without the rest        4
   core/schema/schema_*.c          field tables, one per area
   SaveGameFile.cpp                the Save file                        4
+  SaveSpriteNames.cpp             SPRN chunk                           16
   SaveReplayHeader.cpp            the replay header                    12
   SaveContinue.cpp                continue link, campaign progress     4
   SaveCampaignProgress.cpp        the campaign progress file           4
   SaveUnionArms.h                 thing_arm selector                   7.2
   SaveManager.cpp                 slots, load, save
+
+
+16  SPRN CHUNK
+--------------------------------------------------------------------------------
+  Mod files add sprite animations and GUI icons, and number them in the order
+  the files load. A save holds those numbers; the names say what they meant.
+  Animations are numbered from 16384, icons from 950. Lower numbers are built
+  in and never change.
+
+  sprn
+    u16      table_count
+    table    x table_count
+
+  table
+    u16      table id        1 animation, 2 icon
+    u32      count
+    entry    x count
+
+  entry
+    str      name            as sprites.json or icons.json give it
+    u32      first           animation: first top-down frame; icon: first frame
+    u32      fp_first        animation: first first-person frame; icon: 0
+    u32      frames          frames of each view
+
+  The fields that hold such numbers are marked in the build's tables: an
+  animation (Thing.anim_sprite, the animation ids of the config) or an icon
+  (Event, GuiMessage and ScriptVariable icon_idx, the symbol and pointer
+  sprites of the config). A GuiMessage of type Custom also keeps an icon
+  in plyr_idx; with no match it becomes 0.
+
+  On load, after the mod files are loaded, for every marked field of GAME and
+  every marked entry of CONF (10):
+    number below 16384 (animation) or 950 (icon)        kept
+    inside first .. first+frames-1 or fp_first .. fp_first+frames-1 of an
+    entry, and the build has the name with at least as many frames
+                                                         the build's first or
+                                                         fp_first, plus the
+                                                         same offset
+    otherwise                                            no match
+  No match: a thing's animation becomes the one its model's config gives, a
+  CONF entry is skipped, another field takes its default value. One line is
+  logged for each name that is not loaded.
+  A file without SPRN keeps every number as it is. A table id the build does
+  not know is skipped. A damaged SPRN is logged and every number is kept.

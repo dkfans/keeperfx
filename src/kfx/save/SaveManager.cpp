@@ -19,6 +19,7 @@
 #include "config_compp.h"
 #include "sound_manager.h"
 #include "custom_sprites.h"
+#include "creature_graphics.h"
 #include "front_simple.h"
 #include "frontend.h"
 #include "front_landview.h"
@@ -62,6 +63,7 @@
 #include "kfx/save/core/save_bytes.h"
 #include "kfx/save/core/save_config_overlay.h"
 #include "kfx/save/core/save_names.h"
+#include "kfx/save/SaveSpriteNames.h"
 #include "kfx/save/core/schema/save_tables_decl.h"
 
 namespace {
@@ -196,6 +198,19 @@ static void rebuild_derived_game_state(void)
     init_creature_scores();
 }
 
+/** A local game has one user. Saves from before MAX_NET_USERS grew, and saves made from those, store player 0
+ *  in the other user slots, which then show as co-users of the local keeper. */
+static void clear_other_user_slots(void)
+{
+    for (NetUserId user = 0; user < MAX_NET_USERS; user++)
+    {
+        if (user == SOLO_HUMAN_ID)
+            continue;
+        game.user_states[user].player_id = PLAYER_NONE;
+        game.user_states[user].reconnect_player_id = PLAYER_NONE;
+    }
+}
+
 /**
  * Puts a save that has been read in full into the running game. NAMS/CONF only mean anything once config
  * files are loaded for the save's own campaign and level, so that comes first. From here on the running
@@ -221,7 +236,7 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
     recheck_all_mod_exist();
     TbBool lua_opened = open_lua_script(centry->level_num);
     init_custom_sprites(centry->level_num);
-    load_stats_files();
+    load_stats_files(centry->level_num);
     snprintf(high_score_entry, PLAYER_NAME_LENGTH, "%s", centry->player_name);
     check_and_auto_fix_stats();
     // Same point as at a level start: the baseline the next save's config overlay is diffed against is the
@@ -230,18 +245,27 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
     // The save replaces the game; the config just loaded and the process's own fields (timing, seeds, ...) stay.
     save_copy_runtime(&save_desc_Game, loaded_save->game.get(), &game);
     memcpy(&game, loaded_save->game.get(), sizeof(game));
+    if (!network_is_active())
+        clear_other_user_slots();
     memcpy(&intralvl, loaded_save->ilvl.get(), sizeof(intralvl));
     if (!set_custom_intralevel_data(read_result->custom_ilvl_data, read_result->custom_ilvl_len))
     {
         SAVEERR("out of memory loading the custom intralevel data of \"%s\"", fname);
         return false;
     }
+    // Mod graphics are numbered in the order this run loaded their files; the save's numbers go to the same names.
+    savegame::SpriteRemapper sprite_remap;
+    if (!sprite_remap.Parse(read_result->sprn_data, read_result->sprn_len))
+        SAVEWARN("the sprite name table of \"%s\" is damaged; mod graphics numbers are kept as saved", fname);
+    const SaveSpriteRemap overlay_remap = sprite_remap.OverlayHook();
     // Apply the save's config changes on top of the fresh config.
-    if (save_config_overlay_apply(read_result->conf_data, read_result->conf_len, &game.conf, &err) != SVR_Ok)
+    if (save_config_overlay_apply(read_result->conf_data, read_result->conf_len, &game.conf, &overlay_remap, &err) != SVR_Ok)
     {
         SAVEWARN("can't apply the config overlay of \"%s\": %s", fname, err.message);
         return false;
     }
+    sprite_remap.RemapGame(&game);
+    sprite_remap.LogSummary(fname);
     // Refuses if a used index no longer names the same config entry in this build.
     if (save_names_check(read_result->nams_data, read_result->nams_len, &game, &err) != SVR_Ok)
     {
@@ -260,6 +284,8 @@ static TbBool apply_game_kfxs(const char *fname, struct LoadedSave *loaded_save,
         }
     }
     rebuild_derived_game_state();
+    // After the config overlay, so creature graphics the save changed are the ones loaded.
+    CreatureSprites_PrefetchLevel();
     return true;
 }
 

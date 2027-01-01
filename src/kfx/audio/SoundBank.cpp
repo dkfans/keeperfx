@@ -289,6 +289,7 @@ bool lookup_stack_policy(SoundSmplTblID smptbl_id, kfx::audio::StackPolicy & out
 	}
 	out.mode = it->second.mode;
 	out.max_instances = it->second.max_instances;
+	out.stock = it->second.stock;
 	return true;
 }
 
@@ -342,10 +343,11 @@ extern "C" void sound_clear_id_redirects(void) {
 	g_id_redirects.clear();
 }
 
-extern "C" void sound_register_stack_policy(SoundSmplTblID smptbl_id, unsigned char mode, short max_instances) {
+extern "C" void sound_register_stack_policy(SoundSmplTblID smptbl_id, unsigned char mode, short max_instances, TbBool stock) {
 	SoundStackPolicy policy;
 	policy.mode = mode;
 	policy.max_instances = (mode == SStack_Limit) ? std::max<short>(max_instances, 1) : std::max<short>(max_instances, 0);
+	policy.stock = stock;
 	g_stack_policies[smptbl_id] = policy;
 	SYNCDBG(7, "Registered stack policy for sample %d: mode %d, max %d", smptbl_id, mode, policy.max_instances);
 }

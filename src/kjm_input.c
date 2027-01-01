@@ -50,6 +50,8 @@ extern "C" {
 /******************************************************************************/
 TbBool wheel_scrolled_up;
 TbBool wheel_scrolled_down;
+TbBool wheel_scrolled_left;
+TbBool wheel_scrolled_right;
 
 unsigned long key_modifiers;
 int defining_a_key;
@@ -159,9 +161,11 @@ struct KeyToStringInit key_to_string_init[] = {
   {KC_RIGHT,  GUIStr_KeyRight},
   {KC_LALT,   GUIStr_KeyLeftAlt},
   {KC_RALT,   GUIStr_KeyRightAlt},
-  {KC_MOUSE3,          GUIStr_MouseButton},
   {KC_MOUSEWHEEL_UP,   GUIStr_MouseScrollWheelUp},
   {KC_MOUSEWHEEL_DOWN, GUIStr_MouseScrollWheelDown},
+  {KC_MOUSEWHEEL_LEFT, GUIStr_MouseScrollWheelLeft},
+  {KC_MOUSEWHEEL_RIGHT,GUIStr_MouseScrollWheelRight},
+  {KC_MOUSE3,          GUIStr_MouseButton},
   {KC_MOUSE4,          GUIStr_MouseButton},
   {KC_MOUSE5,          GUIStr_MouseButton},
   {KC_MOUSE6,          GUIStr_MouseButton},
@@ -318,7 +322,7 @@ TbBool poll_inputs(void)
  */
 int32_t GetMouseX(void)
 {
-    return lbDisplay.MMouseX * pixel_size;
+    return lbDisplay.MMouseX;
 }
 
 /**
@@ -326,7 +330,7 @@ int32_t GetMouseX(void)
  */
 int32_t GetMouseY(void)
 {
-    return lbDisplay.MMouseY * pixel_size;
+    return lbDisplay.MMouseY;
 }
 
 short is_mouse_pressed_lrbutton(void)
@@ -409,21 +413,30 @@ void update_right_button_released(void)
 void update_left_button_clicked(void)
 {
   left_button_clicked = lbDisplay.LeftButton;
-  left_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  left_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  left_button_clicked_x = lbDisplay.MouseX;
+  left_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_right_button_clicked(void)
 {
   right_button_clicked = lbDisplay.RightButton;
-  right_button_clicked_x = lbDisplay.MouseX * (long)pixel_size;
-  right_button_clicked_y = lbDisplay.MouseY * (long)pixel_size;
+  right_button_clicked_x = lbDisplay.MouseX;
+  right_button_clicked_y = lbDisplay.MouseY;
 }
 
 void update_wheel_scrolled(void)
 {
-    wheel_scrolled_up = (lbDisplayEx.WhellMoveUp > 0);
-    wheel_scrolled_down = (lbDisplayEx.WhellMoveDown > 0);
+    wheel_scrolled_up = (lbDisplayEx.WheelMoveUp > 0);
+    wheel_scrolled_down = (lbDisplayEx.WheelMoveDown > 0);
+    wheel_scrolled_left = (lbDisplayEx.WheelMoveLeft > 0);
+    wheel_scrolled_right = (lbDisplayEx.WheelMoveRight > 0);
+}
+
+static void mouse_keybind(enum KeyCodes key, TbBool button_clicked)
+{
+    lbKeyOn[key] = button_clicked;
+    if (button_clicked)
+        lbInkey = key;
 }
 
 /**
@@ -438,14 +451,16 @@ void update_mouse(void)
   update_wheel_scrolled();
   lbDisplay.LeftButton = 0;
   lbDisplay.RightButton = 0;
-  lbDisplayEx.WhellMoveUp = 0;
-  lbDisplayEx.WhellMoveDown = 0;
+  lbDisplayEx.WheelMoveUp = 0;
+  lbDisplayEx.WheelMoveDown = 0;
+  lbDisplayEx.WheelMoveLeft = 0;
+  lbDisplayEx.WheelMoveRight = 0;
   // [mouse buttons as keybinds - quick fix]
-  lbKeyOn[KC_MOUSE3] = lbDisplay.MiddleButton;
-  lbKeyOn[KC_MOUSEWHEEL_UP] = wheel_scrolled_up;
-  lbKeyOn[KC_MOUSEWHEEL_DOWN] = wheel_scrolled_down;
-  lbInkey = lbDisplay.MiddleButton ? KC_MOUSE3 : wheel_scrolled_down ? KC_MOUSEWHEEL_DOWN : wheel_scrolled_up ? KC_MOUSEWHEEL_UP : lbInkey;
-
+  mouse_keybind(KC_MOUSE3, lbDisplay.MiddleButton);
+  mouse_keybind(KC_MOUSEWHEEL_UP, wheel_scrolled_up);
+  mouse_keybind(KC_MOUSEWHEEL_DOWN, wheel_scrolled_down);
+  mouse_keybind(KC_MOUSEWHEEL_LEFT, wheel_scrolled_left);
+  mouse_keybind(KC_MOUSEWHEEL_RIGHT, wheel_scrolled_right);
 }
 
 /**
@@ -730,6 +745,30 @@ TbBool mouse_is_over_panel_map(ScreenCoord x, ScreenCoord y)
 }
 
 /**
+ * Returns if the mouse is over the specified menu and it is active
+ * @return
+ */
+TbBool mouse_is_over_menu(MenuID menu)
+{
+    MenuNumber k = menu_id_to_number(menu);
+    if (k < 0)
+        return false;
+
+    struct GuiMenu* gmnu = get_active_menu(k);
+    if (gmnu->is_turned_on != true)
+        return false;
+    if (GetMouseX() < gmnu->pos_x)
+        return false;
+    if (GetMouseX() > (gmnu->pos_x + gmnu->width))
+        return false;
+    if (GetMouseY() < gmnu->pos_y)
+        return false;
+    if (GetMouseY() > (gmnu->pos_y + gmnu->height))
+        return false;
+    return true;
+}
+
+/**
  * Returns if the mouse is over the bottom part of the side menu, below the tab buttons and above the placefiller.
  * @return
  */
@@ -746,7 +785,7 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
     LbTextSetFont(font);
     clear_key_pressed(lbInkey);
 
-    if (pixel_size * LbTextStringWidth(message) >= max_width)
+    if (LbTextStringWidth(message) >= max_width)
         return false;
 
     char text_input[64];
@@ -769,7 +808,7 @@ TbBool add_input_text_to_message(char *message, int max_message_length, struct T
             message[chpos] = '\0';
 
             // Enforce max_width even when multiple characters arrive in one frame.
-            if (pixel_size * LbTextStringWidth(message) >= max_width) {
+            if (LbTextStringWidth(message) >= max_width) {
                 chpos -= seq_len;
                 message[chpos] = '\0';
                 break;

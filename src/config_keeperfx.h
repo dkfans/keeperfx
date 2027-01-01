@@ -35,7 +35,6 @@ struct GameCampaign;
 
 enum TbFeature {
     Ft_EyeLens      =  0x0001,
-    Ft_HiResVideo   =  0x0002,
     Ft_BigPointer   =  0x0004,
     Ft_HiResCreatr  =  0x0008,
     Ft_AdvAmbSound  =  0x0010,
@@ -126,6 +125,7 @@ extern char keeper_runtime_directory[152];
 /******************************************************************************/
 extern unsigned long features_enabled;
 extern unsigned char viewport_mode;
+extern TbBool creature_outline_enabled;
 extern const struct NamedCommand lang_type[];
 extern const struct NamedCommand scrshot_type[];
 extern char cmd_char;
@@ -164,6 +164,14 @@ TbBool pause_music_when_game_paused(void);
 TbBool mute_audio_on_focus_lost(void);
 unsigned char get_parchment_map_fade_turns(void);
 long get_max_sound_voices(void);
+
+/** SOUND_MIXING in keeperfx.cfg: how copies of one sound stack. */
+enum SoundMixingMode {
+    SndMix_Balanced = 1, /**< Copies share a volume budget, with the stock caps. */
+    SndMix_Unlimited,    /**< Every copy at full volume. */
+    SndMix_Classic,      /**< Full volume, 100 voices, a full pool drops the new sound. */
+};
+int get_sound_mixing_mode(void);
 /******************************************************************************/
 const char *get_language_lwrstr(int lang_id);
 /******************************************************************************/

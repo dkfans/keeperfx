@@ -27,7 +27,7 @@ public:
     void SubmitKeeperSprite(const struct SpriteScale* scale,
                             const unsigned char* data, int src_w, int src_h, int32_t content_h,
                             unsigned int draw_flags, const unsigned char* remap,
-                            int32_t sprite_id) override;
+                            uint64_t cache_key) override;
 
     const char* GetName() const override { return "SOFTWARE"; }
 

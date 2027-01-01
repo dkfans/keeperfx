@@ -70,6 +70,7 @@ bool GLUIRenderer::Init()
         ERRORLOG("GLUIRenderer::Init -- no resource mapper set");
         return false;
     }
+    m_dropped_run_logged = 0;
 
     GpuProgramDesc sprite_desc;
     sprite_desc.vertex_src = UI_VERTEX_SHADER;
@@ -171,6 +172,12 @@ SpriteHandle GLUIRenderer::ResolveSprite(const struct TbSprite* spr)
     if (h != kInvalidSpriteHandle && m_atlas)
         m_atlas->PackSprite(h, spr);
     return h;
+}
+
+void GLUIRenderer::OnSpritesForgotten(const std::vector<SpriteHandle>& handles)
+{
+    if (m_atlas)
+        m_atlas->Release(handles);
 }
 
 void GLUIRenderer::draw_textured_quad(GpuResourceHandle shader_handle, float x, float y, float w, float h,
@@ -394,7 +401,7 @@ SpriteHandle GLUIRenderer::ResolveDbcGlyph(const struct AsianFont* font, uint32_
 
     // Expand the 1bpp bitmap (MSB-first per byte, matching bflib_sprfnt.c's
     // dbc_draw_font_sprite()) into 8-bit-per-pixel "palette index" bytes so
-    // it can share GLSpriteAtlas's shelf packer and R8 texture: 0 stays
+    // it can share GLSpriteAtlas's shelf packer and texture: 0 stays
     // transparent (discarded by UI_SPRITE_COLORED_FRAGMENT_SHADER), any
     // nonzero index draws fully opaque, flat-tinted by DrawGlyphQuad's r/g/b/a.
     std::vector<uint8_t> expanded((size_t)w * (size_t)h);
@@ -452,7 +459,7 @@ void GLUIRenderer::FlushPendingSlabUpload()
         GpuTextureDesc desc;
         desc.width = dim;
         desc.height = dim;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Repeat;
@@ -471,15 +478,17 @@ void GLUIRenderer::FlushPendingSlabUpload()
         return;
     }
 
-    // Substitute index 0 -> 1: sprites treat palette index 0 as transparent
-    // (UI_SPRITE_FRAGMENT_SHADER, reused for PASS_SLAB, discards it).
+    // Shares the sprite shader, so it carries coverage too: every texel is solid.
     const int total = dim * dim;
-    std::vector<uint8_t> slab_buf((size_t)total);
+    std::vector<uint8_t> slab_buf((size_t)total * 2);
     for (int k = 0; k < total; ++k)
-        slab_buf[(size_t)k] = data[k] ? data[k] : 1;
+    {
+        slab_buf[(size_t)k * 2] = data[k];
+        slab_buf[(size_t)k * 2 + 1] = 255;
+    }
 
     glBindTexture(GL_TEXTURE_2D, tex->id);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dim, dim, GL_RED, GL_UNSIGNED_BYTE, slab_buf.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dim, dim, GL_RG, GL_UNSIGNED_BYTE, slab_buf.data());
     glBindTexture(GL_TEXTURE_2D, 0);
     m_slab_dim = dim;
 }
@@ -498,13 +507,22 @@ uint8_t* GLUIRenderer::AcquireMinimapBuffer(int /*screen_x*/, int /*screen_y*/, 
 }
 
 void GLUIRenderer::SubmitMinimap(int screen_x, int screen_y, int size,
-                                 const int32_t* /*shape_start*/, const int32_t* /*shape_end*/)
+                                 const int32_t* shape_start, const int32_t* shape_end)
 {
-    // shape_start/shape_end are unused here: any buffer cell panel_map_draw_pixel()
-    // never wrote stays index 0 and is discarded by the sprite shader like any
-    // other transparent texel, letting the panel-background quad already drawn
-    // underneath show through -- see BackendCapabilities::compositesMinimapBackground.
     if (size <= 0 || m_minimap_cpu_size != size || !m_ui_write_cmds) return;
+    // Outside the circle goes back to index 0, so whatever was drawn there since the
+    // panel art shows through.
+    if (shape_start != nullptr && shape_end != nullptr)
+    {
+        uint8_t* row = m_minimap_cpu_buf[m_minimap_write_idx].data();
+        for (int h = 0; h < size; h++, row += size)
+        {
+            const int first = std::clamp((int)shape_start[h], 0, size);
+            const int last = std::clamp((int)shape_end[h], first, size);
+            std::fill(row, row + first, (uint8_t)0);
+            std::fill(row + last, row + size, (uint8_t)0);
+        }
+    }
     IRUIMinimapCmd cmd;
     cmd.layer = ComputeCurrentLayer();
     cmd.x = screen_x;
@@ -530,7 +548,7 @@ bool GLUIRenderer::UploadMinimap(int slot, int size)
         GpuTextureDesc desc;
         desc.width = size;
         desc.height = size;
-        desc.format = GpuTextureFormat::R8;
+        desc.format = GpuTextureFormat::RG8;
         desc.min_filter = GpuTextureFilter::Nearest;
         desc.mag_filter = GpuTextureFilter::Nearest;
         desc.wrap = GpuTextureWrap::Clamp;
@@ -544,11 +562,18 @@ bool GLUIRenderer::UploadMinimap(int slot, int size)
     glBindTexture(GL_TEXTURE_2D, tex->id);
     if (size != m_minimap_tex_size)
     {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, size, size, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, size, size, 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
         m_minimap_tex_size = size;
     }
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, size, GL_RED, GL_UNSIGNED_BYTE, buf.data());
+    // Drawn with the sprite shader: index 0 is what the minimap leaves see-through.
+    std::vector<uint8_t> texels(buf.size() * 2);
+    for (size_t i = 0; i < buf.size(); ++i)
+    {
+        texels[i * 2] = buf[i];
+        texels[i * 2 + 1] = buf[i] ? 255 : 0;
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, size, GL_RG, GL_UNSIGNED_BYTE, texels.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glBindTexture(GL_TEXTURE_2D, 0);
     return true;
@@ -786,63 +811,96 @@ void GLUIRenderer::AppendQuadsFromIR(const UICommandBuffers& ui, std::vector<UIQ
     }
 }
 
+const char* GLUIRenderer::PassTypeName(PassType pass)
+{
+    switch (pass)
+    {
+    case PASS_SPRITE:  return "sprite";
+    case PASS_SOLID:   return "solid";
+    case PASS_SLAB:    return "slab";
+    case PASS_COLORED: return "coloured sprite";
+    case PASS_REMAP:   return "remapped sprite";
+    case PASS_MINIMAP: return "minimap";
+    case PASS_CLUT:    return "colour table";
+    }
+    return "unknown";
+}
+
+void GLUIRenderer::ReportDroppedRun(PassType pass, size_t quad_count, const char* what, const char* why)
+{
+    ++m_dropped_runs;
+    const uint32_t bit = 1u << (uint32_t)pass;
+    if (m_dropped_run_logged & bit)
+        return;
+    m_dropped_run_logged |= bit;
+    GLWARN("Skipping %u %s interface quads: %s %s. Logged once for this pass.",
+           (unsigned)quad_count, PassTypeName(pass), what, why);
+}
+
 void GLUIRenderer::FlushQuadRun(const std::vector<UIQuad>& run, PassType pass, int remap_row)
 {
     if (run.empty()) return;
-    if (!m_resource_mapper) return;
+    if (!m_resource_mapper)
+    {
+        ReportDroppedRun(pass, run.size(), "the renderer", "has no resource mapper");
+        return;
+    }
 
-    unsigned int shader = 0;
-    unsigned int tex0 = 0;
+    GpuResourceHandle shader_handle = m_shader_sprite_handle;
+    GpuResourceHandle tex0_handle = m_atlas ? m_atlas->GetTexture() : kInvalidGpuResource;
+    const char* tex0_name = "the sprite atlas texture";
     bool bind_palette = false;
     bool bind_fade = false;
     bool bind_clut = false;
-    auto resolve_atlas_tex = [this]() -> unsigned int {
-        if (!m_atlas || !m_resource_mapper) return 0;
-        const GLTexture* tex = m_resource_mapper->ResolveTexture(m_atlas->GetTexture());
-        return tex ? tex->id : 0;
-    };
     switch (pass)
     {
-    case PASS_SPRITE:  shader = ResolveShaderId(m_shader_sprite_handle);         tex0 = resolve_atlas_tex(); bind_palette = true; break;
-    case PASS_SOLID:   shader = ResolveShaderId(m_shader_solid_handle);                                                          break;
-    case PASS_COLORED: shader = ResolveShaderId(m_shader_sprite_colored_handle); tex0 = resolve_atlas_tex();                     break;
-    case PASS_REMAP:   shader = ResolveShaderId(m_shader_remap_handle);          tex0 = resolve_atlas_tex(); bind_palette = true; bind_fade = true; break;
-    case PASS_CLUT:    shader = ResolveShaderId(m_shader_clut_handle);           tex0 = resolve_atlas_tex(); bind_palette = true; bind_clut = true; break;
+    case PASS_SPRITE:  bind_palette = true; break;
+    case PASS_SOLID:   shader_handle = m_shader_solid_handle; tex0_handle = kInvalidGpuResource; tex0_name = nullptr; break;
+    case PASS_COLORED: shader_handle = m_shader_sprite_colored_handle; break;
+    case PASS_REMAP:   shader_handle = m_shader_remap_handle; bind_palette = true; bind_fade = true; break;
+    case PASS_CLUT:    shader_handle = m_shader_clut_handle; bind_palette = true; bind_clut = true; break;
     case PASS_SLAB:
-    {
         FlushPendingSlabUpload();
-        const GLTexture* slab_tex = m_resource_mapper->ResolveTexture(m_slab_tex_handle);
-        if (!slab_tex)
-        {
-            if (m_slab_tex_handle != kInvalidGpuResource)
-                m_resource_mapper->ReportSkippedDraw(m_slab_tex_handle, "slab texture draws");
-            return;
-        }
-        shader = ResolveShaderId(m_shader_sprite_handle); tex0 = slab_tex->id; bind_palette = true;
+        tex0_handle = m_slab_tex_handle; tex0_name = "the slab texture"; bind_palette = true;
         break;
+    case PASS_MINIMAP: tex0_handle = m_minimap_tex_handle; tex0_name = "the minimap texture"; bind_palette = true; break;
     }
-    case PASS_MINIMAP:
-    {
-        const GLTexture* mm_tex = m_resource_mapper->ResolveTexture(m_minimap_tex_handle);
-        if (!mm_tex)
+
+    // Resolve everything before touching GL state, so a run that can't draw leaves nothing half-bound.
+    auto resolve = [&](GpuResourceHandle handle, const char* name) -> const GLTexture* {
+        if (handle == kInvalidGpuResource)
         {
-            if (m_minimap_tex_handle != kInvalidGpuResource)
-                m_resource_mapper->ReportSkippedDraw(m_minimap_tex_handle, "minimap draws");
-            return;
+            ReportDroppedRun(pass, run.size(), name, "was never created");
+            return nullptr;
         }
-        shader = ResolveShaderId(m_shader_sprite_handle); tex0 = mm_tex->id; bind_palette = true;
-        break;
-    }
-    }
+        const GLTexture* tex = m_resource_mapper->ResolveTexture(handle);
+        if (!tex)
+            ReportDroppedRun(pass, run.size(), name, "is not available");
+        return tex;
+    };
+
+    const unsigned int shader = ResolveShaderId(shader_handle);
     if (!shader)
     {
-        const GpuResourceHandle shader_handle =
-            pass == PASS_SOLID   ? m_shader_solid_handle
-          : pass == PASS_COLORED ? m_shader_sprite_colored_handle
-          : pass == PASS_REMAP   ? m_shader_remap_handle
-          : pass == PASS_CLUT    ? m_shader_clut_handle
-          :                        m_shader_sprite_handle;
-        m_resource_mapper->ReportSkippedDraw(shader_handle, "interface draws");
+        ReportDroppedRun(pass, run.size(), "its shader program", "is not available");
+        return;
+    }
+    const GLTexture* tex0 = nullptr;
+    if (tex0_name && !(tex0 = resolve(tex0_handle, tex0_name)))
+        return;
+    const GLTexture* pal_tex = nullptr;
+    if (bind_palette && !(pal_tex = resolve(m_palette_tex_handle, "the palette texture")))
+        return;
+    const GLTexture* fade_tex = nullptr;
+    if (bind_fade && !(fade_tex = resolve(m_fade_table_tex_handle, "the fade table texture")))
+        return;
+    const GLTexture* clut_tex = nullptr;
+    if (bind_clut && !(clut_tex = resolve(m_clut_tex_handle, "the colour table texture")))
+        return;
+    const GLGeometryBuffer* batch_geom = m_resource_mapper->ResolveGeometryBuffer(m_batch_geom_handle);
+    if (!batch_geom)
+    {
+        ReportDroppedRun(pass, run.size(), "the batch vertex buffer", "is not available");
         return;
     }
 
@@ -868,37 +926,28 @@ void GLUIRenderer::FlushQuadRun(const std::vector<UIQuad>& run, PassType pass, i
     if (tex0)
     {
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, tex0);
+        glBindTexture(GL_TEXTURE_2D, tex0->id);
         glUniform1i(glGetUniformLocation(shader, "u_sprite_atlas"), 0);
     }
-    if (bind_palette)
+    if (pal_tex)
     {
-        const GLTexture* pal_tex = m_resource_mapper ? m_resource_mapper->ResolveTexture(m_palette_tex_handle) : nullptr;
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, pal_tex ? pal_tex->id : 0);
+        glBindTexture(GL_TEXTURE_2D, pal_tex->id);
         glUniform1i(glGetUniformLocation(shader, "u_palette"), 1);
     }
-    if (bind_fade)
+    if (fade_tex)
     {
-        const GLTexture* fade_tex = m_resource_mapper ? m_resource_mapper->ResolveTexture(m_fade_table_tex_handle) : nullptr;
         glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, fade_tex ? fade_tex->id : 0);
+        glBindTexture(GL_TEXTURE_2D, fade_tex->id);
         glUniform1i(glGetUniformLocation(shader, "u_fade_table"), 2);
         glUniform1f(glGetUniformLocation(shader, "u_remap_row"), (float)remap_row);
     }
-    if (bind_clut) {
-        const GLTexture* clut_tex = m_resource_mapper->ResolveTexture(m_clut_tex_handle);
+    if (clut_tex) {
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, clut_tex ? clut_tex->id : 0);
+        glBindTexture(GL_TEXTURE_2D, clut_tex->id);
         glUniform1i(glGetUniformLocation(shader, "u_clut"), 1);
         const float clut_v = ((float)remap_row + 0.5f) / (float)k_clut_rows;
         glUniform1f(glGetUniformLocation(shader, "u_clut_v"), clut_v);
-    }
-    const GLGeometryBuffer* batch_geom = m_resource_mapper->ResolveGeometryBuffer(m_batch_geom_handle);
-    if (!batch_geom)
-    {
-        m_resource_mapper->ReportSkippedDraw(m_batch_geom_handle, "interface draws");
-        return;
     }
     glBindVertexArray(batch_geom->vao);
     glBindBuffer(GL_ARRAY_BUFFER, batch_geom->vbo);

@@ -57,7 +57,6 @@
 #include "game_merge.h"
 
 #include "keeperfx.hpp"
-#include "game_heap.h"
 #include "kfx/profiling/KfxProfilingC.h"
 #include "post_inc.h"
 

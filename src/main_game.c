@@ -32,7 +32,6 @@
 #include "front_network.h"
 #include "frontmenu_ingame_tabs.h"
 #include "frontmenu_ingame_map.h"
-#include "game_heap.h"
 #include "game_legacy.h"
 #include "replay.h"
 #include "game_merge.h"
@@ -42,6 +41,7 @@
 #include "lens_api.h"
 #include "config_sounds.h"
 #include "lvl_filesdk1.h"
+#include "thing_factory.h"
 #include "lua_base.h"
 #include "lua_triggers.h"
 #include "net_exchange_common.h"
@@ -62,15 +62,12 @@
 #include "vidfade.h"
 #include "vidmode.h"
 #include "custom_sprites.h"
+#include "creature_graphics.h"
 #include "gui_boxmenu.h"
 #include "sounds.h"
 #include "api.h"
 #include "net_resync.h"
 #include "timer.h"
-
-#ifdef FUNCTESTING
-  #include "ftests/ftest.h"
-#endif
 
 #include "post_inc.h"
 
@@ -187,14 +184,9 @@ static TbBool init_level(void)
     game.paused_at_gameturn = false;
     game_flags2 &= (GF2_PERSISTENT_FLAGS | GF2_Timer);
     clear_game();
-    reset_heap_manager();
-    // GL's keeper-sprite atlas caches by draw_idx, stable only within one
-    // sprite-heap generation -- clear it in lockstep with the heap reset
-    // above. No-op on software / before GL is active.
-    RendererClearKeeperSpriteAtlas();
+    RendererReleaseLevelAssets();
     lens_mode = 0;
     reset_lens_failures();
-    setup_heap_manager();
 
     wait_for_all_players();
     init_seeds();
@@ -221,13 +213,14 @@ static TbBool init_level(void)
     init_custom_sprites(get_selected_level_number());
     level_load_time_phase(LevelLoadTime_Configs);
     // Map sounds must exist before tileset.toml reads FootstepSound.
-    load_level_sounds_config(get_level_fgroup(get_selected_level_number()), get_selected_level_number());
-    load_stats_files();
+    LevelNumber level = get_selected_level_number();
+    load_level_sounds_config(get_level_fgroup(level), level);
+    load_stats_files(level);
     level_load_time_phase(LevelLoadTime_GameSetup);
     check_and_auto_fix_stats();
-    // Config is fully loaded and fixed up here, and the level script hasn't run
-    // any commands yet: this is the baseline the save-time config overlay diffs
-    // against (save-format spec 5.3/13.1 P5.3).
+    // Needs both the mod frames from init_custom_sprites and the creature config just loaded.
+    CreatureSprites_PrefetchLevel();
+    // The save-time config baseline includes preloaded type declarations (save-format spec 5.3/13.1 P5.3).
     take_conf_baseline();
 
     // We should do this after 'load stats'
@@ -245,22 +238,20 @@ static TbBool init_level(void)
     erstats_clear();
     init_dungeons();
     setup_panel_colors();
-    init_map_size(get_selected_level_number());
+    init_map_size(level);
     clear_messages();
     
     // Load the actual level files
-    int level = get_selected_level_number();
     level_load_time_phase(LevelLoadTime_Data);
-    TbBool script_preloaded = preload_script(level);
     if (!load_map_file(level)) {
-        create_frontend_error_box("Map content is missing or incompatible.");
+        char message[TEXT_BUFFER_LENGTH];
+        snprintf(message, sizeof(message), "map%05d.tngfx\n%s", level, get_string(GUIStr_MissingMapTypes));
+        if (!append_and_clear_missing_placements(message, sizeof(message))) {
+            snprintf(message, sizeof(message), "Map content is missing or incompatible.");
+        }
+        queue_frontend_error_box(message);
         JUSTMSG("Unable to load level %d from %s", level, campaign.name);
         return false;
-    }
-    level_load_time_phase(LevelLoadTime_GameSetup);
-    if (!script_preloaded && !luascript_loaded) {
-        show_onscreen_msg(200,"%s: No Script %d", get_string(GUIStr_Error), level);
-        JUSTMSG("Unable to load script level %d from %s", level, campaign.name);
     }
     level_load_time_phase(LevelLoadTime_Navigation);
     init_navigation();
@@ -320,7 +311,11 @@ static void post_init_level(void)
     reset_creature_max_levels();
     clear_creature_pool();
     setup_computer_players2();
-    load_script(get_loaded_level_number());
+    LevelNumber level = get_loaded_level_number();
+    if (!load_script(level) && !luascript_loaded) {
+        show_onscreen_msg(200,"%s: No Script %d", get_string(GUIStr_Error), level);
+        JUSTMSG("Unable to load script level %d from %s", level, campaign.name);
+    }
     texture_sets_load_for_level();
     lua_on_game_start();
     init_dungeons_research();
@@ -495,10 +490,6 @@ static CoroutineLoopState startup_network_game_tail(CoroutineLoop *context)
     }
     set_selected_level_number(0);
 
-#ifdef FUNCTESTING
-    set_flag(start_params.functest_flags, FTF_LevelLoaded);
-#endif
-
     return CLS_CONTINUE;
 }
 
@@ -507,7 +498,7 @@ static CoroutineLoopState startup_network_game_tail(CoroutineLoop *context)
 void faststartup_network_game(CoroutineLoop *context)
 {
     SYNCDBG(3,"Starting");
-    reenter_video_mode();
+    game_assets_enter();
     my_player_number = default_loc_player;
     game.game_kind = GKind_LocalGame;
     if (!is_campaign_loaded())
@@ -572,29 +563,20 @@ void clear_complete_game(void)
 
 void init_seeds()
 {
-#if FUNCTESTING
-    if (flag_is_set(start_params.functest_flags, FTF_Enabled))
-    {
-        ftest_srand();
-    }
-    else
-#endif
-    {
-        // Unsynced seeds - these values will be different per-player in multiplayer
-        unsigned long calender_time = (unsigned long)LbTimeSec();
-        game.unsync_random_seed = calender_time * 9007 + 9011;  // Use prime multipliers for different seeds
-        game.sound_random_seed = calender_time * 7919 + 7927;
+    // Unsynced seeds - these values will be different per-player in multiplayer
+    unsigned long calender_time = (unsigned long)LbTimeSec();
+    game.unsync_random_seed = calender_time * 9007 + 9011;  // Use prime multipliers for different seeds
+    game.sound_random_seed = calender_time * 7919 + 7927;
 
-        // If doing -packetload then use the replay's stored seed
-        if ((replay.head.action_seed != 0) && (replay.load_enable == true)) {
-            game.action_random_seed = replay.head.action_seed;
-        } else {
-            game.action_random_seed = calender_time * 9311 + 9319;
-        }
-
-        game.ai_random_seed = game.action_random_seed * 9377 + 9391;
-        game.player_random_seed = game.action_random_seed * 9473 + 9479;
-        
-        initial_replay_seed = game.action_random_seed;
+    // If doing -packetload then use the replay's stored seed
+    if ((replay.head.action_seed != 0) && (replay.load_enable == true)) {
+        game.action_random_seed = replay.head.action_seed;
+    } else {
+        game.action_random_seed = calender_time * 9311 + 9319;
     }
+
+    game.ai_random_seed = game.action_random_seed * 9377 + 9391;
+    game.player_random_seed = game.action_random_seed * 9473 + 9479;
+
+    initial_replay_seed = game.action_random_seed;
 }

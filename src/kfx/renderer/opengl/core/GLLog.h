@@ -6,11 +6,10 @@
 #ifndef KFX_GLLOG_H
 #define KFX_GLLOG_H
 
-#include "bflib_basics.h"
+#include "kfx/log/KfxLog.h"
 
-/** OpenGL log prefix; Lb*Log is safe from any thread. */
-#define GLLOG(format, ...) LbJustLog("[gl] " format "\n", ##__VA_ARGS__)
-#define GLWARN(format, ...) LbWarnLog("[gl] " format "\n", ##__VA_ARGS__)
-#define GLERR(format, ...) LbErrorLog("[gl] " format "\n", ##__VA_ARGS__)
+#define GLLOG(format, ...) KfxLog("gl", KfxLog_Info, format, ##__VA_ARGS__)
+#define GLWARN(format, ...) KfxLog("gl", KfxLog_Warning, format, ##__VA_ARGS__)
+#define GLERR(format, ...) KfxLog("gl", KfxLog_Error, format, ##__VA_ARGS__)
 
 #endif

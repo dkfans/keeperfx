@@ -7698,3 +7698,21 @@ msgstr "Файли у %s та хоста відрізняються"
 msgctxt "Network game interface"
 msgid "Single-Player Maps (co-op)..."
 msgstr "Одиночні мапи (кооператив)..."
+
+#: guitext:1172
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Left"
+msgstr "Прокрутити коліщатко ліворуч"
+
+#: guitext:1173
+#, fuzzy
+msgctxt "Mouse"
+msgid "Scroll Wheel Right"
+msgstr "Прокрутити коліщатко праворуч"
+
+#: guitext:1174
+#, fuzzy
+msgctxt "Map loading error"
+msgid "Missing map definitions. Check the files supplied with this map."
+msgstr "Бракує визначень карти. Перевірте файли, що додаються до карти."

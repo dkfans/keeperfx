@@ -4,24 +4,12 @@
 #include "kfx/renderer/RendererFrameCounter.h"
 #include "globals.h" // WARNLOG/ERRORLOG
 #include "kfx/renderer/opengl/core/GLLog.h"
+#include "kfx/renderer/opengl/core/GLErrors.h"
 #include "post_inc.h"
 
 #include <algorithm>
 #include <cstring>
 #include <string>
-
-static const char* gl_error_name(GLenum err)
-{
-    switch (err)
-    {
-        case GL_INVALID_ENUM:                  return "GL_INVALID_ENUM";
-        case GL_INVALID_VALUE:                 return "GL_INVALID_VALUE";
-        case GL_INVALID_OPERATION:             return "GL_INVALID_OPERATION";
-        case GL_INVALID_FRAMEBUFFER_OPERATION: return "GL_INVALID_FRAMEBUFFER_OPERATION";
-        case GL_OUT_OF_MEMORY:                 return "GL_OUT_OF_MEMORY";
-        default:                               return "unknown GL error";
-    }
-}
 
 static const char* gl_error_plain(GLenum err)
 {
@@ -38,7 +26,7 @@ static void drain_earlier_gl_errors(const char* name)
         if (err == GL_NO_ERROR)
             return;
         GLWARN("An earlier graphics call failed; found before creating '%s', not caused by it. (%s)",
-               name ? name : "?", gl_error_name(err));
+               name ? name : "?", GLErrorName(err));
     }
 }
 
@@ -66,11 +54,35 @@ void GLResourceMapper::DeferPreviousDestroy(Slot<Desc, Realized>& slot, GpuResou
     PendingDestroy pd;
     pd.handle = handle;
     pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.had_realized = true;
     pd.*snapshot = slot.previous;
     m_pending_destroys.push_back(std::move(pd));
     slot.previous = {};
     slot.has_previous = false;
+}
+
+template <typename Desc, typename Realized>
+bool GLResourceMapper::owns(const std::vector<Slot<Desc, Realized>>& slots, uint32_t index, uint32_t generation)
+{
+    return index < (uint32_t)slots.size() && slots[index].generation == generation
+        && slots[index].state != SlotState::Free;
+}
+
+template <typename Desc, typename Realized, typename DestroyFn>
+void GLResourceMapper::release_slot(std::vector<Slot<Desc, Realized>>& slots, uint32_t index,
+                                    uint32_t generation, DestroyFn destroy)
+{
+    if (!owns(slots, index, generation))
+        return; // already freed under this handle: never delete a name twice
+    Slot<Desc, Realized>& slot = slots[index];
+    if (slot.state == SlotState::Realized)
+        destroy(slot.realized);
+    if (slot.has_previous)
+        destroy(slot.previous);
+    slot.realized = {};
+    slot.previous = {};
+    slot.has_previous = false;
+    slot.state = SlotState::Free;
+    ++slot.generation;
 }
 
 template <typename Desc, typename Realized, typename RealizeFn>
@@ -120,6 +132,8 @@ static void LogProgramLinkError(GLuint program)
 GpuResourceHandle GLResourceMapper::RequestCreateTexture(const GpuTextureDesc& desc)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestCreateTexture"))
+        return kInvalidGpuResource;
 
     uint32_t idx = UINT32_MAX;
     for (uint32_t i = 0; i < (uint32_t)m_textures.size(); ++i)
@@ -150,6 +164,8 @@ GpuResourceHandle GLResourceMapper::RequestCreateTexture(const GpuTextureDesc& d
 GpuResourceHandle GLResourceMapper::RequestCreateRenderTarget(const GpuRenderTargetDesc& desc)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestCreateRenderTarget"))
+        return kInvalidGpuResource;
 
     uint32_t idx = UINT32_MAX;
     for (uint32_t i = 0; i < (uint32_t)m_render_targets.size(); ++i)
@@ -180,6 +196,8 @@ GpuResourceHandle GLResourceMapper::RequestCreateRenderTarget(const GpuRenderTar
 GpuResourceHandle GLResourceMapper::RequestCreateProgram(const GpuProgramDesc& desc)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestCreateProgram"))
+        return kInvalidGpuResource;
 
     uint32_t idx = UINT32_MAX;
     for (uint32_t i = 0; i < (uint32_t)m_programs.size(); ++i)
@@ -210,6 +228,8 @@ GpuResourceHandle GLResourceMapper::RequestCreateProgram(const GpuProgramDesc& d
 GpuResourceHandle GLResourceMapper::RequestCreateGeometryBuffer(const GpuGeometryBufferDesc& desc)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestCreateGeometryBuffer"))
+        return kInvalidGpuResource;
 
     uint32_t idx = UINT32_MAX;
     for (uint32_t i = 0; i < (uint32_t)m_geometry_buffers.size(); ++i)
@@ -241,64 +261,21 @@ void GLResourceMapper::RequestRelease(GpuResourceHandle handle)
 {
     ASSERT_GAME_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestRelease"))
+        return;
 
     const GpuResourceKind kind = GpuResourceHandle_Kind(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
     const uint32_t index = GpuResourceHandle_Index(handle);
 
     bool valid = false;
-    PendingDestroy pd;
-    pd.handle = handle;
-    pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.is_release = true;
     switch (kind)
     {
-        case GpuResourceKind::Texture:
-            if (index < (uint32_t)m_textures.size() && m_textures[index].generation == generation)
-            {
-                valid = true;
-                if (m_textures[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_texture = m_textures[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::RenderTarget:
-            if (index < (uint32_t)m_render_targets.size() && m_render_targets[index].generation == generation)
-            {
-                valid = true;
-                if (m_render_targets[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_render_target = m_render_targets[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::Program:
-            if (index < (uint32_t)m_programs.size() && m_programs[index].generation == generation)
-            {
-                valid = true;
-                if (m_programs[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_program = m_programs[index].realized;
-                }
-            }
-            break;
-        case GpuResourceKind::GeometryBuffer:
-            if (index < (uint32_t)m_geometry_buffers.size() && m_geometry_buffers[index].generation == generation)
-            {
-                valid = true;
-                if (m_geometry_buffers[index].state == SlotState::Realized)
-                {
-                    pd.had_realized = true;
-                    pd.realized_geometry_buffer = m_geometry_buffers[index].realized;
-                }
-            }
-            break;
-        default:
-            break;
+        case GpuResourceKind::Texture:        valid = owns(m_textures, index, generation); break;
+        case GpuResourceKind::RenderTarget:   valid = owns(m_render_targets, index, generation); break;
+        case GpuResourceKind::Program:        valid = owns(m_programs, index, generation); break;
+        case GpuResourceKind::GeometryBuffer: valid = owns(m_geometry_buffers, index, generation); break;
+        default: break;
     }
 
     if (!valid)
@@ -306,7 +283,18 @@ void GLResourceMapper::RequestRelease(GpuResourceHandle handle)
         WARNLOG("GLResourceMapper::RequestRelease: invalid handle");
         return;
     }
+    if (IsReleasePending(handle))
+    {
+        GLWARN("A graphics object was released twice; the second release is ignored.");
+        return;
+    }
 
+    // No snapshot: the slot can still be realized or grown before this runs, so
+    // ProcessDeferredDestroys() frees whatever the slot holds then.
+    PendingDestroy pd;
+    pd.handle = handle;
+    pd.destroy_after_frame = RendererFrameCounter_Current();
+    pd.is_release = true;
     m_pending_destroys.push_back(std::move(pd));
     switch (kind)
     {
@@ -322,6 +310,8 @@ GpuResourceHandle GLResourceMapper::RequestReloadTexture(GpuResourceHandle handl
 {
     ASSERT_GAME_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestReloadTexture"))
+        return handle;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -355,6 +345,8 @@ GpuResourceHandle GLResourceMapper::RequestReloadRenderTarget(GpuResourceHandle 
 {
     ASSERT_GAME_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestReloadRenderTarget"))
+        return handle;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -388,6 +380,8 @@ GpuResourceHandle GLResourceMapper::RequestReloadProgram(GpuResourceHandle handl
 {
     ASSERT_GAME_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestReloadProgram"))
+        return handle;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -421,6 +415,8 @@ GpuResourceHandle GLResourceMapper::RequestReloadGeometryBuffer(GpuResourceHandl
 {
     ASSERT_GAME_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("RequestReloadGeometryBuffer"))
+        return handle;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -454,6 +450,8 @@ const GLTexture* GLResourceMapper::ResolveTexture(GpuResourceHandle handle)
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ResolveTexture"))
+        return nullptr;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -495,6 +493,8 @@ const GLRenderTarget* GLResourceMapper::ResolveRenderTarget(GpuResourceHandle ha
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ResolveRenderTarget"))
+        return nullptr;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -536,6 +536,8 @@ const GLProgram* GLResourceMapper::ResolveProgram(GpuResourceHandle handle)
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ResolveProgram"))
+        return nullptr;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -582,6 +584,8 @@ const GLGeometryBuffer* GLResourceMapper::ResolveGeometryBuffer(GpuResourceHandl
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ResolveGeometryBuffer"))
+        return nullptr;
 
     const uint32_t index = GpuResourceHandle_Index(handle);
     const uint32_t generation = GpuResourceHandle_Generation(handle);
@@ -623,6 +627,8 @@ void GLResourceMapper::ProcessDeferredDestroys(uint64_t frame_being_rendered)
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ProcessDeferredDestroys"))
+        return;
 
     auto it = m_pending_destroys.begin();
     while (it != m_pending_destroys.end())
@@ -633,58 +639,30 @@ void GLResourceMapper::ProcessDeferredDestroys(uint64_t frame_being_rendered)
         }
         else
         {
-            // Always destroy the SNAPSHOT captured at request time.
+            const GpuResourceKind kind = GpuResourceHandle_Kind(it->handle);
+            if (it->is_release)
             {
-                switch (GpuResourceHandle_Kind(it->handle))
+                const uint32_t index = GpuResourceHandle_Index(it->handle);
+                const uint32_t generation = GpuResourceHandle_Generation(it->handle);
+                switch (kind)
                 {
-                    case GpuResourceKind::Texture:        DestroyTexture(it->realized_texture); break;
-                    case GpuResourceKind::RenderTarget:    DestroyRenderTarget(it->realized_render_target); break;
-                    case GpuResourceKind::Program:         DestroyProgram(it->realized_program); break;
-                    case GpuResourceKind::GeometryBuffer:  DestroyGeometryBuffer(it->realized_geometry_buffer); break;
+                    case GpuResourceKind::Texture:        release_slot(m_textures, index, generation, [this](GLTexture& o) { DestroyTexture(o); }); break;
+                    case GpuResourceKind::RenderTarget:   release_slot(m_render_targets, index, generation, [this](GLRenderTarget& o) { DestroyRenderTarget(o); }); break;
+                    case GpuResourceKind::Program:        release_slot(m_programs, index, generation, [this](GLProgram& o) { DestroyProgram(o); }); break;
+                    case GpuResourceKind::GeometryBuffer: release_slot(m_geometry_buffers, index, generation, [this](GLGeometryBuffer& o) { DestroyGeometryBuffer(o); }); break;
                     default: break;
                 }
             }
-
-            if (it->is_release)
+            else
             {
-                const GpuResourceKind kind = GpuResourceHandle_Kind(it->handle);
-                const uint32_t index = GpuResourceHandle_Index(it->handle);
+                // An object a reload or grow replaced: nothing else refers to it.
                 switch (kind)
                 {
-                    case GpuResourceKind::Texture:
-                        if (index < (uint32_t)m_textures.size()
-                            && m_textures[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_textures[index].state = SlotState::Free;
-                            ++m_textures[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::RenderTarget:
-                        if (index < (uint32_t)m_render_targets.size()
-                            && m_render_targets[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_render_targets[index].state = SlotState::Free;
-                            ++m_render_targets[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::Program:
-                        if (index < (uint32_t)m_programs.size()
-                            && m_programs[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_programs[index].state = SlotState::Free;
-                            ++m_programs[index].generation;
-                        }
-                        break;
-                    case GpuResourceKind::GeometryBuffer:
-                        if (index < (uint32_t)m_geometry_buffers.size()
-                            && m_geometry_buffers[index].generation == GpuResourceHandle_Generation(it->handle))
-                        {
-                            m_geometry_buffers[index].state = SlotState::Free;
-                            ++m_geometry_buffers[index].generation;
-                        }
-                        break;
-                    default:
-                        break;
+                    case GpuResourceKind::Texture:        DestroyTexture(it->realized_texture); break;
+                    case GpuResourceKind::RenderTarget:   DestroyRenderTarget(it->realized_render_target); break;
+                    case GpuResourceKind::Program:        DestroyProgram(it->realized_program); break;
+                    case GpuResourceKind::GeometryBuffer: DestroyGeometryBuffer(it->realized_geometry_buffer); break;
+                    default: break;
                 }
             }
 
@@ -698,6 +676,8 @@ bool GLResourceMapper::ReplaceTexture(GpuResourceHandle handle, const GpuTexture
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (refuse_after_shutdown("ReplaceTexture"))
+        return false;
     const uint32_t index = GpuResourceHandle_Index(handle);
     if (index >= (uint32_t)m_textures.size())
         return false;
@@ -725,7 +705,6 @@ bool GLResourceMapper::ReplaceTexture(GpuResourceHandle handle, const GpuTexture
     PendingDestroy pd;
     pd.handle = handle;
     pd.destroy_after_frame = RendererFrameCounter_Current();
-    pd.had_realized = true;
     pd.realized_texture = slot.realized;
     m_pending_destroys.push_back(std::move(pd));
     slot.realized = fresh;
@@ -786,10 +765,22 @@ void GLResourceMapper::ReportSkippedDraw(GpuResourceHandle handle, const char* w
     GLWARN("Skipping %s: its graphics resource could not be created. Logged once.", what);
 }
 
+bool GLResourceMapper::refuse_after_shutdown(const char* call)
+{
+    if (!m_shut_down)
+        return false;
+    if (!m_logged_after_shutdown)
+        GLERR("%s was called after every graphics object was freed, so it is ignored. "
+              "Logged once.", call);
+    m_logged_after_shutdown = true;
+    return true;
+}
+
 void GLResourceMapper::ShutdownAll()
 {
     ASSERT_RENDER_THREAD();
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_shut_down = true;
 
     for (auto& slot : m_textures)
     {
@@ -926,7 +917,7 @@ bool GLResourceMapper::RealizeTexture(const GpuTextureDesc& desc, GLTexture& out
         GLERR("%s '%s'. Anything that uses it will not be drawn. (%dx%dx%d %s, %s)",
               gl_error_plain(err), desc.debug_name ? desc.debug_name : "?",
               (int)desc.width, (int)desc.height, std::max(1, (int)desc.array_layers),
-              format_name(desc.format), gl_error_name(err));
+              format_name(desc.format), GLErrorName(err));
         return false;
     }
 
@@ -1016,7 +1007,7 @@ bool GLResourceMapper::RealizeRenderTarget(const GpuRenderTargetDesc& desc, GLRe
         GLERR("%s render target '%s'. What draws into it will be skipped. (%dx%d, %s, status 0x%X)",
               gl_error_plain(err), desc.debug_name ? desc.debug_name : "?",
               (int)desc.width, (int)desc.height,
-              err != GL_NO_ERROR ? gl_error_name(err) : "no GL error", (unsigned)status);
+              err != GL_NO_ERROR ? GLErrorName(err) : "no GL error", (unsigned)status);
         glDeleteFramebuffers(1, &fbo);
         for (GLuint tex : color_attachments)
             glDeleteTextures(1, &tex);
@@ -1169,7 +1160,7 @@ bool GLResourceMapper::RealizeGeometryBuffer(const GpuGeometryBufferDesc& desc, 
         glDeleteVertexArrays(1, &vao);
         GLERR("%s buffer '%s'. What uses it will not be drawn. (%u bytes, %s)",
               gl_error_plain(err), desc.debug_name ? desc.debug_name : "?",
-              (unsigned)(desc.initial_vertex_capacity + desc.initial_index_capacity), gl_error_name(err));
+              (unsigned)(desc.initial_vertex_capacity + desc.initial_index_capacity), GLErrorName(err));
         return false;
     }
 

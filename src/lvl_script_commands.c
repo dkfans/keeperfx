@@ -23,6 +23,7 @@
 #include "config_players.h"
 #include "config_powerhands.h"
 #include "config_settings.h"
+#include "config_sounds.h"
 #include "config_spritecolors.h"
 #include "config_trapdoor.h"
 #include "config_translation.h"
@@ -677,6 +678,8 @@ static void set_config_check(const struct NamedFieldSet* named_fields_set, const
                 break;
             }
             value->longs[1 + i] = parse_named_field_value(&named_fields_set->named_fields[property_id + i], valuestrings[i],named_fields_set,id,src_str,ccf_SplitExecution|ccf_DuringLevel);
+            if (i + 1 < MAX_CONFIG_VALUES) // A number after the sound name overwrites this
+                value->longs[2 + i] = sound_count_for_next_field(&named_fields_set->named_fields[property_id + i], valuestrings[i]);
         }
     }
 
@@ -1832,14 +1835,12 @@ static void count_creatures_at_action_point_check(const struct ScriptLine* sclin
 
 static void copy_creature_type_check(const struct ScriptLine* scline)
 {
-    script_copy_creature_type(scline->np[0],scline->tp[1]);
-    return;
+    script_register_creature_type(scline->tp[1], scline->np[0]);
 }
 
 static void new_creature_type_check(const struct ScriptLine* scline)
 {
-    script_new_creature_type(scline->tp[0]);
-    return;
+    script_register_creature_type(scline->tp[0], 0);
 }
 
 static void new_room_type_check(const struct ScriptLine* scline)
@@ -2046,6 +2047,7 @@ static void set_door_configuration_process(struct ScriptContext *context)
 {
     set_config_process(&trapdoor_door_named_fields_set, context, "SET_DOOR_CONFIGURATION");
     create_manufacture_array_from_trapdoor_data();
+    update_navigation_around_all_doors();
 }
 
 static void create_effect_at_pos_process(struct ScriptContext* context)
