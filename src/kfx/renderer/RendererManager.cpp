@@ -473,11 +473,11 @@ void RendererSubmitKeeperHandSprite(short x, short y, unsigned short kspr_base,
         cursor->SubmitKeeperHandSprite(x, y, kspr_base, angle, sprgroup, scale, draw_flags);
 }
 
-void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean)
+void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y)
 {
     IWorldViewRenderer* world = active_world_renderer();
     if (world != nullptr)
-        world->BeginWorldSpriteCapture(bucket_idx, lean);
+        world->BeginWorldSpriteCapture(bucket_idx, lean, foot_y);
 }
 
 void RendererSubmitKeeperSprite(const struct SpriteScale* scale,

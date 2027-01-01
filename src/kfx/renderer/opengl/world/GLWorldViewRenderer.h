@@ -57,7 +57,8 @@ public:
         float    z_ndc;     // pre-computed NDC depth
         uint32_t flags;     // bit0 = flip_h, bit1 = glow, bit2 = darken pass
         float    origin[2]; // sprite's top-left texel in its cache layer
-        float    z_rise;    // NDC depth gained from the bottom edge to the top
+        float    z_per_px;  // NDC depth gained per pixel above the foot
+        float    foot_y;    // screen row of the foot
     };
 
     /** Consecutive instances drawn with one blend: added, or subtracted for the darken pass. */
@@ -73,9 +74,10 @@ public:
         float layer;
         float z_ndc;        // sprite z + outline bias
         float flip;         // 0/1
-        float z_rise;       // NDC depth gained from the bottom edge to the top
+        float z_per_px;     // NDC depth gained per pixel above the foot
         float color[4];     // owner colour + outline alpha
         float origin[2];    // sprite's top-left texel in its cache layer
+        float foot_y;       // screen row of the foot
     };
 
     /** One creature-shadow quad captured at DrawIsometricView() time */
@@ -188,7 +190,7 @@ public:
                             const unsigned char* data, int src_w, int src_h, int32_t content_h,
                             unsigned int draw_flags, const unsigned char* remap,
                             uint64_t cache_key) override;
-    void BeginWorldSpriteCapture(int32_t bucket_idx, float lean) override;
+    void BeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y) override;
 
     // ── Cursor keeper-sprite ───────────────────────────────────────────────────
     void BeginCursorCapture();
@@ -454,6 +456,7 @@ private:
 
     float    m_current_sprite_z       = 0.0f;
     float    m_current_sprite_lean    = 0.0f;  // NDC depth per screen pixel of height
+    int32_t  m_current_sprite_foot_y  = 0;     // screen row the sprite stands on
     uint64_t m_current_sprite_sort_key = 0;
     uint32_t m_sprite_entry_seq        = 0;
     size_t   m_kspr_pass_start         = 0;

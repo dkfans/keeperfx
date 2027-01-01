@@ -277,14 +277,14 @@ void main()
 
 constexpr const char* KSPR_INST_VERTEX_SHADER = R"glsl(
 #version 330 core
-layout(location = 0) in vec2 a_corner;  // unit quad corner, (0,0)..(1,1)
+layout(location = 0) in vec2 a_corner;  // unit quad corner; y 0.5 is the foot row
 layout(location = 1) in vec4 a_rect;    // instance: dst x, y, w, h (whole screen px)
 layout(location = 2) in vec2 a_src;     // instance: src_w, content_h
 layout(location = 3) in vec4 a_misc;    // instance: layer, clut_v, alpha, z_ndc
 layout(location = 4) in uint a_flags;   // instance: bit0 = flip_h, bit1 = glow, bit2 = darken pass
 layout(location = 5) in vec4 a_map;     // instance: phase x/y, step x/y
 layout(location = 6) in vec2 a_origin;  // instance: sprite's top-left texel in the layer
-layout(location = 7) in float a_rise;   // instance: depth gained from bottom to top
+layout(location = 7) in vec2 a_lean;    // instance: depth gained per pixel above the foot, foot row
 uniform vec2 u_viewport;
 out vec2 v_local;
 flat out vec4 v_map;
@@ -294,12 +294,15 @@ flat out uint v_flags;
 flat out vec2 v_origin;
 void main()
 {
-    vec2 px = a_rect.xy + a_corner * a_rect.zw;
+    float cy = a_corner.y;
+    if (cy == 0.5) cy = clamp((a_lean.y - a_rect.y) / a_rect.w, 0.0, 1.0);
+    vec2 corner = vec2(a_corner.x, cy);
+    vec2 px = a_rect.xy + corner * a_rect.zw;
     vec2 ndc;
     ndc.x = px.x / u_viewport.x * 2.0 - 1.0;
     ndc.y = 1.0 - px.y / u_viewport.y * 2.0;
-    gl_Position = vec4(ndc, max(a_misc.w - a_rise * (1.0 - a_corner.y), -1.0), 1.0);
-    v_local = a_corner * a_rect.zw;
+    gl_Position = vec4(ndc, max(a_misc.w - a_lean.x * max(a_lean.y - px.y, 0.0), -1.0), 1.0);
+    v_local = corner * a_rect.zw;
     v_map   = a_map;
     v_src   = a_src;
     v_lca   = a_misc.xyz;
@@ -354,10 +357,11 @@ constexpr const char* KSPR_INST_OUTLINE_VERTEX_SHADER = R"glsl(
 layout(location = 0) in vec2 a_corner;
 layout(location = 1) in vec4 a_rect;
 layout(location = 2) in vec2 a_src;
-layout(location = 3) in vec4 a_lzf;     // instance: layer, z_ndc, flip (0/1), depth rise
+layout(location = 3) in vec4 a_lzf;     // instance: layer, z_ndc, flip (0/1), depth per pixel
 layout(location = 4) in vec4 a_color;   // instance: outline rgba
 layout(location = 5) in vec4 a_map;
 layout(location = 6) in vec2 a_origin;  // instance: sprite's top-left texel in the layer
+layout(location = 7) in float a_foot;   // instance: foot row
 uniform vec2 u_viewport;
 out vec2 v_local;
 flat out vec4  v_map;
@@ -368,12 +372,15 @@ flat out vec4  v_color;
 flat out vec2  v_origin;
 void main()
 {
-    vec2 px = a_rect.xy + a_corner * a_rect.zw;
+    float cy = a_corner.y;
+    if (cy == 0.5) cy = clamp((a_foot - a_rect.y) / a_rect.w, 0.0, 1.0);
+    vec2 corner = vec2(a_corner.x, cy);
+    vec2 px = a_rect.xy + corner * a_rect.zw;
     vec2 ndc;
     ndc.x = px.x / u_viewport.x * 2.0 - 1.0;
     ndc.y = 1.0 - px.y / u_viewport.y * 2.0;
-    gl_Position = vec4(ndc, max(a_lzf.y - a_lzf.w * (1.0 - a_corner.y), -1.0), 1.0);
-    v_local = a_corner * a_rect.zw;
+    gl_Position = vec4(ndc, max(a_lzf.y - a_lzf.w * max(a_foot - px.y, 0.0), -1.0), 1.0);
+    v_local = corner * a_rect.zw;
     v_map   = a_map;
     v_src   = a_src;
     v_layer = a_lzf.x;

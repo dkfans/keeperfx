@@ -4965,7 +4965,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
     unsigned short animation_sprite;
     unsigned char current_frame;
     short angle;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f, 0);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -8031,7 +8031,7 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
     struct ObjectConfigStats* objst;
     // Only things that stand on the floor lean; effects and shots are not upright figures.
     TbBool upright = (thing->class_id == TCls_Creature) || (thing->class_id == TCls_Object) || (thing->class_id == TCls_DeadCreature);
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f, jspr->scr_y);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
