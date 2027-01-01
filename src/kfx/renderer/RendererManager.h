@@ -225,7 +225,7 @@ void WorldViewRenderer_DrawIsometricView(void);
 void WorldViewRenderer_DrawFrontView(struct Camera* cam);
 
 
-void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean);
+void RendererBeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y);
 // scale = where the frame lands and where the content sits in it (SpriteScale.h).
 // content_h = visible rows out of src_h for this draw (water/lava
 // clipping) -- pass == src_h for "no clipping".

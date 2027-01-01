@@ -1219,9 +1219,12 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
     glUniform1i(glGetUniformLocation(inst_prog->id, "u_clut"),   1);  // GL_TEXTURE1
     glUseProgram(0);
 
-    static const float k_unit_quad[8] = {
+    // Three rows: the shader moves the middle one to each sprite's foot, where its depth bends.
+    static const float k_unit_quad[12] = {
         0.0f, 0.0f,
         1.0f, 0.0f,
+        0.0f, 0.5f,
+        1.0f, 0.5f,
         0.0f, 1.0f,
         1.0f, 1.0f,
     };
@@ -1241,14 +1244,14 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
     }
 
     // Attribute byte offsets, locked to KsprInstance's layout.
-    static_assert(sizeof(KsprInstance) == 72, "KsprInstance layout changed -- update attrib offsets");
+    static_assert(sizeof(KsprInstance) == 76, "KsprInstance layout changed -- update attrib offsets");
     constexpr uintptr_t k_inst_off_rect  = 0;   // float[4]
     constexpr uintptr_t k_inst_off_src   = 16;  // float[2]
     constexpr uintptr_t k_inst_off_map   = 24;  // float[4]
     constexpr uintptr_t k_inst_off_misc  = 40;  // layer, clut_v, alpha, z_ndc
     constexpr uintptr_t k_inst_off_flags = 56;  // uint32_t
     constexpr uintptr_t k_inst_off_origin = 60; // float[2]
-    constexpr uintptr_t k_inst_off_rise = 68;
+    constexpr uintptr_t k_inst_off_rise = 68;  // z_per_px, foot_y
 
     {
         GpuGeometryBufferDesc desc;
@@ -1278,7 +1281,7 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
                           (void*)k_inst_off_map);
     glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE, sizeof(KsprInstance),
                           (void*)k_inst_off_origin);
-    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(KsprInstance),
+    glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE, sizeof(KsprInstance),
                           (void*)k_inst_off_rise);
     for (GLuint loc = 1; loc <= 7; ++loc)
     {
@@ -1315,13 +1318,14 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
     }
 
     // Outline VAO: same shared unit quad, KsprOutlineInstance layout.
-    static_assert(sizeof(KsprOutlineInstance) == 80, "KsprOutlineInstance layout changed -- update attrib offsets");
+    static_assert(sizeof(KsprOutlineInstance) == 84, "KsprOutlineInstance layout changed -- update attrib offsets");
     constexpr uintptr_t k_outl_off_rect  = 0;   // float[4]
     constexpr uintptr_t k_outl_off_src   = 16;  // float[2]
     constexpr uintptr_t k_outl_off_map   = 24;  // float[4]
-    constexpr uintptr_t k_outl_off_lzf   = 40;  // layer, z_ndc, flip, z_rise
+    constexpr uintptr_t k_outl_off_lzf   = 40;  // layer, z_ndc, flip, z_per_px
     constexpr uintptr_t k_outl_off_color = 56;  // float[4]
     constexpr uintptr_t k_outl_off_origin = 72; // float[2]
+    constexpr uintptr_t k_outl_off_foot = 80;
 
     {
         GpuGeometryBufferDesc desc;
@@ -1350,7 +1354,9 @@ bool GLWorldViewRenderer::init_keeper_sprite_instancing()
                           (void*)k_outl_off_map);
     glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
                           (void*)k_outl_off_origin);
-    for (GLuint loc = 1; loc <= 6; ++loc)
+    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(KsprOutlineInstance),
+                          (void*)k_outl_off_foot);
+    for (GLuint loc = 1; loc <= 7; ++loc)
     {
         glEnableVertexAttribArray(loc);
         glVertexAttribDivisor(loc, 1);
@@ -1394,6 +1400,7 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
                                            const struct PolyPoint* p0,
                                            const struct PolyPoint* p1,
                                            const struct PolyPoint* p2,
+                                           const int32_t* depth,
                                            int32_t cam_z0, int32_t cam_z1, int32_t cam_z2,
                                            int32_t wx0, int32_t wy0, int32_t wz0,
                                            int32_t wx1, int32_t wy1, int32_t wz1,
@@ -1426,7 +1433,7 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
         // X/Y are integer screen pixels (not 16:16 fixed-point).
         wv->x = (float)(pts[i]->X) / (float)m_screen_w * 2.0f - 1.0f;
         wv->y = 1.0f - (float)(pts[i]->Y) / (float)m_screen_h * 2.0f;
-        wv->z = z_ndc;
+        wv->z = depth ? 2.0f * (float)depth[i] / (float)(BUCKETS_STEP * (BUCKETS_COUNT - 1)) - 1.0f : z_ndc;
         // U/V are 16:16 texel coordinates. They can run past the tile (scrolled
         // liquid); the shader wraps them within the tile like the software rasteriser.
         wv->u = (float)pts[i]->U / 65536.0f;
@@ -1616,7 +1623,9 @@ void GLWorldViewRenderer::SubmitKeeperSprite(
     if (cmd.remap_enabled)
         memcpy(cmd.remap_table, remap, sizeof(cmd.remap_table));
     cmd.z_ndc         = m_current_sprite_z;
-    cmd.z_rise        = m_current_sprite_lean * (float)cmd.dst_h;
+    cmd.z_per_px      = m_current_sprite_lean;
+    // Only a quad hanging below its foot moves the anchor up; one floating above keeps its own edge.
+    cmd.foot_y        = std::min(m_current_sprite_foot_y, cmd.dst_y + cmd.dst_h);
     cmd.owner         = (int8_t)RendererGetCurrentSpriteOwner();
     cmd.wants_outline = (int8_t)RendererGetCurrentSpriteWantsOutline();
     cmd.cache_key     = cache_key;
@@ -1673,7 +1682,7 @@ float GLWorldViewRenderer::resolve_clut_v(const unsigned char* remap)
     return (float(row_idx) + 0.5f) / (float)k_clut_rows;
 }
 
-void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx, float lean)
+void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx, float lean, int32_t foot_y)
 {
     if (!m_initialized || m_world_write_cmds == nullptr)
         return;
@@ -1685,6 +1694,7 @@ void GLWorldViewRenderer::BeginWorldSpriteCapture(int32_t bucket_idx, float lean
     // depth test against same-bucket ground polygons.
     m_current_sprite_z = 2.0f * ((float)bucket_idx - 0.5f) / (float)(BUCKETS_COUNT - 1) - 1.0f;
     m_current_sprite_lean = lean * 2.0f / (float)(BUCKETS_COUNT - 1);
+    m_current_sprite_foot_y = foot_y;
     m_current_sprite_sort_key = ((uint64_t)bucket_idx << 32) | m_sprite_entry_seq++;
 }
 
@@ -1748,7 +1758,8 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
     inst.clut_v   = clut_v;
     inst.alpha    = alpha;
     inst.z_ndc    = cmd.z_ndc;
-    inst.z_rise   = cmd.z_rise;
+    inst.z_per_px = cmd.z_per_px;
+    inst.foot_y   = (float)cmd.foot_y;
     inst.flags    = ((cmd.draw_flags & Lb_SPRITE_FLIP_HORIZ) ? 1u : 0u)
                   | (additive ? 2u : 0u);
     push_keeper_sprite_instance(inst, false);
@@ -1776,7 +1787,8 @@ void GLWorldViewRenderer::append_keeper_sprite_instance(const IRWorldKeeperSprit
         // does not count as hiding it.
         o.z_ndc    = cmd.z_ndc - k_outline_depth_margin;
         o.flip     = (cmd.draw_flags & Lb_SPRITE_FLIP_HORIZ) ? 1.0f : 0.0f;
-        o.z_rise   = cmd.z_rise;
+        o.z_per_px = cmd.z_per_px;
+        o.foot_y   = inst.foot_y;
         o.color[0] = oc_r;
         o.color[1] = oc_g;
         o.color[2] = oc_b;
@@ -1833,7 +1845,7 @@ void GLWorldViewRenderer::flush_keeper_sprite_instances()
             glBufferData(GL_ARRAY_BUFFER,
                          (GLsizeiptr)(m_kspr_outline_instances.size() * sizeof(KsprOutlineInstance)),
                          m_kspr_outline_instances.data(), GL_STREAM_DRAW);
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4,
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 6,
                                   (GLsizei)m_kspr_outline_instances.size());
         }
     }
@@ -1858,7 +1870,7 @@ void GLWorldViewRenderer::flush_keeper_sprite_instances()
                 glBlendEquation(run.darken ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD);
                 glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(run.count * sizeof(KsprInstance)),
                              m_kspr_instances.data() + first, GL_STREAM_DRAW);
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)run.count);
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 6, (GLsizei)run.count);
                 first += run.count;
             }
             glBlendEquation(GL_FUNC_ADD);
@@ -2501,7 +2513,8 @@ void GLWorldViewRenderer::DrawIsometricView()
                 append_triangle(item.polygonStandard->block,
                                 &item.polygonStandard->vertex_first,
                                 &item.polygonStandard->vertex_second,
-                                &item.polygonStandard->vertex_third);
+                                &item.polygonStandard->vertex_third,
+                                item.polygonStandard->depth);
                 break;
             case QK_JontySprite:
                 draw_jonty_mapwho(item.jontySprite);
@@ -2635,7 +2648,7 @@ void GLWorldViewRenderer::DrawFrontView(struct Camera* cam)
             else if (b->kind == QK_PolygonStandard)
             {
                 const struct BucketKindPolygonStandard* p = (const struct BucketKindPolygonStandard*)b;
-                append_triangle((int)p->block, &p->vertex_first, &p->vertex_second, &p->vertex_third);
+                append_triangle((int)p->block, &p->vertex_first, &p->vertex_second, &p->vertex_third, p->depth);
             }
             else if (b->kind == QK_SlabSelector) // Selection outline box for placing/digging slabs
             {

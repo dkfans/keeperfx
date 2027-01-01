@@ -2805,6 +2805,16 @@ static void process_isometric_map_volume_boxes(long x, long y, long z)
     map_volume_box = own_box;
 }
 
+/** Keeps each corner's own depth; the first person view keeps one depth per polygon. */
+static void set_corner_depths(struct BucketKindPolygonStandard *poly, int bucket_idx,
+    const struct EngineCoord *ec1, const struct EngineCoord *ec2, const struct EngineCoord *ec3)
+{
+    const TbBool flat = (lens_mode != 0);
+    poly->depth[0] = flat ? bucket_idx * BUCKETS_STEP : ec1->z;
+    poly->depth[1] = flat ? bucket_idx * BUCKETS_STEP : ec2->z;
+    poly->depth[2] = flat ? bucket_idx * BUCKETS_STEP : ec3->z;
+}
+
 static void do_a_trig_gourad_tr(struct EngineCoord *engine_coordinate_1, struct EngineCoord *engine_coordinate_2, struct EngineCoord *engine_coordinate_3, short textr_idx, long argument5)
 {
     struct BucketKindPolygonNearFP *triangle_bucket_near_1;
@@ -3194,6 +3204,7 @@ static void do_a_trig_gourad_tr(struct EngineCoord *engine_coordinate_1, struct 
                 buckets[divided_z] = &triangle_bucket_far->b;
 
                 triangle_bucket_far->block = textr_idx;
+                set_corner_depths(triangle_bucket_far, divided_z, engine_coordinate_1, engine_coordinate_2, engine_coordinate_3);
                 triangle_bucket_far->vertex_first.X = engine_coordinate_1->view_width;
                 triangle_bucket_far->vertex_first.Y = engine_coordinate_1->view_height;
                 triangle_bucket_far->vertex_first.U = texture_scroll.x.val;
@@ -3663,6 +3674,7 @@ static void do_a_trig_gourad_bl(struct EngineCoord *engine_coordinate_1, struct 
                 triangle_bucket_far->b.kind = QK_PolygonStandard;
                 buckets[divided_z] = &triangle_bucket_far->b;
                 triangle_bucket_far->block = argument4;
+                set_corner_depths(triangle_bucket_far, divided_z, engine_coordinate_1, engine_coordinate_2, engine_coordinate_3);
 
                 triangle_bucket_far->vertex_first.X = engine_coordinate_1->view_width;
                 triangle_bucket_far->vertex_first.Y = engine_coordinate_1->view_height;
@@ -4243,6 +4255,7 @@ static void do_a_gpoly_gourad_tr(struct EngineCoord *ec1, struct EngineCoord *ec
             current_polygon_bucket->b.kind = 0;
             buckets[bucket_index] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
             ec1_fieldA = ec1->shade_intensity;
             ec2_fieldA = ec2->shade_intensity;
             ec3_fieldA = ec3->shade_intensity;
@@ -4301,6 +4314,7 @@ static void do_a_gpoly_unlit_tr(struct EngineCoord *ec1, struct EngineCoord *ec2
             current_polygon_bucket->b.kind = 0;
             buckets[bucket_index] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
             current_polygon_bucket->vertex_first.X = ec1->view_width;
             current_polygon_bucket->vertex_first.Y = ec1->view_height;
             current_polygon_bucket->vertex_first.U = 0;
@@ -4346,6 +4360,7 @@ static void do_a_gpoly_unlit_bl(struct EngineCoord *ec1, struct EngineCoord *ec2
         current_polygon_bucket->b.kind = 0;
         buckets[bucket_index] = &current_polygon_bucket->b;
         current_polygon_bucket->block = textr_id;
+        set_corner_depths(current_polygon_bucket, bucket_index, ec1, ec2, ec3);
         current_polygon_bucket->vertex_first.X = ec1->view_width;
         current_polygon_bucket->vertex_first.Y = ec1->view_height;
         current_polygon_bucket->vertex_first.U = 0x1FFFFF;
@@ -4400,6 +4415,7 @@ static void do_a_gpoly_gourad_bl(struct EngineCoord *ec1, struct EngineCoord *ec
             current_polygon_bucket->b.kind = 0;
             buckets[zdiv16] = &current_polygon_bucket->b;
             current_polygon_bucket->block = textr_id;
+            set_corner_depths(current_polygon_bucket, zdiv16, ec1, ec2, ec3);
             ec1_fieldA = ec1->shade_intensity;
             ec2_fieldA = ec2->shade_intensity;
             ec3_fieldA = ec3->shade_intensity;
@@ -4949,7 +4965,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
     unsigned short animation_sprite;
     unsigned char current_frame;
     short angle;
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, 0.0f, 0);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -5033,7 +5049,7 @@ void draw_fastview_mapwho(struct Camera *cam, struct BucketKindJontySprite *jspr
         thing_being_displayed = NULL;
     }
     {
-        int wants_outline = (g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u;
+        int wants_outline = creature_outline_enabled && ((g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u);
         if ((ustate->view_type == PVT_CreatureContrl) || (ustate->view_type == PVT_CreaturePasngr))
             wants_outline = 0;
         RendererSetCurrentSpriteContext((int)thing->owner, wants_outline);
@@ -8015,7 +8031,7 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
     struct ObjectConfigStats* objst;
     // Only things that stand on the floor lean; effects and shots are not upright figures.
     TbBool upright = (thing->class_id == TCls_Creature) || (thing->class_id == TCls_Object) || (thing->class_id == TCls_DeadCreature);
-    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f);
+    RendererBeginWorldSpriteCapture((int32_t)jspr->bucket_idx, upright ? world_sprite_lean : 0.0f, jspr->scr_y);
     flg_mem = RendererGetDrawFlags();
     alpha_mem = EngineSpriteDrawUsingAlpha;
     animation_sprite = get_render_animation_sprite(thing->anim_sprite);
@@ -8093,7 +8109,7 @@ void draw_jonty_mapwho(struct BucketKindJontySprite *jspr)
         thing_being_displayed = NULL;
     }
     {
-        int wants_outline = (g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u;
+        int wants_outline = creature_outline_enabled && ((g_renderer_settings.creature_outline_class_mask >> thing->class_id) & 1u);
         if ((ustate->view_type == PVT_CreatureContrl) || (ustate->view_type == PVT_CreaturePasngr))
             wants_outline = 0;
         RendererSetCurrentSpriteContext((int)thing->owner, wants_outline);

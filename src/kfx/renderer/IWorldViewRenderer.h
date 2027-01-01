@@ -126,9 +126,9 @@ public:
                                     uint64_t cache_key) = 0;
 
     /** Begin capture for one world-sprite entry (one thing) at the given
-     *  depth bucket; @p lean is how many buckets nearer each pixel above its
-     *  foot is, so that it stands upright in the depth buffer. */
-    virtual void BeginWorldSpriteCapture(int32_t /*bucket_idx*/, float /*lean*/) {}
+     *  depth bucket; @p lean is how many buckets nearer each pixel above the
+     *  screen row @p foot_y is, so that it stands upright in the depth buffer. */
+    virtual void BeginWorldSpriteCapture(int32_t /*bucket_idx*/, float /*lean*/, int32_t /*foot_y*/) {}
 
     /** Drop per-level GPU state (called between levels and before a video-mode
      *  asset release). Creature frames stay cached; mod frames stop matching
