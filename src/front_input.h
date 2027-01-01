@@ -175,6 +175,7 @@ extern long old_mx;
 extern long old_my;
 /******************************************************************************/
 void input(void);
+TbBool camera_gestures_allowed(void);
 short get_screen_capture_inputs(void);
 int is_game_key_pressed(long key_id, TbBool clear_pressed, TbBool ignore_mods);
 short game_is_busy_doing_gui_string_input(void);
