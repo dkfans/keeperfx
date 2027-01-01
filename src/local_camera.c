@@ -44,6 +44,8 @@
 #include "power_hand_fp.h"
 #include "local_camera_hand_fp.h"
 #include "bflib_datetm.h"
+#include "bflib_video.h"
+#include "kfx/renderer/RendererManager.h"
 
 #include <math.h>
 #include "post_inc.h"
@@ -797,6 +799,16 @@ TbBool is_observer_camera_active(void)
     return local_state.observer_camera_active;
 }
 
+/* A palette fade only advances while its player's view is shown, so one
+ * interrupted by a camera switch would otherwise stay on screen. */
+static void reset_palette_fade(void)
+{
+    LbPaletteStopOpenFade();
+    if (local_state.main_palette != NULL) {
+        RendererPaletteSet(local_state.main_palette);
+    }
+}
+
 void enter_observer_camera(void)
 {
     if (is_observer_camera_active() || !local_state.camera.ready) {
@@ -816,6 +828,7 @@ void enter_observer_camera(void)
     local_state.observer_camera_view_type = PVT_DungeonTop;
     local_state.observer_camera_idx = cam_idx;
     observer_update_vision();
+    reset_palette_fade();
 }
 
 void return_to_player_camera(void)
@@ -826,6 +839,7 @@ void return_to_player_camera(void)
         set_observer_camera_view(PVT_DungeonTop);
     }
     local_state.observer_camera_active = false;
+    reset_palette_fade();
     if (observer_is_active()) {
         local_observer_user_state.view_type = PVT_None;
         observer_update_view();
