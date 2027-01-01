@@ -1394,6 +1394,7 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
                                            const struct PolyPoint* p0,
                                            const struct PolyPoint* p1,
                                            const struct PolyPoint* p2,
+                                           const int16_t* depth,
                                            int32_t cam_z0, int32_t cam_z1, int32_t cam_z2,
                                            int32_t wx0, int32_t wy0, int32_t wz0,
                                            int32_t wx1, int32_t wy1, int32_t wz1,
@@ -1426,7 +1427,7 @@ bool GLWorldViewRenderer::append_triangle(int tile_id,
         // X/Y are integer screen pixels (not 16:16 fixed-point).
         wv->x = (float)(pts[i]->X) / (float)m_screen_w * 2.0f - 1.0f;
         wv->y = 1.0f - (float)(pts[i]->Y) / (float)m_screen_h * 2.0f;
-        wv->z = z_ndc;
+        wv->z = depth ? 2.0f * (float)depth[i] / (float)(BUCKETS_STEP * (BUCKETS_COUNT - 1)) - 1.0f : z_ndc;
         // U/V are 16:16 texel coordinates. They can run past the tile (scrolled
         // liquid); the shader wraps them within the tile like the software rasteriser.
         wv->u = (float)pts[i]->U / 65536.0f;
@@ -2501,7 +2502,8 @@ void GLWorldViewRenderer::DrawIsometricView()
                 append_triangle(item.polygonStandard->block,
                                 &item.polygonStandard->vertex_first,
                                 &item.polygonStandard->vertex_second,
-                                &item.polygonStandard->vertex_third);
+                                &item.polygonStandard->vertex_third,
+                                item.polygonStandard->depth);
                 break;
             case QK_JontySprite:
                 draw_jonty_mapwho(item.jontySprite);
@@ -2635,7 +2637,7 @@ void GLWorldViewRenderer::DrawFrontView(struct Camera* cam)
             else if (b->kind == QK_PolygonStandard)
             {
                 const struct BucketKindPolygonStandard* p = (const struct BucketKindPolygonStandard*)b;
-                append_triangle((int)p->block, &p->vertex_first, &p->vertex_second, &p->vertex_third);
+                append_triangle((int)p->block, &p->vertex_first, &p->vertex_second, &p->vertex_third, p->depth);
             }
             else if (b->kind == QK_SlabSelector) // Selection outline box for placing/digging slabs
             {

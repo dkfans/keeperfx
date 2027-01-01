@@ -208,6 +208,7 @@ private:
                          const struct PolyPoint* p0,
                          const struct PolyPoint* p1,
                          const struct PolyPoint* p2,
+                         const int16_t* depth = nullptr,
                          int32_t cam_z0 = 0, int32_t cam_z1 = 0, int32_t cam_z2 = 0,
                          int32_t wx0 = 0, int32_t wy0 = 0, int32_t wz0 = 0,
                          int32_t wx1 = 0, int32_t wy1 = 0, int32_t wz1 = 0,
