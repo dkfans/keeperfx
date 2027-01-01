@@ -51,7 +51,7 @@ struct BucketKindPolygonStandard {
     struct PolyPoint vertex_second;
     struct PolyPoint vertex_third;
     /** View depth of each corner, for renderers with a depth buffer. */
-    int16_t depth[3];
+    int32_t depth[3];
 };
 
 struct BucketKindPolygonNearFP {
