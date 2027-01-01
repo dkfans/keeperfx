@@ -125,6 +125,7 @@ extern char keeper_runtime_directory[152];
 /******************************************************************************/
 extern unsigned long features_enabled;
 extern unsigned char viewport_mode;
+extern TbBool creature_outline_enabled;
 extern const struct NamedCommand lang_type[];
 extern const struct NamedCommand scrshot_type[];
 extern char cmd_char;

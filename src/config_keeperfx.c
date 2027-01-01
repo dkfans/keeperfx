@@ -74,6 +74,8 @@ static unsigned char parchment_map_fade_turns = 0;
 static long max_sound_voices = SOUNDS_DEFAULT_COUNT;
 static int sound_mixing_mode = SndMix_Balanced;
 unsigned char viewport_mode = VpMode_Original;
+/* Stopgap until renderer preferences are set in game. */
+TbBool creature_outline_enabled = true;
 TbBool exit_on_lua_error = false;
 TbBool FLEE_BUTTON_DEFAULT = false;
 TbBool IMPRISON_BUTTON_DEFAULT = false;
@@ -191,6 +193,7 @@ const struct NamedCommand conf_commands[] = {
   {"DISPLAY_MODE"                  , 58},
   {"RESOLUTION"                    , 59},
   {"SOUND_MIXING"                  , 60},
+  {"CREATURE_OUTLINE"              , 61},
   {NULL,                   0},
   };
 
@@ -1040,6 +1043,16 @@ static void load_string_configuration(const char *buf, int32_t len, const char *
             break;
           }
           requested_renderer_type = i;
+          break;
+      case 61: // CREATURE_OUTLINE
+          i = recognize_conf_parameter(buf,&pos,len,logicval_type);
+          if (i <= 0)
+          {
+              CONFWRNLOG("Couldn't recognize \"%s\" command parameter in %s file.",
+                COMMAND_TEXT(cmd_num),config_textname);
+            break;
+          }
+          creature_outline_enabled = (i == 1);
           break;
       case 50: // VIEWPORT_MODE
           i = recognize_conf_parameter(buf,&pos,len,viewport_mode_desc);
