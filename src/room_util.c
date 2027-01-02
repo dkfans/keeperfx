@@ -56,8 +56,8 @@ struct Thing *create_room_surrounding_flame(struct Room *room, const struct Coor
         eething->mappos.z.val += 10;
         // Size of the flame depends on room efficiency
         eething->sprite_size = ((eething->sprite_size - 80) * ((long)room->efficiency) / 256) + 80;
-  }
-  return eething;
+    }
+    return eething;
 }
 
 void room_update_surrounding_flames(struct Room *room, const struct Coord3d *pos)
@@ -99,7 +99,7 @@ void process_room_surrounding_flames(struct Room *room)
     struct Coord3d pos;
     pos.x.val = subtile_coord_center(slab_subtile_center(x)) + room_spark_offset[i].delta_x;
     pos.y.val = subtile_coord_center(slab_subtile_center(y)) + room_spark_offset[i].delta_y;
-    pos.z.val = 0;
+    pos.z.val = get_floor_height_at(&pos);
     // Create new element
     if (room->owner == game.neutral_player_num)
     {
