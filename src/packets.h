@@ -235,6 +235,7 @@ enum TbPacketControl {
         PCtr_SpecialMenuOpen = 0x800000,
         PCtr_ChatOpen       = 0x1000000,
         PCtr_ChatMessage    = 0x2000000,
+        PCtr_DropAllMod     = 0x4000000, //!< Drop-all modifier (Alt) held: right-click empties the whole power hand
 };
 
 /**

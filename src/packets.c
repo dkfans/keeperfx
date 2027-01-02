@@ -1014,6 +1014,9 @@ TbBool process_user_global_packet_action(NetUserId user)
       thing = thing_get(pckt->actn_par1);
       if ((pckt->control_flags & PCtr_Gui) != 0) {
           magic_use_available_power_on_thing(plyr_idx, user, PwrK_HAND, 0, thing->mappos.x.stl.num, thing->mappos.y.stl.num, thing, PwMod_PickUpEvent);
+          if ((pckt->actn_par2 & 0x100) != 0) {
+              fill_power_hand_with_creatures_of_model_and_gui_job((pckt->actn_par2 >> 16) & 0xFF, ((pckt->actn_par2 >> 12) & 0x0F) - 1, plyr_idx, user, pckt->actn_par2 & 0xFF);
+          }
       } else {
           use_power_hand(plyr_idx, user, thing->mappos.x.stl.num, thing->mappos.y.stl.num, pckt->actn_par1);
       }

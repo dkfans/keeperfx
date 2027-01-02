@@ -505,6 +505,11 @@ TbBool process_dungeon_control_packet_dungeon_control(NetUserId user)
     TbBool dropped = false;
     if (release_use == RRelease_DropHeldThing) {
         dropped = dump_first_held_thing_on_map(player->id_number, user, stl_x, stl_y, 1);
+        if (dropped && ((pckt->control_flags & PCtr_DropAllMod) != 0)) {
+            // Keep dropping until the hand is empty or the spot refuses the next thing
+            while ((get_user_state(user)->num_things_in_hand > 0)
+                && (dump_first_held_thing_on_map(player->id_number, user, stl_x, stl_y, 1) == 1)) { }
+        }
     }
     if ((release_use == RRelease_Slap) && !thing_target_action && (ustate->primary_cursor_state == CSt_PowerHand) && !ustate->one_click_lock_cursor) {
         thing = get_nearest_thing_for_slap(plyr_idx, subtile_coord_center(stl_x), subtile_coord_center(stl_y));

@@ -54,6 +54,7 @@ enum ThingPickFlags {
     TPF_PickableCheck    = 0x01,
     TPF_OrderedPick      = 0x02,
     TPF_ReverseOrder     = 0x04,
+    TPF_FillHand         = 0x08, /**< Keep picking matching creatures until the hand is full. */
 };
 
 enum CreatureDeathFlags {
@@ -195,6 +196,7 @@ GameTurnDelta get_spell_duration_left_on_thing_f(const struct Thing *thing, Spel
 void anger_set_creature_anger_all_types(struct Thing *thing, long new_value);
 void change_creature_owner(struct Thing *thing, PlayerNumber nowner);
 struct Thing *find_players_next_creature_of_breed_and_gui_job(long breed_idx, long job_idx, PlayerNumber plyr_idx, unsigned char pick_flags);
+void fill_power_hand_with_creatures_of_model_and_gui_job(long crmodel, long job_idx, PlayerNumber plyr_idx, NetUserId user, unsigned char pick_flags);
 struct Thing *pick_up_creature_of_model_and_gui_job(long breed_idx, long job_idx, PlayerNumber owner, unsigned char pick_flags);
 void go_to_next_creature_of_model_and_gui_job(long crmodel, long job_idx, unsigned char pick_flags);
 struct Thing *find_creature_dragging_thing(const struct Thing *dragtng);
