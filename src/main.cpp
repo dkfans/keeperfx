@@ -589,12 +589,15 @@ void update_creatr_model_activities_list(TbBool forced)
     ThingModel crmodel;
     int num_breeds = no_of_breeds_owned;
     TbBool changed = false;
+    TbBool display_all = game.conf.rules[dungeon->owner].gameplay.display_available_creatures;
 
     // Check for changes in creature ownership or availability
     for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
     {
         TbBool owned = dungeon->owned_creatures_of_model[crmodel] > 0;
-        TbBool available = creature_will_generate_for_dungeon(dungeon, crmodel);
+        TbBool available = display_all && creature_will_generate_for_dungeon(dungeon, crmodel);
+        TbBool special_digger = crmodel == get_players_special_digger_model(my_player_number);
+        TbBool should_exist = owned || available || special_digger;
         TbBool found = false;
         int pos = -1;
 
@@ -608,14 +611,14 @@ void update_creatr_model_activities_list(TbBool forced)
             }
         }
 
-        if ((owned || available || crmodel == get_players_special_digger_model(my_player_number)) != found)
+        if (should_exist != found)
         {
             changed = true;
         }
         else if (found)
         {
             // Owned creatures must be before available-only creatures
-            if (owned && pos >= 0)
+            if (owned)
             {
                 for (int i = 0; i < pos; i++)
                 {
@@ -626,7 +629,7 @@ void update_creatr_model_activities_list(TbBool forced)
                     }
                 }
             }
-            else if (!owned && pos >= 0)
+            else if (available)
             {
                 for (int i = pos + 1; i < num_breeds; i++)
                 {
@@ -662,24 +665,27 @@ void update_creatr_model_activities_list(TbBool forced)
             }
         }
 
-        // Add available creatures
-        for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
+        // Add available creatures if enabled
+        if (display_all)
         {
-            if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                && creature_will_generate_for_dungeon(dungeon, crmodel)
-                && (crmodel != get_players_spectator_model(my_player_number)))
+            for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
             {
-                TbBool found = false;
-                for (int i = 0; i < num_breeds; i++)
+                if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
+                    && creature_will_generate_for_dungeon(dungeon, crmodel)
+                    && (crmodel != get_players_spectator_model(my_player_number)))
                 {
-                    if (breed_activities[i] == crmodel)
+                    TbBool found = false;
+                    for (int i = 0; i < num_breeds; i++)
                     {
-                        found = true;
-                        break;
+                        if (breed_activities[i] == crmodel)
+                        {
+                            found = true;
+                            break;
+                        }
                     }
+                    if (!found)
+                        breed_activities[num_breeds++] = crmodel;
                 }
-                if (!found)
-                    breed_activities[num_breeds++] = crmodel;
             }
         }
 
@@ -689,7 +695,7 @@ void update_creatr_model_activities_list(TbBool forced)
             crmodel = breed_activities[i];
 
             if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                && !creature_will_generate_for_dungeon(dungeon, crmodel)
+                && (!display_all || !creature_will_generate_for_dungeon(dungeon, crmodel))
                 && (crmodel != get_players_special_digger_model(my_player_number)))
             {
                 for (; i < num_breeds - 1; i++)
@@ -735,13 +741,16 @@ void update_creatr_model_activities_list(TbBool forced)
         }
 
         // Available but unowned creatures
-        for (int i = 0; i < num_breeds; i++)
+        if (display_all)
         {
-            crmodel = breed_activities[i];
+            for (int i = 0; i < num_breeds; i++)
+            {
+                crmodel = breed_activities[i];
 
-            if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                && creature_will_generate_for_dungeon(dungeon, crmodel))
-                sorted_breeds[owned_count + available_count++] = crmodel;
+                if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
+                    && creature_will_generate_for_dungeon(dungeon, crmodel))
+                    sorted_breeds[owned_count + available_count++] = crmodel;
+            }
         }
 
         num_breeds = owned_count + available_count;

@@ -16,13 +16,13 @@
  *     (at your option) any later version.
  */
 /******************************************************************************/
-#include "kfx_memory.h"
 #include "pre_inc.h"
+
+#include "kfx_memory.h"
 #include "config_rules.h"
 #include "globals.h"
 
 #include "bflib_basics.h"
-#include "bflib_fileio.h"
 #include "bflib_dernc.h"
 
 #include "config.h"
@@ -102,6 +102,7 @@ static const struct NamedField rules_game_named_fields[] = {
   {"ALLIESSHARECTA",            0, field_t(struct RulesConfig, gameplay.allies_share_cta),             0,        0,                  1,NULL,                           value_default, assign_default},
   {"ALLIESSHAREDISEASE",        0, field_t(struct RulesConfig, gameplay.allies_share_disease),         0,        0,                  1,NULL,                           value_default, assign_default},
   {"DISPLAYPORTALLIMIT",        0, field_t(struct RulesConfig, gameplay.display_portal_limit),         0,        0,                  1,NULL,                           value_default, assign_default},
+  {"DISPLAYCREATURESAVAILABLE", 0, field_t(struct RulesConfig, gameplay.display_available_creatures),  0,        0,                  1,NULL,                           value_default, assign_default },
   {"MAXTHINGSINHAND",           0, field_t(struct RulesConfig, gameplay.max_things_in_hand),           8,        0, MAX_THINGS_IN_HAND,NULL,                           value_default, assign_default},
   {"TORTUREPAYDAY",             0, field_t(struct RulesConfig, gameplay.torture_payday),              50,        0,          USHRT_MAX,NULL,                           value_default, assign_default},
   {"TORTURETRAININGCOST",       0, field_t(struct RulesConfig, gameplay.torture_training_cost),      100, SHRT_MIN,           SHRT_MAX,NULL,                           value_default, assign_default},
