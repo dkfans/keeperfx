@@ -595,7 +595,7 @@ void update_creatr_model_activities_list(TbBool forced)
     for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
     {
         TbBool owned = dungeon->owned_creatures_of_model[crmodel] > 0;
-        TbBool available = display_all && creature_will_generate_for_dungeon(dungeon, crmodel);
+        TbBool available = display_all && creature_model_attracted_by_dungeon(dungeon, crmodel);
         TbBool special_digger = crmodel == get_players_special_digger_model(my_player_number);
         TbBool should_exist = owned || available || special_digger;
         TbBool found = false;
@@ -671,7 +671,7 @@ void update_creatr_model_activities_list(TbBool forced)
             for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
             {
                 if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                    && creature_will_generate_for_dungeon(dungeon, crmodel)
+                    && creature_model_attracted_by_dungeon(dungeon, crmodel)
                     && (crmodel != get_players_spectator_model(my_player_number)))
                 {
                     TbBool found = false;
@@ -695,7 +695,7 @@ void update_creatr_model_activities_list(TbBool forced)
             crmodel = breed_activities[i];
 
             if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                && (!display_all || !creature_will_generate_for_dungeon(dungeon, crmodel))
+                && (!display_all || !creature_model_attracted_by_dungeon(dungeon, crmodel))
                 && (crmodel != get_players_special_digger_model(my_player_number)))
             {
                 for (; i < num_breeds - 1; i++)
@@ -748,7 +748,7 @@ void update_creatr_model_activities_list(TbBool forced)
                 crmodel = breed_activities[i];
 
                 if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-                    && creature_will_generate_for_dungeon(dungeon, crmodel))
+                    && creature_model_attracted_by_dungeon(dungeon, crmodel))
                     sorted_breeds[owned_count + available_count++] = crmodel;
             }
         }

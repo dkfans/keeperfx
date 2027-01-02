@@ -21,8 +21,8 @@
 #include "kfx/renderer/RendererManager.h"
 #include "frontmenu_ingame_tabs.h"
 #include "globals.h"
-#include "bflib_basics.h"
 
+#include "bflib_basics.h"
 #include "bflib_keybrd.h"
 #include "bflib_guibtns.h"
 #include "bflib_sound.h"
@@ -49,6 +49,7 @@
 #include "config_terrain.h"
 #include "config_spritecolors.h"
 #include "engine_render.h"
+#include "room_entrance.h"
 #include "room_workshop.h"
 #include "room_list.h"
 #include "gui_frontbtns.h"
@@ -78,10 +79,9 @@
 #include "vidfade.h"
 #include "config_keeperfx.h"
 #include "kjm_input.h"
-#include "custom_sprites.h"
 #include "sprites.h"
+
 #include "post_inc.h"
-#include "room_workshop.h"
 
 struct Around const draw_square[] = {
 { 0, 0},
@@ -2103,7 +2103,8 @@ void maintain_activity_pic(struct GuiButton *gbtn)
       amount = dungeon->num_active_diggers;
     else*/
     int amount = dungeon->owned_creatures_of_model[crmodel];
-    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (amount > 0)) & LbBtnF_Enabled;
+    TbBool enable = ((amount > 0) || creature_will_generate_for_dungeon(dungeon, crmodel)); //todo rule
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (enable)) & LbBtnF_Enabled;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Visible * (no_of_breeds_owned > i)) & LbBtnF_Visible;
     gbtn->sprite_idx = get_creature_model_graphics(crmodel, CGI_HandSymbol);
 }
@@ -2122,7 +2123,8 @@ void maintain_activity_row(struct GuiButton *gbtn)
       amount = dungeon->num_active_diggers;
     else*/
     int amount = dungeon->owned_creatures_of_model[crmodel];
-    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (amount > 0)) & LbBtnF_Enabled;
+    TbBool enable = ((amount > 0) || creature_model_attracted_by_dungeon(dungeon, crmodel)); //todo rule
+    gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (enable)) & LbBtnF_Enabled;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Visible * (no_of_breeds_owned > i)) & LbBtnF_Visible;
 }
 
