@@ -589,72 +589,175 @@ void update_creatr_model_activities_list(TbBool forced)
     ThingModel crmodel;
     int num_breeds = no_of_breeds_owned;
     TbBool changed = false;
+    TbBool display_all = game.conf.rules[dungeon->owner].gameplay.display_available_creatures;
 
-    // Add to breed activities
+    // Check for changes in creature ownership or availability
     for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
     {
-        if ((dungeon->owned_creatures_of_model[crmodel] > 0)
-            && (crmodel != get_players_spectator_model(my_player_number)))
+        TbBool owned = dungeon->owned_creatures_of_model[crmodel] > 0;
+        TbBool available = display_all && creature_model_attracted_by_dungeon(dungeon, crmodel);
+        TbBool special_digger = crmodel == get_players_special_digger_model(my_player_number);
+        TbBool should_exist = owned || available || special_digger;
+        TbBool found = false;
+        int pos = -1;
+
+        for (int i = 0; i < num_breeds; i++)
         {
-            TbBool found = false;
-            for (int i = 0; i < num_breeds; i++)
+            if (breed_activities[i] == crmodel)
             {
-                if (breed_activities[i] == crmodel)
-                {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found)
-            {
-                changed = true;
-                breed_activities[num_breeds] = crmodel;
-                num_breeds++;
+                found = true;
+                pos = i;
+                break;
             }
         }
-    }
 
-    // Remove from breed activities
-    for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
-    {
-        if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
-          && (crmodel != get_players_special_digger_model(my_player_number)))
+        if (should_exist != found)
         {
-            for (int i = 0; i < num_breeds; i++)
+            changed = true;
+        }
+        else if (found)
+        {
+            // Owned creatures must be before available-only creatures
+            if (owned)
             {
-                if (breed_activities[i] == crmodel)
+                for (int i = 0; i < pos; i++)
                 {
-                    for (; i < num_breeds-1;  i++) {
-                        breed_activities[i] = breed_activities[i+1];
+                    if (dungeon->owned_creatures_of_model[breed_activities[i]] <= 0)
+                    {
+                        changed = true;
+                        break;
                     }
-                    changed = true;
-                    num_breeds--;
-                    breed_activities[i] = 0;
-                    break;
+                }
+            }
+            else if (available)
+            {
+                for (int i = pos + 1; i < num_breeds; i++)
+                {
+                    if (dungeon->owned_creatures_of_model[breed_activities[i]] > 0)
+                    {
+                        changed = true;
+                        break;
+                    }
                 }
             }
         }
-        no_of_breeds_owned = num_breeds;
     }
 
-    // Reorder breed activities to ensure diggers are correctly positioned
     if (changed || forced)
     {
-        struct CreatureModelConfig* crconf;
-        ThingModel temp;
-        int write_idx = 1;
-        for (int i = 1; i < num_breeds; i++)
+        // Add owned creatures
+        for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
         {
-            crconf = creature_stats_get(breed_activities[i]);
-            if (any_flag_is_set(crconf->model_flags, (CMF_IsDiggingCreature | CMF_IsSpecDigger)))
+            if ((dungeon->owned_creatures_of_model[crmodel] > 0)
+                && (crmodel != get_players_spectator_model(my_player_number)))
             {
-                temp = breed_activities[i];
-                memmove(&breed_activities[write_idx + 1], &breed_activities[write_idx], (i - write_idx) * sizeof(ThingModel));
-                breed_activities[write_idx] = temp;
-                write_idx++;
+                TbBool found = false;
+                for (int i = 0; i < num_breeds; i++)
+                {
+                    if (breed_activities[i] == crmodel)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                    breed_activities[num_breeds++] = crmodel;
             }
         }
+
+        // Add available creatures if enabled
+        if (display_all)
+        {
+            for (crmodel = 1; crmodel < game.conf.crtr_conf.model_count; crmodel++)
+            {
+                if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
+                    && creature_model_attracted_by_dungeon(dungeon, crmodel)
+                    && (crmodel != get_players_spectator_model(my_player_number)))
+                {
+                    TbBool found = false;
+                    for (int i = 0; i < num_breeds; i++)
+                    {
+                        if (breed_activities[i] == crmodel)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
+                        breed_activities[num_breeds++] = crmodel;
+                }
+            }
+        }
+
+        // Remove unavailable creatures
+        for (int i = 0; i < num_breeds;)
+        {
+            crmodel = breed_activities[i];
+
+            if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
+                && (!display_all || !creature_model_attracted_by_dungeon(dungeon, crmodel))
+                && (crmodel != get_players_special_digger_model(my_player_number)))
+            {
+                for (; i < num_breeds - 1; i++)
+                    breed_activities[i] = breed_activities[i + 1];
+
+                breed_activities[--num_breeds] = 0;
+            }
+            else
+                i++;
+        }
+
+        // Rebuild sorted list
+        ThingModel sorted_breeds[CREATURE_TYPES_MAX];
+        int owned_count = 0;
+        int available_count = 0;
+
+        // Owned diggers first
+        for (int i = 0; i < num_breeds; i++)
+        {
+            crmodel = breed_activities[i];
+
+            if (dungeon->owned_creatures_of_model[crmodel] > 0)
+            {
+                struct CreatureModelConfig* crconf = creature_stats_get(crmodel);
+
+                if (any_flag_is_set(crconf->model_flags, (CMF_IsDiggingCreature | CMF_IsSpecDigger)))
+                    sorted_breeds[owned_count++] = crmodel;
+            }
+        }
+
+        // Remaining owned creatures
+        for (int i = 0; i < num_breeds; i++)
+        {
+            crmodel = breed_activities[i];
+
+            if (dungeon->owned_creatures_of_model[crmodel] > 0)
+            {
+                struct CreatureModelConfig* crconf = creature_stats_get(crmodel);
+
+                if (!any_flag_is_set(crconf->model_flags, (CMF_IsDiggingCreature | CMF_IsSpecDigger)))
+                    sorted_breeds[owned_count++] = crmodel;
+            }
+        }
+
+        // Available but unowned creatures
+        if (display_all)
+        {
+            for (int i = 0; i < num_breeds; i++)
+            {
+                crmodel = breed_activities[i];
+
+                if ((dungeon->owned_creatures_of_model[crmodel] <= 0)
+                    && creature_model_attracted_by_dungeon(dungeon, crmodel))
+                    sorted_breeds[owned_count + available_count++] = crmodel;
+            }
+        }
+
+        num_breeds = owned_count + available_count;
+        memcpy(breed_activities, sorted_breeds, num_breeds * sizeof(ThingModel));
     }
+
+    no_of_breeds_owned = num_breeds;
 }
 
 void toggle_hero_health_flowers(void)

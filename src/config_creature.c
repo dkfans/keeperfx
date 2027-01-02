@@ -16,18 +16,17 @@
  *     (at your option) any later version.
  */
 /******************************************************************************/
-#include "kfx_memory.h"
+
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "config_creature.h"
 #include "globals.h"
 
 #include "bflib_basics.h"
 #include "bflib_math.h"
-#include "bflib_fileio.h"
 #include "bflib_dernc.h"
 
 #include "keeperfx.hpp"
-#include "globals.h"
 #include "config.h"
 #include "config_terrain.h"
 #include "config_strings.h"
@@ -2147,7 +2146,7 @@ void update_players_special_digger_model(PlayerNumber plyr_idx, ThingModel new_d
             else if (breed_activities[i] == new_dig_model)
                 breed_activities[i] = old_dig_model;
         }
-        update_creatr_model_activities_list(1);
+        update_creatr_model_activities_list(true);
     }
 
 

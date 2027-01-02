@@ -95,6 +95,7 @@ struct GameRulesConfig {
     TbBool allies_share_disease;
     TbBool winner_tortures_loser;
     TbBool display_portal_limit;
+    TbBool display_available_creatures;
     unsigned char max_things_in_hand;
     unsigned short torture_payday;
     short torture_training_cost;

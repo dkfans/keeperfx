@@ -194,6 +194,22 @@ long count_player_available_creatures_of_model(PlayerNumber plyr_idx, ThingModel
     return min(count, dungeon->max_creatures_attracted - (long)dungeon->num_active_creatrs);
 }
 
+TbBool creature_model_attracted_by_dungeon(const struct Dungeon* dungeon, ThingModel crmodel)
+{
+    // Not allowed creatures can never be attracted
+    if (dungeon->creature_allowed[crmodel])
+    {
+        SYNCDBG(11, "The %s is allowed for player %d", creature_code_name(crmodel), (int)dungeon->owner);
+        return true;
+    }
+    // Enabled creatures don't need additional conditions to be met
+    if (dungeon->creature_force_enabled[crmodel] > dungeon->creature_models_joined[crmodel]) {
+        SYNCDBG(11, "The %s is forced for player %d", creature_code_name(crmodel), (int)dungeon->owner);
+        return true;
+    }
+    return false;
+}
+
 TbBool creature_will_generate_for_dungeon(const struct Dungeon * dungeon, ThingModel crmodel)
 {
     SYNCDBG(11, "Starting for creature model %s", creature_code_name(crmodel));

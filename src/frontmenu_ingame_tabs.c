@@ -21,8 +21,8 @@
 #include "kfx/renderer/RendererManager.h"
 #include "frontmenu_ingame_tabs.h"
 #include "globals.h"
-#include "bflib_basics.h"
 
+#include "bflib_basics.h"
 #include "bflib_keybrd.h"
 #include "bflib_guibtns.h"
 #include "bflib_sound.h"
@@ -49,6 +49,7 @@
 #include "config_terrain.h"
 #include "config_spritecolors.h"
 #include "engine_render.h"
+#include "room_entrance.h"
 #include "room_workshop.h"
 #include "room_list.h"
 #include "gui_frontbtns.h"
@@ -78,10 +79,9 @@
 #include "vidfade.h"
 #include "config_keeperfx.h"
 #include "kjm_input.h"
-#include "custom_sprites.h"
 #include "sprites.h"
+
 #include "post_inc.h"
-#include "room_workshop.h"
 
 struct Around const draw_square[] = {
 { 0, 0},
@@ -2118,9 +2118,6 @@ void maintain_activity_row(struct GuiButton *gbtn)
         crmodel = get_players_special_digger_model(my_player_number);
     }
     struct Dungeon* dungeon = get_my_dungeon();
-    /*if (crmodel == get_players_special_digger_model(my_player_number))
-      amount = dungeon->num_active_diggers;
-    else*/
     int amount = dungeon->owned_creatures_of_model[crmodel];
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (amount > 0)) & LbBtnF_Enabled;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Visible * (no_of_breeds_owned > i)) & LbBtnF_Visible;

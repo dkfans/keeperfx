@@ -3018,7 +3018,7 @@ TbBool swap_creature(ThingModel ncrt_id, ThingModel crtr_id)
     }
 
     recalculate_all_creature_digger_lists();
-    update_creatr_model_activities_list(1);
+    update_creatr_model_activities_list(true);
 
     return true;
 }

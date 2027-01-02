@@ -1439,7 +1439,7 @@ struct Room *get_room_at_pos(struct Coord3d *pos)
 
 void init_room_sparks(struct Room *room)
 {
-    if (room->kind == RoK_DUNGHEART) {
+    if (!room_has_surrounding_flames(room->kind)) {
         return;
     }
     unsigned long k = 0;
