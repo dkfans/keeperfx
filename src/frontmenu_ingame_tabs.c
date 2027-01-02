@@ -2103,7 +2103,8 @@ void maintain_activity_pic(struct GuiButton *gbtn)
       amount = dungeon->num_active_diggers;
     else*/
     int amount = dungeon->owned_creatures_of_model[crmodel];
-    TbBool enable = ((amount > 0) || creature_will_generate_for_dungeon(dungeon, crmodel)); //todo rule
+    TbBool rule_enabled = game.conf.rules[dungeon->owner].gameplay.display_available_creatures;
+    TbBool enable = ((amount > 0) || (creature_model_attracted_by_dungeon(dungeon, crmodel) && rule_enabled));
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (enable)) & LbBtnF_Enabled;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Visible * (no_of_breeds_owned > i)) & LbBtnF_Visible;
     gbtn->sprite_idx = get_creature_model_graphics(crmodel, CGI_HandSymbol);
@@ -2123,7 +2124,8 @@ void maintain_activity_row(struct GuiButton *gbtn)
       amount = dungeon->num_active_diggers;
     else*/
     int amount = dungeon->owned_creatures_of_model[crmodel];
-    TbBool enable = ((amount > 0) || creature_model_attracted_by_dungeon(dungeon, crmodel)); //todo rule
+    TbBool rule_enabled = game.conf.rules[dungeon->owner].gameplay.display_available_creatures;
+    TbBool enable = ((amount > 0) || (creature_model_attracted_by_dungeon(dungeon, crmodel) && rule_enabled));
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Enabled * (enable)) & LbBtnF_Enabled;
     gbtn->flags ^= (gbtn->flags ^ LbBtnF_Visible * (no_of_breeds_owned > i)) & LbBtnF_Visible;
 }
