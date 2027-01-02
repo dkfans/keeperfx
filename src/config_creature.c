@@ -16,18 +16,17 @@
  *     (at your option) any later version.
  */
 /******************************************************************************/
-#include "kfx_memory.h"
+
 #include "pre_inc.h"
+#include "kfx_memory.h"
 #include "config_creature.h"
 #include "globals.h"
 
 #include "bflib_basics.h"
 #include "bflib_math.h"
-#include "bflib_fileio.h"
 #include "bflib_dernc.h"
 
 #include "keeperfx.hpp"
-#include "globals.h"
 #include "config.h"
 #include "config_terrain.h"
 #include "config_strings.h"
