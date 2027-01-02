@@ -332,7 +332,7 @@ void set_creature_property(ThingModel creature, int32_t property, TbBool enable)
             clear_flag(crconf->model_flags, CMF_IsSpecDigger);
         }
         recalculate_all_creature_digger_lists();
-        update_creatr_model_activities_list(1);
+        update_creatr_model_activities_list(true);
         break;
     case 11: // ARACHNID
         if (enable)
@@ -572,7 +572,7 @@ void set_creature_property(ThingModel creature, int32_t property, TbBool enable)
             clear_flag(crconf->model_flags, CMF_IsDiggingCreature);
         }
         recalculate_all_creature_digger_lists();
-        update_creatr_model_activities_list(1);
+        update_creatr_model_activities_list(true);
         break;
     case 36: // NO_HEALTH_FLOWER
         if (enable) {

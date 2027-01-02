@@ -2147,7 +2147,7 @@ void update_players_special_digger_model(PlayerNumber plyr_idx, ThingModel new_d
             else if (breed_activities[i] == new_dig_model)
                 breed_activities[i] = old_dig_model;
         }
-        update_creatr_model_activities_list(1);
+        update_creatr_model_activities_list(true);
     }
 
 
